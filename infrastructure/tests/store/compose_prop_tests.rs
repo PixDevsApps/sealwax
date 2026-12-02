@@ -185,9 +185,9 @@ impl World {
         expected.sort_by_key(|(id, _)| *id);
         got.sort_by_key(|(id, _)| *id);
         assert_eq!(got, expected);
-        for slot in 0..DRAFTS {
-            if self.expected[slot] == Expected::Sending {
-                self.expected[slot] = Expected::Uncertain;
+        for expected in &mut self.expected {
+            if *expected == Expected::Sending {
+                *expected = Expected::Uncertain;
             }
         }
         if let Some(slot) = building {
