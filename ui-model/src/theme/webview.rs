@@ -36,6 +36,11 @@ pub const MARGINS_RADIUS: &str = "--sealwax-margins-radius";
 pub const DARK_BACKGROUND: &str = "--sealwax-dark-background";
 pub const DARK_TEXT: &str = "--sealwax-dark-text";
 
+/// The attribute set on `:root` by the reader's script when a styled body declares both a dark
+/// `color-scheme` and `@media (prefers-color-scheme: dark)` rules under a dark theme, lifting
+/// the paper stylesheet's light lock so the message's own dark canvas and default text apply.
+pub const DARK_CANVAS_ATTR: &str = "data-sealwax-dark-canvas";
+
 /// How a body is shown, decided by the reader's colour heuristic.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BodyStyle {
@@ -64,8 +69,9 @@ pub struct WebViewFonts {
 
 impl Theme {
     /// The user stylesheet for one HTML body. Author styles in the message win over it, except
-    /// that themed links take the accent and paper stays in the light scheme: WebKit would
-    /// paint a dark canvas behind a light design that declares `color-scheme: light dark`.
+    /// that themed links take the accent and paper stays in the light scheme until the reader's
+    /// script sets [`DARK_CANVAS_ATTR`]: WebKit would otherwise paint a dark canvas behind a
+    /// light design that declares `color-scheme: light dark` without dark-mode rules.
     /// Paper paints no background of its own, so a message's body background reaches the
     /// canvas as in a browser (a dark-mode design fills the card), and the view's white shows
     /// where the message paints none. Its `--sealwax-margins-color` is the theme's background
@@ -82,8 +88,7 @@ impl Theme {
             BodyStyle::Paper => {
                 let _ = write!(
                     css,
-                    ":root{{color-scheme:light!important;\
-                     {MARGINS_RADIUS}:{radius}px!important;\
+                    ":root{{{MARGINS_RADIUS}:{radius}px!important;\
                      {MARGINS_COLOR}:{margins}!important",
                     radius = self.radius,
                     margins = self.palette.background,
@@ -97,7 +102,11 @@ impl Theme {
                         text = self.palette.foreground,
                     );
                 }
-                let _ = writeln!(css, "}}\nhtml{{color:{PAPER_TEXT}}}");
+                let _ = writeln!(
+                    css,
+                    "}}\n:root:not([{DARK_CANVAS_ATTR}]){{color-scheme:light!important}}\n\
+                     html:not([{DARK_CANVAS_ATTR}]){{color:{PAPER_TEXT}}}"
+                );
             }
         }
         css
@@ -220,13 +229,15 @@ mod tests {
         let theme = theme(Mode::Dark, ReadingFont::Sans);
         let css = theme.webview_css(BodyStyle::Paper);
         assert!(css.starts_with(MEASURE_CSS));
-        assert!(css.contains(":root{color-scheme:light!important;"));
+        assert!(
+            css.contains(":root:not([data-sealwax-dark-canvas]){color-scheme:light!important}")
+        );
         assert!(css.contains(&format!(
             "{MARGINS_COLOR}:{}!important}}",
             theme.palette.background
         )));
         assert!(css.contains(&format!("{MARGINS_RADIUS}:{}px!important;", theme.radius)));
-        assert!(css.contains("html{color:#1f1f1f}"));
+        assert!(css.contains("html:not([data-sealwax-dark-canvas]){color:#1f1f1f}"));
         assert!(
             !css.contains("background"),
             "the message's own body background reaches the canvas"
@@ -243,8 +254,10 @@ mod tests {
         let css = theme.webview_css(BodyStyle::Paper);
         assert!(css.contains(&format!("{DARK_BACKGROUND}:{}!important", p.background)));
         assert!(css.contains(&format!("{DARK_TEXT}:{}!important", p.foreground)));
-        assert!(css.contains(":root{color-scheme:light!important;"));
-        assert!(css.contains("html{color:#1f1f1f}"));
+        assert!(
+            css.contains(":root:not([data-sealwax-dark-canvas]){color-scheme:light!important}")
+        );
+        assert!(css.contains("html:not([data-sealwax-dark-canvas]){color:#1f1f1f}"));
         assert_eq!(theme.webview_background(BodyStyle::Paper), p.background);
         assert!(
             !theme

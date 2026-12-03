@@ -291,7 +291,7 @@ pub struct Sample {
 }
 
 /// The sample names, in the order [`all`] returns them.
-pub const NAMES: [&str; 10] = [
+pub const NAMES: [&str; 12] = [
     "plain",
     "simple",
     "newsletter",
@@ -302,6 +302,8 @@ pub const NAMES: [&str; 10] = [
     "short",
     "dark-promo",
     "receipt",
+    "dark-canvas",
+    "dark-canvas-body",
 ];
 
 /// Every sample, dated a little before `now`.
@@ -487,6 +489,65 @@ fn draft(name: &str, date: i64) -> Draft {
                  color:#ffffff;text-decoration:none\">Download the receipt</a></p><p \
                  style=\"background:#fff4d6;padding:8px 12px;color:#5c4400\">Tickets are \
                  personal: bring the card you paid with.</p></td></tr></table></body></html>"
+                    .into(),
+            );
+            draft
+        }
+        "dark-canvas" => {
+            let mut draft = Draft::new(
+                ("Northbank", "alerts@northbank.example.test"),
+                "Card payment declined",
+                date,
+                "sample-dark-canvas",
+            );
+            draft.html = Some(
+                "<!DOCTYPE html><html><head>\
+                 <meta name=\"color-scheme\" content=\"light dark\">\
+                 <style>\
+                 body { margin: 0; font: 15px/1.5 Helvetica, Arial, sans-serif; }\
+                 .card { margin: 0 auto; max-width: 600px; padding: 24px; }\
+                 .title { color: #191c1f; margin: 0 0 12px; font-size: 22px; }\
+                 .copy { color: #191c1f; margin: 0 0 16px; }\
+                 .cta { display: inline-block; padding: 10px 18px; border-radius: 20px; \
+                 background: #191c1f; color: #ffffff; text-decoration: none; }\
+                 .note { color: #59595e; font-size: 12px; margin-top: 20px; }\
+                 @media (prefers-color-scheme: dark) {\
+                   .title { color: #ffffff !important; }\
+                   .copy { color: #ffffff !important; }\
+                   .cta { background: #ffffff !important; color: #1d1d1d !important; }\
+                   .note { color: #c9c9cd !important; }\
+                 }\
+                 </style></head><body>\
+                 <div class=\"card\">\
+                 <h1 class=\"title\">Card payment declined</h1>\
+                 <p class=\"copy\">Your card payment could not be completed.</p>\
+                 <p>Default inherited text without an explicit colour.</p>\
+                 <p><a class=\"cta\" href=\"https://example.test/tx\">View transaction</a></p>\
+                 <p class=\"note\">Northbank AB, Stockholm</p>\
+                 </div></body></html>"
+                    .into(),
+            );
+            draft
+        }
+        "dark-canvas-body" => {
+            let mut draft = Draft::new(
+                ("Fjord Post", "notice@fjordpost.example.test"),
+                "Parcel ready for pickup",
+                date,
+                "sample-dark-canvas-body",
+            );
+            draft.html = Some(
+                "<!DOCTYPE html><html><head><style>\
+                 body { color-scheme: light dark; margin: 0; padding: 24px; \
+                 font: 15px/1.5 Helvetica, Arial, sans-serif; }\
+                 .title { color: #191c1f; margin: 0 0 12px; font-size: 20px; }\
+                 @media (prefers-color-scheme: dark) {\
+                   .title { color: #ffffff !important; }\
+                 }\
+                 </style></head><body>\
+                 <h1 class=\"title\">Parcel ready for pickup</h1>\
+                 <p>Inherited body text without an explicit colour.</p>\
+                 </body></html>"
                     .into(),
             );
             draft
