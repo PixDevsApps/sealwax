@@ -78,6 +78,27 @@ Each milestone's exit criteria are the acceptance list. Results go here as dated
 
 ## Results
 
+### 1.6.6 — 2026-12-03
+
+This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3). The changes since 1.6.5: a styled message with matching `prefers-color-scheme: dark` rules and a dark `color-scheme` keeps its own dark canvas under a dark theme instead of white text on white ([PR #47](https://github.com/PixDevsApps/sealwax/pull/47) by @eliasfaltin, `5f74fd7`, merged as `6d1d6f7`); dev and test builds with line-table debug info only ([PR #48](https://github.com/PixDevsApps/sealwax/pull/48) by @eliasfaltin, `1ebd168`, merged as `97c31b8`); GTK 4.24.2's tarball for the patched Broadway daemon (`8947318`, ADR-022 amendment of 2026-12-03); the CHANGELOG (`c8fc876`); the self-test's `key` and `composer-key` steps send Shift+Tab as `ISO_Left_Tab` (`41c5ffc`).
+
+| Check | Result | Verdict |
+| --- | --- | --- |
+| `bash tools/ci.sh` on `1ebd168` (PR #48 alone, a target folder of its own) | Exit 0: 1,599 passed, 0 failed, 93 ignored; `target/debug/sealwax` 166,185,800 bytes against 630,596,528 on `e46cc29` | Pass |
+| PR #47 alone (`5f74fd7`): every self-test script against `main` (`e46cc29`), and the hostile suite | The same results on both; `reader-dark` 82/82 with the PR's new steps; hostile `production_failures=[] cases=60 dns=production=0 control=11 glib_criticals=0` | Pass |
+| `reader_corpus --dark-styled-mail --no-snapshots --bodies` (debug), `main` against PR #47, the probe reading a fitted column's fill on both sides | Both PASS: 276/276 heights, no overflow, no canary connection, 101 bodies darkened and 24 not; only cerberus-fluid, -hybrid and -responsive differ (dark theme, lowest text contrast 1.15 → 8.13) | Pass |
+| `a11y-composer`, `a11y-reader`, `a11y-window` under GTK 4.24.2 | Failed on `main` (Shift+Tab sent as `Tab` with Shift no longer moves the focus back); with `ISO_Left_Tab`, as a keyboard sends it: 102/102, 68/68, 182/182 | Pass (`41c5ffc`) |
+| `LC_ALL=C.UTF-8 SEALWAX_CI_DISPLAY=87 bash tools/ci.sh --ui` on `633aaf8` | A first run stopped at `list-steady`: a crash inside GTK (`gtk_icon_theme_lookup_icon`, after `object_ref: assertion '!object_already_finalized'`; `.local/coredump-list-steady-2026-12-03.txt`); 3 reruns of `list-steady` 55/55. The full rerun: exit 0, 1,599 passed, 0 failed, 93 ignored; 103 self-test scripts, 9,749 of 9,749 steps; hostile suite as above (`.local/ci-1.6.6-release-2.log`) | Pass, the crash a follow-up |
+| `--testbed` | Not run: nothing in the release touches IMAP, SMTP or the outbox | Not run |
+| The push range (`e46cc29..633aaf8`) scanned | No working doc or personal data | Pass |
+| `tools/flatpak-cargo-sources.py --check`; `appstreamcli validate` of the metainfo | Up to date; valid | Pass |
+| `python3 tools/release.py build` on `v1.6.6` | `check()` 1,292 passed, 0 failed, 93 ignored; no compiler warning; package `3c726410…`, `sealwax 1.6.6` (`.local/release-build-1.6.6.log`) | Pass |
+| The clean-container install test (`sealwax-selftest` from `633aaf8`) | `install-smoke` 16 of 16 steps in a fresh `archlinux:base` container (`.local/install-test/20261203-174238`) | Pass |
+| `python3 tools/flatpak.py build` on `v1.6.6` (flatpak-builder 1.4.12) | Exit 0; metainfo and desktop file valid; `/app/bin/sealwax` 24,773,072 bytes | Pass |
+| `tools/flatpak.py site`: the signed repository | Commit `684b1546…` (parent `4b6e6dd8…`, 1.6.5), signed by the repository key (`C3A84406A8A78141`) | Pass |
+| The release [v1.6.6](https://github.com/PixDevsApps/sealwax/releases/tag/v1.6.6) (`tools/release.py github`) | GitHub's latest; six files, the `.flatpakref` among them; `releases/latest/download/sealwax-x86_64.pkg.tar.zst` has the build's checksum (`3c726410…`), and the latest `.flatpakref` matches the site's | Pass |
+| The Flatpak repository (`tools/flatpak.py publish`, `sealwax-flatpak` `0013f10`) | GitHub Pages served the 1.6.6 `summary` byte for byte about 40 s after the push | Pass |
+
 ### 1.6.5 — 2026-11-25
 
 This machine. The changes since 1.6.4: new Message-IDs are version 4 UUIDs on the sender's domain, not the 26-character base32 token, because Rackspace's submission relay refused Sealwax's mail as likely spam ([PR #44](https://github.com/PixDevsApps/sealwax/pull/44) by @jaredmoody, `20948a5`, merged as `a950690`; ADR-007 amendment of 2026-11-24); doc comments and the CHANGELOG (`ca54490`); and the version commit `9eaaa29` (Cargo.toml 1.6.5, both lock files with only Sealwax's own crates, CHANGELOG, the metainfo's release, README's version).
