@@ -31,8 +31,8 @@ pub use typography::{
     TypeScale, css_family,
 };
 pub use webview::{
-    BodyStyle, DARK_BACKGROUND, DARK_TEXT, MARGINS_COLOR, MARGINS_RADIUS, MEASURE_CSS, PAPER,
-    PAPER_TEXT, WebViewFonts,
+    BodyStyle, DARK_BACKGROUND, DARK_CANVAS_ATTR, DARK_TEXT, MARGINS_COLOR, MARGINS_RADIUS,
+    MEASURE_CSS, PAPER, PAPER_TEXT, WebViewFonts,
 };
 
 /// Where the palette came from.

@@ -10,7 +10,7 @@
 //! | `reader-show-images` | "Show images" for the shown message; waits for the reload |
 //! | `reader-click SELECTOR` | A DOM `click()` in Sealwax's isolated world of the shown body |
 //! | `reader-clear` | Shows nothing |
-//! | `assert-reader FIELD VALUE` | `body` (html-themed, html-paper, plain, text-fallback, empty, none), `banner`, `released` (the view went back while hidden), `remote-allowed`, `remote-requests` (remote loads that started since `reader-show`), `attachments`, `live-views-at-most`, `cid-loaded` (images served through `cid:`), `remote-loaded` (images from the network), `height-exact` (the view is as tall as its document, at its width), `margins` (a styled body's column sits on the theme's background, the card without its edge), `dark` (the dark script turned a styled body dark; when it did, the page's luminance is at most 0.1 and every text's contrast against what is behind it at least 4.5, or as low as the design's own lowest), `text-contains`, `opened` (the last link handed to the opener; `none`) |
+//! | `assert-reader FIELD VALUE` | `body` (html-themed, html-paper, plain, text-fallback, empty, none), `banner`, `released` (the view went back while hidden), `remote-allowed`, `remote-requests` (remote loads that started since `reader-show`), `attachments`, `live-views-at-most`, `cid-loaded` (images served through `cid:`), `remote-loaded` (images from the network), `height-exact` (the view is as tall as its document, at its width), `margins` (a styled body's column sits on the theme's background, the card without its edge), `dark` (the dark script turned a styled body dark; when it did, the page's luminance is at most 0.1 and every text's contrast against what is behind it at least 4.5, or as low as the design's own lowest), `readable` (every visible text has contrast at least 4.5 against what is behind it; `dark` also checks page luminance at most 0.1, `light` at least 0.8), `text-contains`, `opened` (the last link handed to the opener; `none`) |
 
 use super::{Harness, StepResult, blocking, equal};
 use crate::reader::{Reader, ReaderState, Shown, ShownBody, ViewEvent, samples};
@@ -457,6 +457,49 @@ pub(super) async fn check(harness: &Harness, args: &[String]) -> StepResult {
             }
             equal("dark", darkened, boolean(value)?)
         }
+        "readable" => {
+            let view = opened.reader.web_view().ok_or("no HTML body is shown")?;
+            let canvas = webkit6::prelude::WebViewExt::background_color(&view);
+            let probe = opened
+                .reader
+                .eval(&DARK_PROBE_JS.replace(
+                    "CANVAS",
+                    &format!(
+                        "[{}, {}, {}]",
+                        canvas.red() * 255.0,
+                        canvas.green() * 255.0,
+                        canvas.blue() * 255.0
+                    ),
+                ))
+                .await?;
+            let at = |index: u32| {
+                probe
+                    .object_get_property_at_index(index)
+                    .map(|value| value.to_double())
+                    .unwrap_or(f64::NAN)
+            };
+            let (worst, page) = (at(1), at(2));
+            let note = probe
+                .object_get_property_at_index(4)
+                .map(|value| value.to_str().to_string())
+                .unwrap_or_default();
+            println!(
+                "  # readable ({value}): page luminance {page:.3}, lowest text contrast \
+                 {worst:.2} ({note})"
+            );
+            let surface_ok = match value {
+                "dark" => page <= 0.1,
+                "light" => page >= 0.8,
+                other => return Err(format!("readable expects dark or light, got {other}")),
+            };
+            if !surface_ok || worst < 4.5 - 0.01 {
+                return Err(format!(
+                    "expected a {value} readable page, got luminance {page:.3} and lowest text \
+                     contrast {worst:.2} ({note})"
+                ));
+            }
+            Ok(())
+        }
         "text-contains" => {
             let text = match state.body {
                 Some(ShownBody::Html { .. }) => opened
@@ -544,11 +587,18 @@ const DARK_PROBE_JS: &str = r#"
     if (parts.length > 3 && parts[3] === 0) return null;
     return luminance(parts);
   };
+  const columnFill = (bgImage) => {
+    const match = /linear-gradient\((rgba?\([^)]*\))/i.exec(bgImage || '');
+    return match ? painted(match[1]) : null;
+  };
   const root = document.documentElement;
   const body = document.body;
   const look = (canvas) => {
-    const page = painted(getComputedStyle(root).backgroundColor)
-      ?? painted(getComputedStyle(body).backgroundColor) ?? luminance(canvas);
+    const rootStyle = getComputedStyle(root);
+    const page = columnFill(rootStyle.backgroundImage)
+      ?? painted(rootStyle.backgroundColor)
+      ?? painted(getComputedStyle(body).backgroundColor)
+      ?? luminance(canvas);
     let worst = 21;
     let note = '';
     for (const element of [body, ...body.querySelectorAll('*')]) {

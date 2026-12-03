@@ -426,11 +426,15 @@ const MARGINS_JS: &str = r#"(() => {
 /// (the colour under one is mapped like any other). Every element's computed colours are read before any is
 /// changed, then set inline (`!important`), saved to be put back; the layout never moves.
 /// A message with dark-mode rules of its own keeps its own design, as does one with more than
-/// 20,000 elements; either way a body that paints no background of its own gets the white
-/// page it was designed on. `window.sealwaxDark` runs it again (a theme change), around the
-/// margins script, which reads the colours it leaves. `window.sealwaxDarkened` tells whether
-/// the body is dark, and `window.sealwaxDark.undo` shows the design as it came, until the next
-/// run (both for the self-test).
+/// 20,000 elements. When the desktop is dark and a message declares both `color-scheme` with
+/// `dark` and `@media (prefers-color-scheme: dark)` rules, `data-sealwax-dark-canvas` lifts the
+/// paper stylesheet's light lock on `:root` so the message's own `color-scheme` and default text
+/// apply, and an unpainted canvas gets the theme's background so light text doesn't vanish on
+/// white; other skipped bodies that paint no background still get the white page they were
+/// designed on. `window.sealwaxDark` runs it again (a theme change), around the margins script,
+/// which reads the colours it leaves. `window.sealwaxDarkened` tells whether the body was
+/// recoloured, and `window.sealwaxDark.undo` shows the design as it came, until the next run
+/// (both for the self-test).
 const DARK_JS: &str = r#"(() => {
   const root = document.documentElement;
   const body = document.body;
@@ -443,6 +447,7 @@ const DARK_JS: &str = r#"(() => {
   const keep = (element) => saved.push([element, PROPS.map((name) =>
     [name, element.style.getPropertyValue(name), element.style.getPropertyPriority(name)])]);
   const restore = () => {
+    root.removeAttribute('data-sealwax-dark-canvas');
     for (const [element, values] of saved) {
       for (const [name, value, priority] of values) {
         if (value) element.style.setProperty(name, value, priority);
@@ -502,10 +507,35 @@ const DARK_JS: &str = r#"(() => {
       alpha: c.alpha,
     };
   };
+  const hasDarkToken = (value) => /(?:^|[\s,])dark(?=$|[\s,])/i.test(value || '');
   const ownDark = () => {
     const scan = (rules) => {
       for (const rule of rules) {
         if (rule.media && /prefers-color-scheme\s*:\s*dark/i.test(rule.media.mediaText)) return true;
+        if (rule.cssRules && scan(rule.cssRules)) return true;
+      }
+      return false;
+    };
+    for (const sheet of document.styleSheets) {
+      if (sheet.media && /prefers-color-scheme\s*:\s*dark/i.test(sheet.media.mediaText)) return true;
+      let rules = null;
+      try { rules = sheet.cssRules; } catch (error) { rules = null; }
+      if (rules && scan(rules)) return true;
+    }
+    return false;
+  };
+  const darkScheme = () => {
+    for (const meta of document.querySelectorAll(
+      'meta[name="color-scheme" i], meta[name="supported-color-schemes" i]')) {
+      if (hasDarkToken(meta.getAttribute('content'))) return true;
+    }
+    if (hasDarkToken(root.style.getPropertyValue('color-scheme'))
+      || hasDarkToken(body.style.getPropertyValue('color-scheme'))) return true;
+    const scan = (rules) => {
+      for (const rule of rules) {
+        if (rule.selectorText
+          && /(?:^|,)\s*(?::root|html|body)(?=$|[\s,.:#\[])/i.test(rule.selectorText)
+          && hasDarkToken(rule.style && rule.style.getPropertyValue('color-scheme'))) return true;
         if (rule.cssRules && scan(rule.cssRules)) return true;
       }
       return false;
@@ -599,9 +629,21 @@ const DARK_JS: &str = r#"(() => {
     const margins = window.sealwaxMargins;
     if (margins) margins.restore();
     restore();
+    const nativeDark = window.matchMedia('(prefers-color-scheme: dark)').matches
+      && ownDark() && darkScheme();
     let dark = null;
-    try { dark = darken(); } catch (error) { restore(); dark = false; }
-    if (dark === false) {
+    if (!nativeDark) {
+      try { dark = darken(); } catch (error) { restore(); dark = false; }
+    }
+    if (nativeDark) {
+      root.setAttribute('data-sealwax-dark-canvas', '');
+      const rootColour = lab(parse(getComputedStyle(root).backgroundColor));
+      const bodyColour = lab(parse(getComputedStyle(body).backgroundColor));
+      if (!painted(rootColour) && !painted(bodyColour)) {
+        keep(root);
+        set(root, 'background-color', 'var(--sealwax-margins-color)');
+      }
+    } else if (dark === false) {
       const rootColour = lab(parse(getComputedStyle(root).backgroundColor));
       const bodyColour = lab(parse(getComputedStyle(body).backgroundColor));
       if (!painted(rootColour) && !painted(bodyColour)) {
@@ -616,6 +658,8 @@ const DARK_JS: &str = r#"(() => {
     if (window.sealwaxMargins) window.sealwaxMargins.restore();
     restore();
   };
+  const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+  if (darkQuery.addEventListener) darkQuery.addEventListener('change', run);
   window.sealwaxDark = run;
   run();
 })();"#;
@@ -1312,9 +1356,11 @@ mod tests {
     /// dark column take the dark background.
     #[test]
     fn dark_colours_come_from_the_stylesheet() {
-        use sealwax_ui_model::theme::{DARK_BACKGROUND, DARK_TEXT};
+        use sealwax_ui_model::theme::{DARK_BACKGROUND, DARK_CANVAS_ATTR, DARK_TEXT, MARGINS_COLOR};
         assert!(DARK_JS.contains(&format!("getPropertyValue('{DARK_BACKGROUND}')")));
         assert!(DARK_JS.contains(&format!("getPropertyValue('{DARK_TEXT}')")));
+        assert!(DARK_JS.contains(&format!("'{DARK_CANVAS_ATTR}'")));
+        assert!(DARK_JS.contains(&format!("'var({MARGINS_COLOR})'")));
         assert!(MARGINS_JS.contains(&format!("'var({DARK_BACKGROUND})'")));
     }
 }
