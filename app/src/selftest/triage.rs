@@ -676,7 +676,12 @@ fn press(spec: &str) -> StepResult {
     let mut keyval = keyval;
     if mods.contains(gtk::gdk::ModifierType::SHIFT_MASK) {
         state |= broadway::SHIFT;
-        keyval = keyval.to_upper();
+        // GDK delivers Shift+Tab as ISO_Left_Tab.
+        keyval = if keyval == gtk::gdk::Key::Tab {
+            gtk::gdk::Key::ISO_Left_Tab
+        } else {
+            keyval.to_upper()
+        };
     }
     if mods.contains(gtk::gdk::ModifierType::CONTROL_MASK) {
         state |= broadway::CONTROL;
