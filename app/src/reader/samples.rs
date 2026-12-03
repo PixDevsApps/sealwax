@@ -291,7 +291,7 @@ pub struct Sample {
 }
 
 /// The sample names, in the order [`all`] returns them.
-pub const NAMES: [&str; 11] = [
+pub const NAMES: [&str; 12] = [
     "plain",
     "simple",
     "newsletter",
@@ -303,6 +303,7 @@ pub const NAMES: [&str; 11] = [
     "dark-promo",
     "receipt",
     "dark-canvas",
+    "dark-canvas-body",
 ];
 
 /// Every sample, dated a little before `now`.
@@ -526,6 +527,29 @@ fn draft(name: &str, date: i64) -> Draft {
                  <p><a class=\"cta\" href=\"https://example.test/tx\">View transaction</a></p>\
                  <p class=\"note\">Northbank AB, Stockholm</p>\
                  </div></body></html>"
+                    .into(),
+            );
+            draft
+        }
+        "dark-canvas-body" => {
+            let mut draft = Draft::new(
+                ("Fjord Post", "notice@fjordpost.example.test"),
+                "Parcel ready for pickup",
+                date,
+                "sample-dark-canvas-body",
+            );
+            draft.html = Some(
+                "<!DOCTYPE html><html><head><style>\
+                 body { color-scheme: light dark; margin: 0; padding: 24px; \
+                 font: 15px/1.5 Helvetica, Arial, sans-serif; }\
+                 .title { color: #191c1f; margin: 0 0 12px; font-size: 20px; }\
+                 @media (prefers-color-scheme: dark) {\
+                   .title { color: #ffffff !important; }\
+                 }\
+                 </style></head><body>\
+                 <h1 class=\"title\">Parcel ready for pickup</h1>\
+                 <p>Inherited body text without an explicit colour.</p>\
+                 </body></html>"
                     .into(),
             );
             draft

@@ -80,7 +80,9 @@ assert-reader height-exact true
 screenshot $DIR/../../.local/selftest/reader-dark-canvas-off.png
 
 dark-styled-mail on
-wait-until assert-reader readable dark
+reader-show plain
+reader-show dark-canvas
+assert-reader readable dark
 assert-reader dark false
 assert-reader margins true
 assert-reader follows-theme true
@@ -97,4 +99,17 @@ wait-until assert-reader readable dark
 assert-reader dark false
 assert-reader follows-theme true
 dark-styled-mail off
+reader-show plain
+reader-show dark-canvas
+assert-reader readable dark
+
+# A body-only color-scheme: light dark declaration (no meta or :root) still keeps inherited text
+# readable on the dark canvas, and returns to light paper under a light theme.
+reader-show dark-canvas-body
+assert-reader body html-paper
+assert-reader dark false
+assert-reader readable dark
+theme catppuccin-latte
+wait-until assert-reader readable light
+theme matte-black
 wait-until assert-reader readable dark

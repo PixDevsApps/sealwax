@@ -419,31 +419,7 @@ pub(super) async fn check(harness: &Harness, args: &[String]) -> StepResult {
             equal("margins fitted", edgeless, boolean(value)?)
         }
         "dark" => {
-            let view = opened.reader.web_view().ok_or("no HTML body is shown")?;
-            let canvas = webkit6::prelude::WebViewExt::background_color(&view);
-            let probe = opened
-                .reader
-                .eval(&DARK_PROBE_JS.replace(
-                    "CANVAS",
-                    &format!(
-                        "[{}, {}, {}]",
-                        canvas.red() * 255.0,
-                        canvas.green() * 255.0,
-                        canvas.blue() * 255.0
-                    ),
-                ))
-                .await?;
-            let at = |index: u32| {
-                probe
-                    .object_get_property_at_index(index)
-                    .map(|value| value.to_double())
-                    .unwrap_or(f64::NAN)
-            };
-            let (darkened, worst, page, designed) = (at(0) == 1.0, at(1), at(2), at(3));
-            let note = probe
-                .object_get_property_at_index(4)
-                .map(|value| value.to_str().to_string())
-                .unwrap_or_default();
+            let (darkened, worst, page, designed, note) = probe_dark(&opened).await?;
             println!(
                 "  # dark: {darkened}, page luminance {page:.3}, lowest text contrast {worst:.2} \
                  ({note}; as designed {designed:.2})"
@@ -458,31 +434,7 @@ pub(super) async fn check(harness: &Harness, args: &[String]) -> StepResult {
             equal("dark", darkened, boolean(value)?)
         }
         "readable" => {
-            let view = opened.reader.web_view().ok_or("no HTML body is shown")?;
-            let canvas = webkit6::prelude::WebViewExt::background_color(&view);
-            let probe = opened
-                .reader
-                .eval(&DARK_PROBE_JS.replace(
-                    "CANVAS",
-                    &format!(
-                        "[{}, {}, {}]",
-                        canvas.red() * 255.0,
-                        canvas.green() * 255.0,
-                        canvas.blue() * 255.0
-                    ),
-                ))
-                .await?;
-            let at = |index: u32| {
-                probe
-                    .object_get_property_at_index(index)
-                    .map(|value| value.to_double())
-                    .unwrap_or(f64::NAN)
-            };
-            let (worst, page) = (at(1), at(2));
-            let note = probe
-                .object_get_property_at_index(4)
-                .map(|value| value.to_str().to_string())
-                .unwrap_or_default();
+            let (_, worst, page, _, note) = probe_dark(&opened).await?;
             println!(
                 "  # readable ({value}): page luminance {page:.3}, lowest text contrast \
                  {worst:.2} ({note})"
@@ -526,6 +478,36 @@ pub(super) async fn check(harness: &Harness, args: &[String]) -> StepResult {
         }
         other => Err(format!("assert-reader knows no {other}")),
     }
+}
+
+/// Runs [`DARK_PROBE_JS`] against the open HTML view, returning `(darkened, worst, page,
+/// designed, note)`.
+async fn probe_dark(opened: &Opened) -> Result<(bool, f64, f64, f64, String), String> {
+    let view = opened.reader.web_view().ok_or("no HTML body is shown")?;
+    let canvas = webkit6::prelude::WebViewExt::background_color(&view);
+    let probe = opened
+        .reader
+        .eval(&DARK_PROBE_JS.replace(
+            "CANVAS",
+            &format!(
+                "[{}, {}, {}]",
+                canvas.red() * 255.0,
+                canvas.green() * 255.0,
+                canvas.blue() * 255.0
+            ),
+        ))
+        .await?;
+    let at = |index: u32| {
+        probe
+            .object_get_property_at_index(index)
+            .map(|value| value.to_double())
+            .unwrap_or(f64::NAN)
+    };
+    let note = probe
+        .object_get_property_at_index(4)
+        .map(|value| value.to_str().to_string())
+        .unwrap_or_default();
+    Ok((at(0) == 1.0, at(1), at(2), at(3), note))
 }
 
 /// The shown plain-text body's text.
