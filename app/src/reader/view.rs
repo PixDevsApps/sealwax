@@ -510,15 +510,19 @@ const DARK_JS: &str = r#"(() => {
   };
   const hasDarkToken = (value) => /(?:^|[\s,])dark(?=$|[\s,])/i.test(value || '');
   const ownDark = () => {
+    const active = (media) => !media || !media.mediaText || window.matchMedia(media.mediaText).matches;
+    const isDark = (media) => media && /prefers-color-scheme\s*:\s*dark/i.test(media.mediaText)
+      && window.matchMedia(media.mediaText).matches;
     const scan = (rules) => {
       for (const rule of rules) {
-        if (rule.media && /prefers-color-scheme\s*:\s*dark/i.test(rule.media.mediaText)) return true;
-        if (rule.cssRules && scan(rule.cssRules)) return true;
+        if (isDark(rule.media)) return true;
+        if (rule.cssRules && active(rule.media) && scan(rule.cssRules)) return true;
       }
       return false;
     };
     for (const sheet of document.styleSheets) {
-      if (sheet.media && /prefers-color-scheme\s*:\s*dark/i.test(sheet.media.mediaText)) return true;
+      if (isDark(sheet.media)) return true;
+      if (!active(sheet.media)) continue;
       let rules = null;
       try { rules = sheet.cssRules; } catch (error) { rules = null; }
       if (rules && scan(rules)) return true;
@@ -527,10 +531,16 @@ const DARK_JS: &str = r#"(() => {
   };
   const darkScheme = () => {
     root.setAttribute('data-sealwax-dark-canvas', '');
-    const onRoot = hasDarkToken(getComputedStyle(root).colorScheme);
-    const onBody = hasDarkToken(getComputedStyle(body).colorScheme);
+    const rootScheme = getComputedStyle(root).colorScheme;
+    const bodyScheme = getComputedStyle(body).colorScheme;
     root.removeAttribute('data-sealwax-dark-canvas');
-    return onRoot ? 'root' : onBody ? 'body' : null;
+    if (hasDarkToken(rootScheme)) return 'root';
+    if (!rootScheme || rootScheme === 'normal') {
+      for (const meta of document.querySelectorAll('meta[name="color-scheme" i]')) {
+        if (hasDarkToken(meta.getAttribute('content'))) return 'root';
+      }
+    }
+    return hasDarkToken(bodyScheme) ? 'body' : null;
   };
   const set = (element, name, value) => element.style.setProperty(name, value, 'important');
   const painted = (c) => c && c.alpha > 0;
@@ -622,12 +632,9 @@ const DARK_JS: &str = r#"(() => {
     let dark = null;
     if (scheme) {
       root.setAttribute('data-sealwax-dark-canvas', '');
-      if (scheme === 'body') {
-        keep(root);
-        set(root, 'color-scheme', 'dark');
-      }
       if (unpainted()) {
-        if (scheme !== 'body') keep(root);
+        keep(root);
+        if (scheme === 'body') set(root, 'color-scheme', 'dark');
         set(root, 'background-color', 'var(--sealwax-margins-color)');
       }
     } else {

@@ -503,9 +503,7 @@ fn draft(name: &str, date: i64) -> Draft {
             draft.html = Some(
                 "<!DOCTYPE html><html><head>\
                  <meta name=\"color-scheme\" content=\"light dark\">\
-                 <meta name=\"supported-color-schemes\" content=\"light dark\">\
                  <style>\
-                 :root { color-scheme: light dark; }\
                  body { margin: 0; font: 15px/1.5 Helvetica, Arial, sans-serif; }\
                  .card { margin: 0 auto; max-width: 600px; padding: 24px; }\
                  .title { color: #191c1f; margin: 0 0 12px; font-size: 22px; }\
