@@ -2,7 +2,9 @@
 
 Each release, newest first, in plain words. [INSTALL.md](INSTALL.md) says how to install, update and uninstall Sealwax.
 
-## Not released yet
+## 1.6.6 — 2026-12-03
+
+Mail with a dark design of its own is readable under a dark theme.
 
 - **Dark-mode mail is readable under a dark theme** ([PR #47](https://github.com/PixDevsApps/sealwax/pull/47), thanks @eliasfaltin, who found the cause and wrote the fix): a message with a dark design of its own, such as a bank alert or a calendar invitation, could show white text on a white page when it left its background to the mail program. It now sits on the theme's dark background, as its sender designed it. Messages without a dark design keep the light page.
 
