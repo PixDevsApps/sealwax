@@ -83,6 +83,14 @@ allow_attributes_without_reason = "warn"
 imap-proto = { path = "vendor/imap-proto" }
 async-imap = { path = "vendor/async-imap" }
 
+# Keep file and line backtraces for workspace crates without emitting full DWARF into every
+# test and example binary; override with CARGO_PROFILE_DEV_DEBUG=2 for a full debugger session.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 lto = "thin"
 codegen-units = 1
