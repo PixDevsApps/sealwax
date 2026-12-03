@@ -1,4 +1,7 @@
 # GTK release tarballs from download.gnome.org that build.sh may use (sha256sum format).
 # Checked 2026-10-19 against download.gnome.org's gtk-4.24.1.sha256sum; its broadway sources match
-# the ones Arch's gtk4 1:4.24.1-1 was built from (debuginfod).
+# the ones Arch's gtk4 1:4.24.1-1 was built from (debuginfod). 4.24.2 checked 2026-12-03 against
+# download.gnome.org's gtk-4.24.2.sha256sum (its NEWS lists no Broadway change; reuse.patch
+# still applies); not compared with Arch's gtk4 1:4.24.2-1 sources.
 e98abe720e16129c8c0f50761dee0a2e9ae2478055e31018f6cf977fcf6513e9  gtk-4.24.1.tar.xz
+05561abc25d1b1400136bf79ab68830cb4b053d1922ae97e551b3f19755bf3cb  gtk-4.24.2.tar.xz

@@ -1730,6 +1730,10 @@ The same day, the AUR answered the owner's registration with "New account regist
 
 **Consequences:** the headless runs need a C compiler, `pkg-config`, `patch`, `curl` and Python, and download a 17 MB tarball from download.gnome.org once per GTK version and checkout. A browser on such a display could show a copied node or a blank where the stock daemon would have aborted; the self-tests' client draws nothing, and screenshots come from GTK in the app. Each GTK update needs a look at the patch and a checksum line.
 
+### ADR-022 amendment — GTK 4.24.2 keeps the patch (2026-12-03)
+
+GTK 4.24.2 (installed here 2026-11-26) still gets the patched daemon: its NEWS lists no Broadway change, `reuse.patch` still applies, and `tools/broadwayd/SHA256SUMS` gets its tarball's line, checked against download.gnome.org's `gtk-4.24.2.sha256sum` (not compared with Arch's gtk4 1:4.24.2-1 sources). Until the line was there, `tools/ci.sh --ui` stopped before its first self-test. Not checked: whether 4.24.2's stock daemon still aborts.
+
 ## ADR-023 — Group by sender and List-Unsubscribe (2026-10-29)
 
 **Status:** Accepted — the user's decisions, 2026-10-29 ("let's do #24 alongside #14", then the recommended answer to each design question), for 1.1 ([ADR-013 amendment](#adr-013-amendment--group-by-sender-and-list-unsubscribe-into-11-2026-10-29)). Keys are proposed, not bound (ADR-017).
