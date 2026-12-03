@@ -466,6 +466,9 @@ fn failed(state: &Rc<AppState>, account: AccountId, draft: DraftId, error: &Send
         }
     });
     state.show_toast(&toast, false);
+    // A refused send leaves its draft with no copy in the Drafts folder; tell the engine
+    // so it sends the copy now.
+    wake(state, Command::DraftsChanged { account });
     read(state);
 }
 

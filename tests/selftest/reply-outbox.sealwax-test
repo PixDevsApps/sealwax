@@ -4,7 +4,8 @@
 # window (and wake the account); after the window Undo has nothing to take back, and the toast's
 # Undo goes then even from a toast still up (its focus back to the list); a send the
 # engine started is too late to undo; Sent says so; a send that failed for good says why (never
-# its recipients) and Open opens its draft; a send that may have gone out puts the banner up,
+# its recipients), Open opens its draft and the app sends drafts-changed so its copy goes to
+# the account's Drafts folder now; a send that may have gone out puts the banner up,
 # after the sign-ins and before the full mailboxes, and each of its three answers is recorded;
 # the offline banner counts the sends waiting. Every name, address and text is fictional.
 # Run: tools/headless.sh 43 target/debug/sealwax-selftest --self-test tests/selftest/reply-outbox.sealwax-test
@@ -82,12 +83,17 @@ outbox-engine sent second
 wait-until assert-toast "Message sent"
 assert-outbox second sent
 
-# Failed for good: the toast says why without the recipients; Open opens the draft.
+# Failed for good: the toast says why without the recipients; Open opens the draft; and the
+# app sends the engine drafts-changed, so the draft's copy goes to the Drafts folder now.
+# The drain first takes back the commands the earlier composer windows left, so the expect
+# below can only see this send's.
+engine-expect none but submission-limit,outbox-queued,drafts-changed
 outbox-queue third
 outbox-engine start third
 outbox-engine failed third recipients-refused
 wait-until assert-toast "Your message wasn't sent: the server refused 2 recipients. It's back in your drafts."
 assert-outbox third draft
+outbox-expect drafts-changed
 toast-click Open
 wait-until assert-compose-draft third
 composer-close
