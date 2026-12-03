@@ -84,7 +84,7 @@ imap-proto = { path = "vendor/imap-proto" }
 async-imap = { path = "vendor/async-imap" }
 
 # Keep file and line backtraces for workspace crates without emitting full DWARF into every
-# test and example binary; override with CARGO_PROFILE_DEV_DEBUG=2 for a full debugger session.
+# test and example binary; override with CARGO_PROFILE_DEV_DEBUG=2 for full workspace DWARF.
 [profile.dev]
 debug = "line-tables-only"
 

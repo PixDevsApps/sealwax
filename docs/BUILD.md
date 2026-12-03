@@ -49,7 +49,7 @@ cargo run -p sealwax -- --version
 | `imap-proto` (patched) | `vendor/imap-proto/` | imap-proto 0.17.0 with upstream's nesting limit for BODYSTRUCTURE and body extensions and Sealwax's three changes for Proton Mail Bridge's replies (ADR-006 amendment of 2026-11-03), used through `[patch.crates-io]` here and in `fuzz/`; excluded from the workspace ([vendor/README.md](../vendor/README.md), ADR-006 amendment of 2026-10-25) |
 | `async-imap` (patched) | `vendor/async-imap/` | async-imap 0.12.0 whose buffer grows with a literal's data instead of to its announced size at once and whose IDLE can be refused without a panic, used through `[patch.crates-io]` here and in `fuzz/`; excluded from the workspace ([vendor/README.md](../vendor/README.md), ADR-006 amendments of 2026-10-27) |
 
-Dev and test profiles: `debug = "line-tables-only"` for workspace crates and `debug = false` for dependencies, keeping panic backtraces with file and line numbers while cutting debug binary sizes and linker memory (override with `CARGO_PROFILE_DEV_DEBUG=2` for full DWARF in a debugger). Release profile: thin LTO, one codegen unit. The M0 spike crates keep their `email-spike-*` names (ADR-010).
+Dev and test profiles: `debug = "line-tables-only"` for workspace crates and `debug = false` for dependencies, keeping panic backtraces with file and line numbers while cutting debug binary sizes and linker memory (override with `CARGO_PROFILE_DEV_DEBUG=2` for full workspace DWARF in a debugger). Release profile: thin LTO, one codegen unit. The M0 spike crates keep their `email-spike-*` names (ADR-010).
 
 ## Fixture data
 
