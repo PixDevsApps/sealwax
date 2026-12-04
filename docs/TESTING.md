@@ -80,6 +80,25 @@ Each milestone's exit criteria are the acceptance list. Results go here as dated
 
 ## Results
 
+### 1.6.8 — 2026-12-04
+
+This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3). The changes since 1.6.7: Simplified Chinese ([PR #56](https://github.com/PixDevsApps/sealwax/pull/56) by @Infinifar, `6a45055`, merged as `a53ff9e`); the ADR-033 amendment (`83be75c`); the version commit `d642d9d` (Cargo.toml 1.6.8, both lock files with only Sealwax's own crates, CHANGELOG "1.6.8 — 2026-12-04", the metainfo's 1.6.8 release, README's version).
+
+| Check | Result | Verdict |
+| --- | --- | --- |
+| `zh-CN.ftl` against `en.ftl` (a script comparing ids) and a reading of about 140 messages at random beside the English | 1,447 of 1,447 messages, none extra; 13 the same as English (formats such as `{ $field } { $operator } { $value }`, header names `List-Id` and `Reply-To`, `KB`/`MB`); dates `12月4日`, `2026年12月4日`, `2026-12-04`, `周一` | Pass |
+| `SEALWAX_CI_DISPLAY=57 bash tools/ci.sh --ui` on `6a45055` without a locale set (this machine's `nb_NO.UTF-8`) | Unit tests 1,624 passed, 0 failed; stopped at `composer-attachments` step 67, which wants `290.0` and got `290,0 kB`: the size follows `LC_NUMERIC` (known since 1.6.6, PLAN.md) | Not the PR's |
+| `LC_ALL=C.UTF-8 SEALWAX_CI_DISPLAY=57 bash tools/ci.sh --ui` on `6a45055` | Exit 0: 1,624 passed, 0 failed, 93 ignored; 106 scripts; hostile `production_failures=[] cases=60 dns=production=0 control=11 glib_criticals=0` | Pass |
+| The same on `d642d9d` (the version commit) | Exit 0: 1,624 passed, 0 failed, 93 ignored; 106 scripts, 9,973 of 9,973 steps; hostile as above | Pass |
+| The push range (`63de85d..d642d9d`) scanned | No working doc or personal data | Pass |
+| `tools/flatpak-cargo-sources.py --check`; `appstreamcli validate` of the metainfo | Up to date; valid | Pass |
+| `python3 tools/release.py build` on `v1.6.8` | Exit 0; `check()` 1,314 passed, 0 failed, 93 ignored; no compiler warning; package `5377b274…`, `sealwax 1.6.8` | Pass |
+| The clean-container install test (`sealwax-selftest` from `d642d9d`) | `install-smoke` 16 of 16 steps in a fresh `archlinux:base` container (`.local/install-test/20261204-190517`) | Pass |
+| `python3 tools/flatpak.py build` on `v1.6.8` (flatpak-builder 1.4.12) | Exit 0; metainfo and desktop file valid; `/app/bin/sealwax` 27,608,776 bytes | Pass |
+| `tools/flatpak.py site`: the signed repository | Commit `bbfaa9d1…` (parent `fe1a2179…`, 1.6.7), signed by the repository key (`C3A84406A8A78141`) | Pass |
+| The release [v1.6.8](https://github.com/PixDevsApps/sealwax/releases/tag/v1.6.8) (`tools/release.py github`) | Six files, the `.flatpakref` among them; `releases/latest/download/sealwax-x86_64.pkg.tar.zst` has the build's checksum (`5377b274…`), and the latest `.flatpakref` matches the site's | Pass |
+| The Flatpak repository (`tools/flatpak.py publish`, `sealwax-flatpak` `9489a47`) | GitHub Pages built at 18:08:40Z, 26 s after the push, and then served the 1.6.8 `summary` byte for byte | Pass |
+
 ### 1.6.7 — 2026-12-04
 
 This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3). The changes since 1.6.6: a language choice with Norwegian Bokmål and the whole window from Fluent catalogs ([issue #52](https://github.com/PixDevsApps/sealwax/issues/52), ADR-033, merged as `0c7f7ab`); rustls 0.23.47, url 2.5.9 and webpki-root-certs 1.0.12 for six RUSTSEC advisories (merged as `50402dc`); TLS from aws-lc-rs with post-quantum key exchange, rustls 0.23.48 (ADR-034, `6091ec1`, merged as `aad8391`); older mail at the end of a folder's groups ([issue #55](https://github.com/PixDevsApps/sealwax/issues/55), `b483396`, merged as `3962c29`); the version commit `2f91faa` (Cargo.toml 1.6.7, both lock files, `fuzz/Cargo.lock` now on rustls 0.23.48 with the Fluent crates, CHANGELOG "1.6.7 — 2026-12-04", the metainfo's 1.6.7 release, README's version).
