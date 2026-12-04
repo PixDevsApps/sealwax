@@ -80,6 +80,25 @@ Each milestone's exit criteria are the acceptance list. Results go here as dated
 
 ## Results
 
+### 1.6.7 — 2026-12-04
+
+This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3). The changes since 1.6.6: a language choice with Norwegian Bokmål and the whole window from Fluent catalogs ([issue #52](https://github.com/PixDevsApps/sealwax/issues/52), ADR-033, merged as `0c7f7ab`); rustls 0.23.47, url 2.5.9 and webpki-root-certs 1.0.12 for six RUSTSEC advisories (merged as `50402dc`); TLS from aws-lc-rs with post-quantum key exchange, rustls 0.23.48 (ADR-034, `6091ec1`, merged as `aad8391`); older mail at the end of a folder's groups ([issue #55](https://github.com/PixDevsApps/sealwax/issues/55), `b483396`, merged as `3962c29`); the version commit `2f91faa` (Cargo.toml 1.6.7, both lock files, `fuzz/Cargo.lock` now on rustls 0.23.48 with the Fluent crates, CHANGELOG "1.6.7 — 2026-12-04", the metainfo's 1.6.7 release, README's version).
+
+| Check | Result | Verdict |
+| --- | --- | --- |
+| `list-older` against the old list (`aad8391`'s `app/src/list/mod.rs`) and the fix | Old: 141 of 147 steps, the grouped `load-older` steps failing; fixed: 148 of 148, 3 runs of 3 under `LC_ALL=C.UTF-8` and one without | Pass |
+| `LC_ALL=C.UTF-8 SEALWAX_CI_DISPLAY=55 bash tools/ci.sh --ui --testbed` on the #55 fix's first version (amended before the push) | Stopped at `list-older`: under sender grouping the row's label was set visible from the groups' adjustment signal during GTK's allocation and never got its place (allocated 32,730 px high, below the pane); every earlier script passed | Fail, fixed in `b483396` (the check from an idle callback) |
+| The same on `b483396` | Exit 0: 1,623 passed, 0 failed, 93 ignored; 106 scripts, 9,973 of 9,973 steps; hostile `production_failures=[] cases=60 dns=production=0 control=11 glib_criticals=0`; 16 testbed suites, 83 tests, 0 failed | Pass |
+| `LC_ALL=C.UTF-8 SEALWAX_CI_DISPLAY=55 bash tools/ci.sh --ui` on `2f91faa` (the version commit) | Exit 0: 1,623 passed, 0 failed, 93 ignored; 106 scripts, 9,973 of 9,973 steps; hostile as above | Pass |
+| The push ranges (`aad8391..3962c29`, `3962c29..2f91faa`) scanned | No working doc or personal data | Pass |
+| `tools/flatpak-cargo-sources.py --check`; `appstreamcli validate` of the metainfo | Up to date; valid | Pass |
+| `python3 tools/release.py build` on `v1.6.7`, the first makepkg build with aws-lc-sys (PKGBUILD `!lto`) | Exit 0; `check()` 1,313 passed, 0 failed, 93 ignored; no compiler warning, the link clean; package `34fcc319…`, `sealwax 1.6.7`; `/usr/bin/sealwax` needs no crypto library | Pass |
+| The clean-container install test (`sealwax-selftest` from `2f91faa`) | `install-smoke` 16 of 16 steps in a fresh `archlinux:base` container (`.local/install-test/20261204-171253`) | Pass |
+| `python3 tools/flatpak.py build` on `v1.6.7` (flatpak-builder 1.4.12) | Exit 0; metainfo and desktop file valid; `/app/bin/sealwax` 27,489,088 bytes, no crypto library needed, AWS-LC inside; `.cargo/config.toml` (`AWS_LC_SYS_USE_SYSTEM=0`) in `git archive v1.6.7` | Pass |
+| `tools/flatpak.py site`: the signed repository | Commit `fe1a2179…` (parent `684b1546…`, 1.6.6), signed by the repository key (`C3A84406A8A78141`) | Pass |
+| The release [v1.6.7](https://github.com/PixDevsApps/sealwax/releases/tag/v1.6.7) (`tools/release.py github`) | GitHub's latest; six files, the `.flatpakref` among them; `releases/latest/download/sealwax-x86_64.pkg.tar.zst` has the build's checksum (`34fcc319…`), and the latest `.flatpakref` matches the site's | Pass |
+| The Flatpak repository (`tools/flatpak.py publish`, `sealwax-flatpak` `15da3fe`) | GitHub Pages served the 1.6.7 `summary` byte for byte within about two minutes of the push | Pass |
+
 ### 1.6.6 — 2026-12-03
 
 This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3). The changes since 1.6.5: a styled message with matching `prefers-color-scheme: dark` rules and a dark `color-scheme` keeps its own dark canvas under a dark theme instead of white text on white ([PR #47](https://github.com/PixDevsApps/sealwax/pull/47) by @eliasfaltin, `5f74fd7`, merged as `6d1d6f7`); dev and test builds with line-table debug info only ([PR #48](https://github.com/PixDevsApps/sealwax/pull/48) by @eliasfaltin, `1ebd168`, merged as `97c31b8`); GTK 4.24.2's tarball for the patched Broadway daemon (`8947318`, ADR-022 amendment of 2026-12-03); the CHANGELOG (`c8fc876`); the self-test's `key` and `composer-key` steps send Shift+Tab as `ISO_Left_Tab` (`41c5ffc`).
