@@ -37,7 +37,7 @@ cargo run -p sealwax -- --version
 | Crate | Path | Role |
 | --- | --- | --- |
 | `sealwax-domain` | `domain/` | Pure mail logic: no I/O, no GTK, no threads |
-| `sealwax-ui-model` | `ui-model/` | The pure UI model on top of it: the action registry, the keymap and `keys.toml`, the palette's matcher, the theme and its stylesheets, the window layout, the search field's suggestions (ADR-003 amendment of 2026-11-04) |
+| `sealwax-ui-model` | `ui-model/` | The pure UI model on top of it: the action registry, the keymap and `keys.toml`, the palette's matcher, the theme and its stylesheets, the window layout, the search field's suggestions (ADR-003 amendment of 2026-11-04), and the translation catalogs (`ui-model/i18n/<tag>.ftl`, built into the binary, ADR-033) |
 | `sealwax-infrastructure` | `infrastructure/` | Local std I/O, logging; the store's suites are one test binary, `tests/store/`, with the `test-support` feature (the schema steps and internals they check, the loopback lookup) |
 | `sealwax-engine` | `engine/` | tokio: network, sync, op queue, secrets |
 | `sealwax` | `app/` | GTK app, binary `sealwax` (as released: no self-test code) |

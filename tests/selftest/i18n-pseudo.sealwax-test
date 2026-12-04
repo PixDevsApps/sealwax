@@ -1,0 +1,121 @@
+# The pseudo-locale (ADR-033): Sealwax's English words accented, lengthened by about a third and
+# put in brackets ("[Ŝéàľŵàẋ ~~]"), so a word that never went through the catalogs stands out,
+# and a label too narrow for a longer translation is cut short where it shows. The window with
+# a message open, the main menu, the command palette, the keyboard shortcuts dialog, Move to,
+# Go to Folder, the folder dialogs, the Rules dialog and its editor, Show Original, the default
+# mail app and Start at Login questions, the account assistant, the composer and the Language
+# dialog. Skipped, as they aren't Sealwax's words: the mail itself (senders, subjects, snippets,
+# addresses, attachments' names and types, folder and account names), keys (Ctrl+Enter, the
+# keycaps), sizes (GLib's words), and libadwaita's own (the close and back buttons, its search
+# field, the shortcut dialog's search). Every message is fictional.
+# Run: tools/headless.sh 71 target/debug/sealwax-selftest --self-test tests/selftest/i18n-pseudo.sealwax-test
+
+desktop tiling
+language pseudo
+reply-sandbox
+resize 1440 900
+engine-attach
+triage-mark-read-on-open false
+triage-account Work work
+mail-add Work:inbox 2h "Kvartalsrapport" "from=Anna Berg" "text=Rapporten for tredje kvartal."
+mail-add Work:inbox 3h "Hyttetur" "from=Anders Lie" attachment
+folder-add Work Kunder
+list-wait
+
+# The window: the sidebar, the list and the reader with a message and its attachment.
+list-select 1
+wait-until assert-reader-page message
+assert-translated window sw-sender sw-subject sw-snippet sw-avatar sw-account-name sw-subject-heading reader-sender sw-address reader-attachment sw-quick-reply-send-keys
+
+# The main menu and its Help submenu.
+menu-open list-menu
+assert-translated list-menu accelerator
+menu-close list-menu
+
+# The command palette's rows. The keys column holds keys. The category beside a long title is
+# cut short by design (the title wins), as beside the pseudo-locale's longest titles, so it is
+# skipped here; the shortcuts dialog below checks the same words as its section titles.
+action win.command-palette
+assert-translated dialog sw-palette-keys sw-palette-category close
+key Escape
+
+# The keyboard shortcuts dialog: sections, titles and where the keys work.
+action app.shortcuts
+assert-translated dialog keycap search close
+key Escape
+
+# Move to and Go to Folder: the folders' own names, and their names on the server beside the
+# role folders' titles, are data.
+focus list
+key v
+assert-move-to open true
+assert-translated dialog sw-palette-title sw-palette-category close
+key Escape
+assert-move-to open false
+
+# The folder dialogs.
+folder inbox Work
+action win.new-folder
+wait-until assert-shown new-folder true
+assert-translated dialog
+key Escape
+folder Work:Kunder
+action win.rename-folder
+wait-until assert-shown rename-folder true
+assert-translated dialog
+key Escape
+action win.delete-folder
+wait-until assert-shown delete-folder true
+assert-translated dialog
+key Escape
+folder inbox Work
+
+# The Rules dialog and the rule editor.
+list-select 0
+focus list
+action win.edit-rules
+wait-until assert-rules-dialog rules
+assert-translated dialog close
+setup-click rules-new
+wait-until assert-rules-dialog edit
+assert-translated dialog close back
+key Escape
+wait-until assert-rules-dialog rules
+key Escape
+
+# Show Original.
+list-select 0
+wait-until assert-reader-page message
+action win.show-original
+wait-until assert-shown original-dialog true
+assert-translated dialog close
+key Escape
+
+# The default mail app and Start at Login questions.
+reply-install-entry
+action app.default-mail-app
+wait-until assert-shown default-mail-app true
+assert-translated dialog
+key Escape
+action app.start-at-login
+wait-until assert-shown start-at-login true
+assert-translated dialog
+key Escape
+
+# The account assistant's first page; the example address is an address.
+action win.add-account
+wait-until assert-setup open true
+assert-translated dialog close setup-address
+key Escape
+wait-until assert-setup open false
+
+# The Language dialog.
+action app.language
+assert-translated dialog close
+key Escape
+
+# A new message: the From line is the account, the key hints are keys.
+composer-backend stand-in
+composer-open new
+composer-wait
+assert-translated composer sw-composer-from-label sw-composer-key-hint sw-composer-send-key

@@ -16,8 +16,6 @@
 //!   the end; the filter chip applies to them here.
 
 use super::item::MessageItem;
-#[cfg(feature = "test-hooks")]
-use super::sections::LABELS;
 use super::sections::{Bounds, Thresholds};
 use crate::mailbox::Mailbox;
 use gtk4 as gtk;
@@ -466,8 +464,8 @@ impl MessageModel {
     }
 
     #[cfg(feature = "test-hooks")]
-    pub fn section_label(&self, position: u32) -> &'static str {
-        LABELS[self.imp().state.borrow().section_at(position)]
+    pub fn section_label(&self, position: u32) -> String {
+        super::sections::label(self.imp().state.borrow().section_at(position))
     }
 
     /// The loaded row at `position`.

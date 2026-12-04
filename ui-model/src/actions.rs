@@ -1,7 +1,10 @@
-//! The action registry (ADR-017): every user-visible command with its GAction name, title,
-//! category, scope, default keys and the places that show it. The primary menu, the command
+//! The action registry (ADR-017): every user-visible command with its GAction name, category,
+//! scope, default keys and the places that show it; its title is the catalogs' `action-<name>`
+//! (ADR-033). The primary menu, the command
 //! palette, the keyboard shortcuts dialog, the accelerators and the scoped shortcuts are all
 //! generated from it, so nothing can show a command that has no action.
+
+use crate::i18n::{self, Language};
 
 /// Where an action lives, and where scoped keys work.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -41,16 +44,6 @@ impl Scope {
     pub const fn allows_one_key(self) -> bool {
         matches!(self, Self::List | Self::Reader)
     }
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::App => "the application",
-            Self::Window => "the window",
-            Self::List => "the message list",
-            Self::Reader => "the reader",
-            Self::Composer => "the composer",
-        }
-    }
 }
 
 /// The command groups of the palette and the keyboard shortcuts dialog, in their order.
@@ -75,15 +68,24 @@ impl Category {
         Self::Rules,
     ];
 
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Navigation => "Navigation",
-            Self::Messages => "Messages",
-            Self::Compose => "Compose",
-            Self::View => "View",
-            Self::General => "General",
-            Self::Rules => "Rules",
-        }
+    /// The category's name in the language in use.
+    pub fn label(self) -> String {
+        self.label_in(i18n::language())
+    }
+
+    pub fn label_in(self, language: Language) -> String {
+        i18n::text_in(
+            language,
+            match self {
+                Self::Navigation => "category-navigation",
+                Self::Messages => "category-messages",
+                Self::Compose => "category-compose",
+                Self::View => "category-view",
+                Self::General => "category-general",
+                Self::Rules => "category-rules",
+            },
+            None,
+        )
     }
 }
 
@@ -107,10 +109,10 @@ impl MenuSection {
         Self::Quit,
     ];
 
-    /// The submenu a section's items sit in, or `None` for plain items.
-    pub const fn submenu(self) -> Option<&'static str> {
+    /// The title of the submenu a section's items sit in, or `None` for plain items.
+    pub fn submenu(self) -> Option<String> {
         match self {
-            Self::Help => Some("Help"),
+            Self::Help => Some(i18n::text("menu-help")),
             Self::View | Self::Settings | Self::Updates | Self::Quit => None,
         }
     }
@@ -129,7 +131,6 @@ pub enum ActionKind {
 pub struct ActionSpec {
     /// The GAction name, stable across releases: `keys.toml` and scripts refer to it.
     pub name: &'static str,
-    pub title: &'static str,
     pub category: Category,
     pub scope: Scope,
     pub kind: ActionKind,
@@ -156,14 +157,12 @@ const COMPOSER: &[Scope] = &[Scope::Composer];
 
 const fn command(
     name: &'static str,
-    title: &'static str,
     category: Category,
     scope: Scope,
     keys: &'static [&'static str],
 ) -> ActionSpec {
     ActionSpec {
         name,
-        title,
         category,
         scope,
         kind: ActionKind::Command,
@@ -183,22 +182,17 @@ const fn command(
 /// A command on the selected messages; its keys work in the list and the reader.
 const fn on_selection(
     name: &'static str,
-    title: &'static str,
     category: Category,
     keys: &'static [&'static str],
 ) -> ActionSpec {
     ActionSpec {
         needs_selection: true,
-        ..command(name, title, category, Scope::List, keys)
+        ..command(name, category, Scope::List, keys)
     }
 }
 
-const fn go_to(
-    name: &'static str,
-    title: &'static str,
-    keys: &'static [&'static str],
-) -> ActionSpec {
-    command(name, title, Category::Navigation, Scope::Window, keys)
+const fn go_to(name: &'static str, keys: &'static [&'static str]) -> ActionSpec {
+    command(name, Category::Navigation, Scope::Window, keys)
 }
 
 /// Every user-visible command, in the order the palette and the dialog list them.
@@ -311,6 +305,7 @@ pub enum ActionId {
     KeyboardShortcuts,
     Preferences,
     CustomizeShortcuts,
+    Language,
     RebuildSearchIndex,
     StartAtLogin,
     DefaultMailApp,
@@ -329,7 +324,7 @@ pub enum ActionId {
 }
 
 impl ActionId {
-    pub const ALL: [Self; 122] = [
+    pub const ALL: [Self; 123] = [
         Self::NextMessage,
         Self::PreviousMessage,
         Self::NextInConversation,
@@ -437,6 +432,7 @@ impl ActionId {
         Self::KeyboardShortcuts,
         Self::Preferences,
         Self::CustomizeShortcuts,
+        Self::Language,
         Self::RebuildSearchIndex,
         Self::StartAtLogin,
         Self::DefaultMailApp,
@@ -510,151 +506,85 @@ impl ActionId {
             // Down and Up are the message list's own keys; j and k also work in the reader.
             Self::NextMessage => ActionSpec {
                 list_keys: &["Down"],
-                ..command(
-                    "next-message",
-                    "Next Message",
-                    Navigation,
-                    Scope::List,
-                    &["j"],
-                )
+                ..command("next-message", Navigation, Scope::List, &["j"])
             },
             Self::PreviousMessage => ActionSpec {
                 list_keys: &["Up"],
-                ..command(
-                    "previous-message",
-                    "Previous Message",
-                    Navigation,
-                    Scope::List,
-                    &["k"],
-                )
+                ..command("previous-message", Navigation, Scope::List, &["k"])
             },
             // Within the conversation the reader shows (Gmail's `n` and `p`; accepted at the M5
             // gate, 2026-10-06): the next or previous message expands and the column scrolls to it.
-            Self::NextInConversation => command(
-                "next-in-conversation",
-                "Next Message in Conversation",
-                Navigation,
-                Scope::List,
-                &["n"],
-            ),
-            Self::PreviousInConversation => command(
-                "previous-in-conversation",
-                "Previous Message in Conversation",
-                Navigation,
-                Scope::List,
-                &["p"],
-            ),
+            Self::NextInConversation => {
+                command("next-in-conversation", Navigation, Scope::List, &["n"])
+            }
+            Self::PreviousInConversation => {
+                command("previous-in-conversation", Navigation, Scope::List, &["p"])
+            }
             // Half a page of the message the reader shows, from the list and the reader (issue #10,
             // accepted 2026-10-19): j and k still move between messages.
-            Self::ScrollMessageDown => command(
-                "scroll-message-down",
-                "Scroll Message Down",
-                Navigation,
-                Scope::List,
-                &["d"],
-            ),
-            Self::ScrollMessageUp => command(
-                "scroll-message-up",
-                "Scroll Message Up",
-                Navigation,
-                Scope::List,
-                &["<Shift>d"],
-            ),
+            Self::ScrollMessageDown => {
+                command("scroll-message-down", Navigation, Scope::List, &["d"])
+            }
+            Self::ScrollMessageUp => {
+                command("scroll-message-up", Navigation, Scope::List, &["<Shift>d"])
+            }
             // `l` (issue #10, accepted 2026-10-19) moves into the message as a file manager does.
             Self::OpenMessage => ActionSpec {
                 key_scopes: LIST,
-                ..on_selection(
-                    "open-message",
-                    "Open Message",
-                    Navigation,
-                    &["Return", "o", "l"],
-                )
+                ..on_selection("open-message", Navigation, &["Return", "o", "l"])
             },
-            Self::BackToList => command(
-                "back-to-list",
-                "Back to List",
-                Navigation,
-                Scope::Reader,
-                &["Escape", "u"],
-            ),
+            Self::BackToList => {
+                command("back-to-list", Navigation, Scope::Reader, &["Escape", "u"])
+            }
             // `/` needs Shift on the Norwegian layout, so Ctrl+F is its unshifted alternative.
             Self::Search => command(
                 "search",
-                "Search",
                 Navigation,
                 Scope::Window,
                 &["slash", "<Control>f"],
             ),
             // Keeps the search the list runs under a name, in the sidebar's Searches (1.5.0). No
             // default key (ADR-017). Rename and Remove are a saved search's context menu only.
-            Self::SaveSearch => command(
-                "save-search",
-                "Save Search…",
-                Navigation,
-                Scope::Window,
-                &[],
-            ),
+            Self::SaveSearch => command("save-search", Navigation, Scope::Window, &[]),
             Self::RenameSearch => ActionSpec {
                 palette: false,
                 menu: None,
-                ..command(
-                    "rename-search",
-                    "Rename Search…",
-                    Navigation,
-                    Scope::Window,
-                    &[],
-                )
+                ..command("rename-search", Navigation, Scope::Window, &[])
             },
             Self::RemoveSearch => ActionSpec {
                 palette: false,
                 menu: None,
-                ..command(
-                    "remove-search",
-                    "Remove Search",
-                    Navigation,
-                    Scope::Window,
-                    &[],
-                )
+                ..command("remove-search", Navigation, Scope::Window, &[])
             },
-            Self::GoToInbox => go_to("go-to-inbox", "Go to Inbox", &["g i"]),
-            Self::GoToStarred => go_to("go-to-starred", "Go to Starred", &["g s"]),
-            Self::GoToSent => go_to("go-to-sent", "Go to Sent", &["g t"]),
-            Self::GoToDrafts => go_to("go-to-drafts", "Go to Drafts", &["g d"]),
+            Self::GoToInbox => go_to("go-to-inbox", &["g i"]),
+            Self::GoToStarred => go_to("go-to-starred", &["g s"]),
+            Self::GoToSent => go_to("go-to-sent", &["g t"]),
+            Self::GoToDrafts => go_to("go-to-drafts", &["g d"]),
             // Issue #12 (accepted 2026-10-19): All Inboxes, and the Inbox of the sidebar's first to
             // ninth account.
-            Self::GoToAllInboxes => go_to("go-to-all-inboxes", "Go to All Inboxes", &["g a"]),
+            Self::GoToAllInboxes => go_to("go-to-all-inboxes", &["g a"]),
             // A picker over every account's folders (issue #12; 1.5.0, the owner's "you choose the
             // best options", 2026-11-16): `g f`, free since `g` starts only sequences.
-            Self::GoToFolder => go_to("go-to-folder", "Go to Folder…", &["g f"]),
-            Self::GoToAccount1 => go_to("go-to-account-1", "Go to Account 1", &["g 1"]),
-            Self::GoToAccount2 => go_to("go-to-account-2", "Go to Account 2", &["g 2"]),
-            Self::GoToAccount3 => go_to("go-to-account-3", "Go to Account 3", &["g 3"]),
-            Self::GoToAccount4 => go_to("go-to-account-4", "Go to Account 4", &["g 4"]),
-            Self::GoToAccount5 => go_to("go-to-account-5", "Go to Account 5", &["g 5"]),
-            Self::GoToAccount6 => go_to("go-to-account-6", "Go to Account 6", &["g 6"]),
-            Self::GoToAccount7 => go_to("go-to-account-7", "Go to Account 7", &["g 7"]),
-            Self::GoToAccount8 => go_to("go-to-account-8", "Go to Account 8", &["g 8"]),
-            Self::GoToAccount9 => go_to("go-to-account-9", "Go to Account 9", &["g 9"]),
-            Self::Archive => on_selection("archive", "Archive", Messages, &["e", "y"]),
-            Self::Delete => on_selection("delete", "Delete", Messages, &["numbersign", "Delete"]),
-            Self::Junk => on_selection("junk", "Move to Junk", Messages, &["exclam", "<Control>j"]),
-            Self::MoveTo => {
-                on_selection("move-to", "Move to…", Messages, &["v", "<Control><Shift>v"])
-            }
-            Self::Star => on_selection("star", "Star or Unstar", Messages, &["s"]),
-            Self::MarkRead => on_selection("mark-read", "Mark as Read", Messages, &["<Shift>i"]),
-            Self::MarkUnread => {
-                on_selection("mark-unread", "Mark as Unread", Messages, &["<Shift>u"])
-            }
+            Self::GoToFolder => go_to("go-to-folder", &["g f"]),
+            Self::GoToAccount1 => go_to("go-to-account-1", &["g 1"]),
+            Self::GoToAccount2 => go_to("go-to-account-2", &["g 2"]),
+            Self::GoToAccount3 => go_to("go-to-account-3", &["g 3"]),
+            Self::GoToAccount4 => go_to("go-to-account-4", &["g 4"]),
+            Self::GoToAccount5 => go_to("go-to-account-5", &["g 5"]),
+            Self::GoToAccount6 => go_to("go-to-account-6", &["g 6"]),
+            Self::GoToAccount7 => go_to("go-to-account-7", &["g 7"]),
+            Self::GoToAccount8 => go_to("go-to-account-8", &["g 8"]),
+            Self::GoToAccount9 => go_to("go-to-account-9", &["g 9"]),
+            Self::Archive => on_selection("archive", Messages, &["e", "y"]),
+            Self::Delete => on_selection("delete", Messages, &["numbersign", "Delete"]),
+            Self::Junk => on_selection("junk", Messages, &["exclam", "<Control>j"]),
+            Self::MoveTo => on_selection("move-to", Messages, &["v", "<Control><Shift>v"]),
+            Self::Star => on_selection("star", Messages, &["s"]),
+            Self::MarkRead => on_selection("mark-read", Messages, &["<Shift>i"]),
+            Self::MarkUnread => on_selection("mark-unread", Messages, &["<Shift>u"]),
             // Marks every message of the folder the list shows as read, on the server too (ML-052).
             // No default key until the user picks one; the palette and the sidebar reach it.
-            Self::MarkFolderRead => command(
-                "mark-folder-read",
-                "Mark Folder as Read",
-                Messages,
-                Scope::Window,
-                &[],
-            ),
+            Self::MarkFolderRead => command("mark-folder-read", Messages, Scope::Window, &[]),
             // Empties the account's Trash: deletes for good every message of a `\Trash` folder,
             // the server's older messages with them. The sidebar's folder menu reaches it and
             // only there, so it is never offered for a folder that isn't a Trash; no default key
@@ -662,95 +592,56 @@ impl ActionId {
             Self::EmptyTrash => ActionSpec {
                 palette: false,
                 menu: None,
-                ..command("empty-trash", "Empty Trash", Messages, Scope::Window, &[])
+                ..command("empty-trash", Messages, Scope::Window, &[])
             },
             // Folder management (ADR-020, M9): on the folder right-clicked in the sidebar, else on
             // the folder shown; New Folder from an account's heading goes at the account's top.
             // No default keys until the user picks them (ADR-017).
-            Self::NewFolder => command("new-folder", "New Folder…", Messages, Scope::Window, &[]),
-            Self::RenameFolder => command(
-                "rename-folder",
-                "Rename Folder…",
-                Messages,
-                Scope::Window,
-                &[],
-            ),
-            Self::DeleteFolder => command(
-                "delete-folder",
-                "Delete Folder…",
-                Messages,
-                Scope::Window,
-                &[],
-            ),
+            Self::NewFolder => command("new-folder", Messages, Scope::Window, &[]),
+            Self::RenameFolder => command("rename-folder", Messages, Scope::Window, &[]),
+            Self::DeleteFolder => command("delete-folder", Messages, Scope::Window, &[]),
             // Toggles the selection of the message under the cursor, for batch actions.
             Self::Select => ActionSpec {
                 key_scopes: LIST,
-                ..command("select", "Select", Messages, Scope::List, &["x", "space"])
+                ..command("select", Messages, Scope::List, &["x", "space"])
             },
             // Undoes the last mail action. Its keys are scoped, so text fields keep Ctrl+Z.
-            Self::Undo => command("undo", "Undo", Messages, Scope::List, &["z", "<Control>z"]),
+            Self::Undo => command("undo", Messages, Scope::List, &["z", "<Control>z"]),
             // The message the reader shows (ML-063). Ctrl+P is the approved mock's; Ctrl+U and
             // Ctrl+S were accepted at the M5 gate (2026-10-06).
-            Self::Print => on_selection("print", "Print…", Messages, &["<Control>p"]),
-            Self::ShowOriginal => {
-                on_selection("show-original", "Show Original", Messages, &["<Control>u"])
-            }
-            Self::SaveMessage => {
-                on_selection("save-message", "Save as .eml…", Messages, &["<Control>s"])
-            }
+            Self::Print => on_selection("print", Messages, &["<Control>p"]),
+            Self::ShowOriginal => on_selection("show-original", Messages, &["<Control>u"]),
+            Self::SaveMessage => on_selection("save-message", Messages, &["<Control>s"]),
             // Hands the message's original to a command from `config.toml`'s `[[open_with]]`
             // (issue #39, ADR-031): one action per entry, in the file's order, titled "Open With"
             // and the entry's name where it is shown. No default keys (ADR-017).
-            Self::OpenWith1 => on_selection("open-with-1", "Open With 1", Messages, &[]),
-            Self::OpenWith2 => on_selection("open-with-2", "Open With 2", Messages, &[]),
-            Self::OpenWith3 => on_selection("open-with-3", "Open With 3", Messages, &[]),
-            Self::OpenWith4 => on_selection("open-with-4", "Open With 4", Messages, &[]),
-            Self::OpenWith5 => on_selection("open-with-5", "Open With 5", Messages, &[]),
-            Self::OpenWith6 => on_selection("open-with-6", "Open With 6", Messages, &[]),
-            Self::OpenWith7 => on_selection("open-with-7", "Open With 7", Messages, &[]),
-            Self::OpenWith8 => on_selection("open-with-8", "Open With 8", Messages, &[]),
-            Self::OpenWith9 => on_selection("open-with-9", "Open With 9", Messages, &[]),
-            Self::Compose => command(
-                "compose",
-                "Compose",
-                Compose,
-                Scope::Window,
-                &["c", "<Control>n"],
-            ),
-            Self::Reply => on_selection("reply", "Reply", Compose, &["r", "<Control>r"]),
-            Self::ReplyAll => on_selection(
-                "reply-all",
-                "Reply All",
-                Compose,
-                &["a", "<Control><Shift>r"],
-            ),
-            Self::ReplySender => on_selection("reply-sender", "Reply to Sender", Compose, &[]),
-            Self::Forward => on_selection("forward", "Forward", Compose, &["f", "<Control>l"]),
+            Self::OpenWith1 => on_selection("open-with-1", Messages, &[]),
+            Self::OpenWith2 => on_selection("open-with-2", Messages, &[]),
+            Self::OpenWith3 => on_selection("open-with-3", Messages, &[]),
+            Self::OpenWith4 => on_selection("open-with-4", Messages, &[]),
+            Self::OpenWith5 => on_selection("open-with-5", Messages, &[]),
+            Self::OpenWith6 => on_selection("open-with-6", Messages, &[]),
+            Self::OpenWith7 => on_selection("open-with-7", Messages, &[]),
+            Self::OpenWith8 => on_selection("open-with-8", Messages, &[]),
+            Self::OpenWith9 => on_selection("open-with-9", Messages, &[]),
+            Self::Compose => command("compose", Compose, Scope::Window, &["c", "<Control>n"]),
+            Self::Reply => on_selection("reply", Compose, &["r", "<Control>r"]),
+            Self::ReplyAll => on_selection("reply-all", Compose, &["a", "<Control><Shift>r"]),
+            Self::ReplySender => on_selection("reply-sender", Compose, &[]),
+            Self::Forward => on_selection("forward", Compose, &["f", "<Control>l"]),
             // Each selected message whole, as a `message/rfc822` part (1.5.0). No default key
             // (ADR-017); the message menu, the reader's More menu and the palette reach it.
-            Self::ForwardAsAttachment => on_selection(
-                "forward-as-attachment",
-                "Forward as Attachment",
-                Compose,
-                &[],
-            ),
-            Self::Send => command(
-                "send",
-                "Send",
-                Compose,
-                Scope::Composer,
-                &["<Control>Return"],
-            ),
+            Self::ForwardAsAttachment => on_selection("forward-as-attachment", Compose, &[]),
+            Self::Send => command("send", Compose, Scope::Composer, &["<Control>Return"]),
             // Opens the selected message of a Drafts folder in the composer (ML-074). No default
             // key until the user picks one.
-            Self::EditDraft => on_selection("edit-draft", "Edit Draft", Compose, &[]),
+            Self::EditDraft => on_selection("edit-draft", Compose, &[]),
             // The quick reply under the conversation (ML-068): Quick Reply puts the focus in it;
             // Open Reply in Composer takes what it holds into the full composer, with the
             // approved mock's Ctrl+Shift+E.
-            Self::QuickReply => command("quick-reply", "Quick Reply", Compose, Scope::Reader, &[]),
+            Self::QuickReply => command("quick-reply", Compose, Scope::Reader, &[]),
             Self::ReplyInComposer => command(
                 "reply-in-composer",
-                "Open Reply in Composer",
                 Compose,
                 Scope::Reader,
                 &["<Control><Shift>e"],
@@ -759,125 +650,41 @@ impl ActionId {
             // Ctrl+K and Ctrl+Z are the approved mock's; WebKitGTK binds only Ctrl+B, Ctrl+I and
             // Ctrl+A in editable content, so the composer binds the rest (ADR-014); redo's two
             // keys are ADR-014's, and paste as text's Ctrl+Shift+V is a proposal for the gate.
-            Self::AttachFile => {
-                command("attach-file", "Attach File…", Compose, Scope::Composer, &[])
-            }
+            Self::AttachFile => command("attach-file", Compose, Scope::Composer, &[]),
             // PGP on send (#32, ADR-032): no default keys (the owner's answer, 2026-11-18);
             // keys.toml can give them one.
-            Self::SignMessage => command(
-                "sign-message",
-                "Sign Message",
-                Compose,
-                Scope::Composer,
-                &[],
-            ),
-            Self::EncryptMessage => command(
-                "encrypt-message",
-                "Encrypt Message",
-                Compose,
-                Scope::Composer,
-                &[],
-            ),
-            Self::AttachPublicKey => command(
-                "attach-public-key",
-                "Attach My Public Key",
-                Compose,
-                Scope::Composer,
-                &[],
-            ),
-            Self::ShowCcBcc => command(
-                "show-cc-bcc",
-                "Add Cc and Bcc",
-                Compose,
-                Scope::Composer,
-                &[],
-            ),
-            Self::DiscardDraft => command(
-                "discard-draft",
-                "Discard Draft",
-                Compose,
-                Scope::Composer,
-                &[],
-            ),
+            Self::SignMessage => command("sign-message", Compose, Scope::Composer, &[]),
+            Self::EncryptMessage => command("encrypt-message", Compose, Scope::Composer, &[]),
+            Self::AttachPublicKey => command("attach-public-key", Compose, Scope::Composer, &[]),
+            Self::ShowCcBcc => command("show-cc-bcc", Compose, Scope::Composer, &[]),
+            Self::DiscardDraft => command("discard-draft", Compose, Scope::Composer, &[]),
             // Saves the draft and closes the card, as its Close button does: Ctrl+W, the user's
             // pick after a user asked for a key (ADR-017 amendment, 2026-10-19).
-            Self::CloseComposer => command(
-                "close-composer",
-                "Close Composer",
-                Compose,
-                Scope::Composer,
-                &["<Control>w"],
-            ),
-            Self::Bold => command("bold", "Bold", Compose, Scope::Composer, &["<Control>b"]),
-            Self::Italic => command(
-                "italic",
-                "Italic",
-                Compose,
-                Scope::Composer,
-                &["<Control>i"],
-            ),
-            Self::Underline => command(
-                "underline",
-                "Underline",
-                Compose,
-                Scope::Composer,
-                &["<Control>u"],
-            ),
-            Self::Strikethrough => command(
-                "strikethrough",
-                "Strikethrough",
-                Compose,
-                Scope::Composer,
-                &[],
-            ),
-            Self::BulletedList => command(
-                "bulleted-list",
-                "Bulleted List",
-                Compose,
-                Scope::Composer,
-                &[],
-            ),
-            Self::NumberedList => command(
-                "numbered-list",
-                "Numbered List",
-                Compose,
-                Scope::Composer,
-                &[],
-            ),
-            Self::InsertLink => command(
-                "insert-link",
-                "Link…",
-                Compose,
-                Scope::Composer,
-                &["<Control>k"],
-            ),
-            Self::Quote => command("quote", "Quote", Compose, Scope::Composer, &[]),
-            Self::Indent => command("indent", "Indent", Compose, Scope::Composer, &[]),
-            Self::Outdent => command("outdent", "Outdent", Compose, Scope::Composer, &[]),
-            Self::ClearFormatting => command(
-                "clear-formatting",
-                "Clear Formatting",
-                Compose,
-                Scope::Composer,
-                &[],
-            ),
-            Self::ComposerUndo => command(
-                "composer-undo",
-                "Undo Typing",
-                Compose,
-                Scope::Composer,
-                &["<Control>z"],
-            ),
+            Self::CloseComposer => {
+                command("close-composer", Compose, Scope::Composer, &["<Control>w"])
+            }
+            Self::Bold => command("bold", Compose, Scope::Composer, &["<Control>b"]),
+            Self::Italic => command("italic", Compose, Scope::Composer, &["<Control>i"]),
+            Self::Underline => command("underline", Compose, Scope::Composer, &["<Control>u"]),
+            Self::Strikethrough => command("strikethrough", Compose, Scope::Composer, &[]),
+            Self::BulletedList => command("bulleted-list", Compose, Scope::Composer, &[]),
+            Self::NumberedList => command("numbered-list", Compose, Scope::Composer, &[]),
+            Self::InsertLink => command("insert-link", Compose, Scope::Composer, &["<Control>k"]),
+            Self::Quote => command("quote", Compose, Scope::Composer, &[]),
+            Self::Indent => command("indent", Compose, Scope::Composer, &[]),
+            Self::Outdent => command("outdent", Compose, Scope::Composer, &[]),
+            Self::ClearFormatting => command("clear-formatting", Compose, Scope::Composer, &[]),
+            Self::ComposerUndo => {
+                command("composer-undo", Compose, Scope::Composer, &["<Control>z"])
+            }
             Self::ComposerRedo => command(
                 "composer-redo",
-                "Redo Typing",
                 Compose,
                 Scope::Composer,
                 &["<Control><Shift>z", "<Control>y"],
             ),
             Self::PasteAsText => command(
                 "paste-as-text",
-                "Paste as Plain Text",
                 Compose,
                 Scope::Composer,
                 &["<Control><Shift>v"],
@@ -885,49 +692,24 @@ impl ActionId {
             // The conversation the reader shows (ML-057) and its remote content (ML-058). No
             // default keys until the user picks them; the reader's More menu and the palette
             // reach them.
-            Self::ExpandAll => command(
-                "expand-all",
-                "Expand All Messages",
-                View,
-                Scope::Reader,
-                &[],
-            ),
-            Self::CollapseAll => command(
-                "collapse-all",
-                "Collapse All Messages",
-                View,
-                Scope::Reader,
-                &[],
-            ),
-            Self::ShowImages => command("show-images", "Show Images", View, Scope::Reader, &[]),
+            Self::ExpandAll => command("expand-all", View, Scope::Reader, &[]),
+            Self::CollapseAll => command("collapse-all", View, Scope::Reader, &[]),
+            Self::ShowImages => command("show-images", View, Scope::Reader, &[]),
             // On while the shown message's sender is on the list of senders whose images load.
             Self::AlwaysShowImages => ActionSpec {
                 kind: ActionKind::Toggle,
-                ..command(
-                    "always-show-images",
-                    "Always Show Images from This Sender",
-                    View,
-                    Scope::Reader,
-                    &[],
-                )
+                ..command("always-show-images", View, Scope::Reader, &[])
             },
             // Every F-key action has a key without one: the F-row sends media keys without Fn.
             Self::Refresh => ActionSpec {
                 menu: Some(MenuSection::View),
-                ..command(
-                    "refresh",
-                    "Refresh",
-                    View,
-                    Scope::Window,
-                    &["<Control><Alt>r", "F5"],
-                )
+                ..command("refresh", View, Scope::Window, &["<Control><Alt>r", "F5"])
             },
             Self::ToggleSidebar => ActionSpec {
                 kind: ActionKind::Toggle,
                 menu: Some(MenuSection::View),
                 ..command(
                     "toggle-sidebar",
-                    "Toggle Sidebar",
                     View,
                     Scope::Window,
                     &["<Control><Shift>s", "F9"],
@@ -937,20 +719,13 @@ impl ActionId {
             Self::ToggleReadingPane => ActionSpec {
                 kind: ActionKind::Toggle,
                 menu: Some(MenuSection::View),
-                ..command(
-                    "toggle-reading-pane",
-                    "Toggle Reading Pane",
-                    View,
-                    Scope::Window,
-                    &[],
-                )
+                ..command("toggle-reading-pane", View, Scope::Window, &[])
             },
             Self::CommandPalette => ActionSpec {
                 palette: false,
                 menu: Some(MenuSection::View),
                 ..command(
                     "command-palette",
-                    "Command Palette",
                     View,
                     Scope::Window,
                     &["<Control><Shift>p", "F1"],
@@ -960,31 +735,23 @@ impl ActionId {
             // main menu and the welcome page reach it, and `keys.toml` can bind one.
             Self::AddAccount => ActionSpec {
                 menu: Some(MenuSection::Settings),
-                ..command("add-account", "Add Account", General, Scope::Window, &[])
+                ..command("add-account", General, Scope::Window, &[])
             },
             // An account's name and colour in Sealwax (the user's UI tweak, 2026-10-08): asks
             // which account, then the engine writes `accounts.toml`. Available while the file
             // lists an account; no default key (ADR-017: keys wait for the user).
             Self::EditAccount => ActionSpec {
                 menu: Some(MenuSection::Settings),
-                ..command("edit-account", "Edit Account", General, Scope::Window, &[])
+                ..command("edit-account", General, Scope::Window, &[])
             },
             // An account's HTML signature from a form (1.5.0, issue #6): the account heading's
             // menu, and the palette for the account the list shows. No default key (ADR-017).
-            Self::EditSignature => {
-                command("edit-signature", "Signature…", General, Scope::Window, &[])
-            }
+            Self::EditSignature => command("edit-signature", General, Scope::Window, &[]),
             // ML-038: asks which account and whether, then the engine deletes it. Available
             // while `accounts.toml` lists an account.
             Self::RemoveAccount => ActionSpec {
                 menu: Some(MenuSection::Settings),
-                ..command(
-                    "remove-account",
-                    "Remove Account",
-                    General,
-                    Scope::Window,
-                    &[],
-                )
+                ..command("remove-account", General, Scope::Window, &[])
             },
             // `app.shortcuts` with Ctrl+? is libadwaita's convention. `?` needs Shift on both
             // layouts, so `h` is the unshifted alternative.
@@ -992,7 +759,6 @@ impl ActionId {
                 menu: Some(MenuSection::Settings),
                 ..command(
                     "shortcuts",
-                    "Keyboard Shortcuts",
                     General,
                     Scope::App,
                     &["question", "h", "<Control>question"],
@@ -1000,182 +766,101 @@ impl ActionId {
             },
             Self::Preferences => ActionSpec {
                 menu: Some(MenuSection::Settings),
-                ..command(
-                    "preferences",
-                    "Preferences (config.toml)",
-                    General,
-                    Scope::App,
-                    &["<Control>comma"],
-                )
+                ..command("preferences", General, Scope::App, &["<Control>comma"])
             },
             Self::CustomizeShortcuts => ActionSpec {
                 menu: Some(MenuSection::Settings),
-                ..command(
-                    "customize-shortcuts",
-                    "Customize Shortcuts (keys.toml)",
-                    General,
-                    Scope::App,
-                    &[],
-                )
+                ..command("customize-shortcuts", General, Scope::App, &[])
+            },
+            // The language of Sealwax's words (ADR-033): a dialog that writes `[appearance]
+            // language`, applied at the next start. No default key (ADR-017).
+            Self::Language => ActionSpec {
+                menu: Some(MenuSection::Settings),
+                ..command("language", General, Scope::App, &[])
             },
             // ML-081: indexes every stored message again in the background; search keeps
             // working on the old index until the new one is done.
-            Self::RebuildSearchIndex => command(
-                "rebuild-search-index",
-                "Rebuild Search Index",
-                General,
-                Scope::App,
-                &[],
-            ),
+            Self::RebuildSearchIndex => command("rebuild-search-index", General, Scope::App, &[]),
             // ML-084, opt-in autostart (PRD D6): on while Sealwax's autostart entry exists. Asks
             // before it writes the entry, the only file Sealwax puts outside its own folders.
             Self::StartAtLogin => ActionSpec {
                 kind: ActionKind::Toggle,
                 menu: Some(MenuSection::Settings),
-                ..command(
-                    "start-at-login",
-                    "Start Sealwax at Login",
-                    General,
-                    Scope::App,
-                    &[],
-                )
+                ..command("start-at-login", General, Scope::App, &[])
             },
             // Asks before it makes Sealwax the desktop's handler for mailto: links (PRD C8): the
             // only change Sealwax makes outside its own folders, and only on the user's word.
-            Self::DefaultMailApp => command(
-                "default-mail-app",
-                "Make Sealwax the Default Mail App…",
-                General,
-                Scope::App,
-                &[],
-            ),
+            Self::DefaultMailApp => command("default-mail-app", General, Scope::App, &[]),
             // Help for users with or without GitHub (ADR-028): the online guide, the support
             // address, GitHub's issues and About, in a Help submenu above Check for Updates. No
             // default keys: F1 is the palette's (ADR-017).
             Self::UserGuide => ActionSpec {
                 menu: Some(MenuSection::Help),
-                ..command("user-guide", "User Guide", General, Scope::App, &[])
+                ..command("user-guide", General, Scope::App, &[])
             },
             Self::ContactSupport => ActionSpec {
                 menu: Some(MenuSection::Help),
-                ..command(
-                    "contact-support",
-                    "Contact Support…",
-                    General,
-                    Scope::App,
-                    &[],
-                )
+                ..command("contact-support", General, Scope::App, &[])
             },
             Self::ReportIssue => ActionSpec {
                 menu: Some(MenuSection::Help),
-                ..command("report-issue", "Report an Issue", General, Scope::App, &[])
+                ..command("report-issue", General, Scope::App, &[])
             },
             Self::About => ActionSpec {
                 menu: Some(MenuSection::Help),
-                ..command("about", "About Sealwax", General, Scope::App, &[])
+                ..command("about", General, Scope::App, &[])
             },
             // Asks GitHub for the latest release, only when the user runs it (ADR-021 amendment,
             // 2026-10-20); a menu section of its own, between the settings and Quit. No default
             // key (ADR-017).
             Self::CheckForUpdates => ActionSpec {
                 menu: Some(MenuSection::Updates),
-                ..command(
-                    "check-for-updates",
-                    "Check for Updates…",
-                    General,
-                    Scope::App,
-                    &[],
-                )
+                ..command("check-for-updates", General, Scope::App, &[])
             },
             Self::Quit => ActionSpec {
                 menu: Some(MenuSection::Quit),
-                ..command("quit", "Quit", General, Scope::App, &["<Control>q"])
+                ..command("quit", General, Scope::App, &["<Control>q"])
             },
             // The account's rules (ADR-020, M9): the Rules dialog for the account the list shows,
             // the message commands on the selected messages' sender, and Apply Rules on the
             // folder shown. No default keys until the user picks them (ADR-017).
             Self::EditRules => ActionSpec {
                 menu: Some(MenuSection::Settings),
-                ..command("edit-rules", "Rules…", Rules, Scope::Window, &[])
+                ..command("edit-rules", Rules, Scope::Window, &[])
             },
-            Self::NewRuleFromMessage => on_selection(
-                "new-rule-from-message",
-                "Create Rule from Message…",
-                Rules,
-                &[],
-            ),
-            Self::JunkSender => on_selection(
-                "junk-sender",
-                "Always Junk Messages from Sender",
-                Rules,
-                &[],
-            ),
-            Self::TrustSender => on_selection(
-                "trust-sender",
-                "Never Junk Messages from Sender",
-                Rules,
-                &[],
-            ),
+            Self::NewRuleFromMessage => on_selection("new-rule-from-message", Rules, &[]),
+            Self::JunkSender => on_selection("junk-sender", Rules, &[]),
+            Self::TrustSender => on_selection("trust-sender", Rules, &[]),
             // Issues #14 and #24 (ADR-023): no default keys until the owner picks them.
-            Self::Unsubscribe => on_selection("unsubscribe", "Unsubscribe…", Messages, &[]),
+            Self::Unsubscribe => on_selection("unsubscribe", Messages, &[]),
             // Issue #26 (ADR-024): no default keys until the owner picks them.
-            Self::PinSender => on_selection("pin-sender", "Pin Sender", Messages, &[]),
-            Self::PinDomain => on_selection("pin-domain", "Pin Domain", Messages, &[]),
-            Self::UnpinSender => on_selection("unpin-sender", "Unpin Sender", Messages, &[]),
+            Self::PinSender => on_selection("pin-sender", Messages, &[]),
+            Self::PinDomain => on_selection("pin-domain", Messages, &[]),
+            Self::UnpinSender => on_selection("unpin-sender", Messages, &[]),
             Self::PinnedSenders => ActionSpec {
                 menu: Some(MenuSection::Settings),
-                ..command(
-                    "pinned-senders",
-                    "Pinned Senders…",
-                    General,
-                    Scope::Window,
-                    &[],
-                )
+                ..command("pinned-senders", General, Scope::Window, &[])
             },
             // The list's ways of grouping (issues #24, #4): toggles, on for the one the list
             // shows, so the list's Group by menu and the palette tick it. Turning one on turns
             // the others off; turning the one on off leaves it on.
             Self::GroupBySender => ActionSpec {
                 kind: ActionKind::Toggle,
-                ..command(
-                    "group-by-sender",
-                    "Group by Sender",
-                    View,
-                    Scope::Window,
-                    &[],
-                )
+                ..command("group-by-sender", View, Scope::Window, &[])
             },
             Self::GroupByDomain => ActionSpec {
                 kind: ActionKind::Toggle,
-                ..command(
-                    "group-by-domain",
-                    "Group by Domain",
-                    View,
-                    Scope::Window,
-                    &[],
-                )
+                ..command("group-by-domain", View, Scope::Window, &[])
             },
             Self::GroupByConversation => ActionSpec {
                 kind: ActionKind::Toggle,
-                ..command(
-                    "group-by-conversation",
-                    "Group by Conversation",
-                    View,
-                    Scope::Window,
-                    &[],
-                )
+                ..command("group-by-conversation", View, Scope::Window, &[])
             },
             Self::DontGroup => ActionSpec {
                 kind: ActionKind::Toggle,
-                ..command("dont-group", "Don't Group", View, Scope::Window, &[])
+                ..command("dont-group", View, Scope::Window, &[])
             },
-            Self::ApplyRules => command(
-                "apply-rules",
-                "Apply Rules to This Folder",
-                Rules,
-                Scope::Window,
-                &[],
-            ),
+            Self::ApplyRules => command("apply-rules", Rules, Scope::Window, &[]),
         }
     }
 
@@ -1183,8 +868,42 @@ impl ActionId {
         self.spec().name
     }
 
-    pub const fn title(self) -> &'static str {
-        self.spec().title
+    /// The title in the language in use (ADR-033).
+    pub fn title(self) -> String {
+        self.title_in(i18n::language())
+    }
+
+    /// The title in `language`: the catalogs' `action-<name>`, or for the numbered actions one
+    /// message with the number.
+    pub fn title_in(self, language: Language) -> String {
+        let numbered = |id: &str, number: usize| {
+            let mut args = i18n::Args::new();
+            args.set("number", number);
+            i18n::text_in(language, id, Some(&args))
+        };
+        if let Some(number) = self.go_to_account_number() {
+            numbered("action-go-to-account", number)
+        } else if let Some(number) = self.open_with_number() {
+            numbered("action-open-with-number", number)
+        } else {
+            i18n::text_in(language, &format!("action-{}", self.name()), None)
+        }
+    }
+
+    /// Which Go to Account this is (1 to 9), if it is one.
+    pub const fn go_to_account_number(self) -> Option<usize> {
+        Some(match self {
+            Self::GoToAccount1 => 1,
+            Self::GoToAccount2 => 2,
+            Self::GoToAccount3 => 3,
+            Self::GoToAccount4 => 4,
+            Self::GoToAccount5 => 5,
+            Self::GoToAccount6 => 6,
+            Self::GoToAccount7 => 7,
+            Self::GoToAccount8 => 8,
+            Self::GoToAccount9 => 9,
+            _ => return None,
+        })
     }
 
     pub const fn category(self) -> Category {
@@ -1353,6 +1072,7 @@ mod tests {
                 ActionId::KeyboardShortcuts,
                 ActionId::Preferences,
                 ActionId::CustomizeShortcuts,
+                ActionId::Language,
                 ActionId::StartAtLogin,
                 ActionId::UserGuide,
                 ActionId::ContactSupport,
@@ -1382,7 +1102,7 @@ mod tests {
         );
         assert_eq!(ActionId::ReportIssue.detailed_name(), "app.report-issue");
         assert_eq!(ActionId::About.detailed_name(), "app.about");
-        assert_eq!(MenuSection::Help.submenu(), Some("Help"));
+        assert_eq!(MenuSection::Help.submenu().as_deref(), Some("Help"));
         assert_eq!(
             ActionId::CheckForUpdates.spec().menu,
             Some(MenuSection::Updates)

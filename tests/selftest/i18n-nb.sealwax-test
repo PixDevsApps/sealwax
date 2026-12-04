@@ -1,0 +1,19 @@
+# Norwegian Bokmål end to end (ADR-033): a run with `language nb` reads the nb catalog, the
+# sidebar, the folder names and a dialog are in Norwegian, and a message the catalog lacks
+# would fall back to English (the catalog tests check that). The words checked here are the
+# draft's; when a review changes them, change them here too. Every message is fictional.
+# Run: tools/headless.sh 73 target/debug/sealwax-selftest --self-test tests/selftest/i18n-nb.sealwax-test
+
+desktop tiling
+language nb
+fixtures --count 12 --seed 5
+resize 1440 900
+list-wait
+language nb
+
+wait-until assert-label sidebar-summary "1 konto · synkronisert"
+action app.language
+wait-until assert-dialog Språk
+assert-accessible dialog
+key Escape
+assert-dialog none

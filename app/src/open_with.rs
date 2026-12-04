@@ -10,6 +10,11 @@ use sealwax_domain::open_with::{MAX_ENTRIES, OpenWith};
 use sealwax_infrastructure::sandbox;
 use sealwax_ui_model::actions::ActionId;
 
+/// "Open With Archive": an entry's title in the menu, the palette and toasts.
+pub(crate) fn title(entry: &OpenWith) -> String {
+    tr!("open-with-title", name = entry.name.as_str())
+}
+
 /// The entries offered: the configured ones, none in a Flatpak.
 fn offered(configured: Vec<OpenWith>, flatpak: bool) -> Vec<OpenWith> {
     if flatpak { Vec::new() } else { configured }
@@ -41,7 +46,7 @@ pub(crate) fn titles(state: &AppState) -> Vec<(ActionId, String)> {
     entries(state)
         .iter()
         .enumerate()
-        .filter_map(|(index, entry)| Some((ActionId::open_with(index + 1)?, entry.title())))
+        .filter_map(|(index, entry)| Some((ActionId::open_with(index + 1)?, title(entry))))
         .collect()
 }
 

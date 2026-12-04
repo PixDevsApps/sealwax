@@ -34,11 +34,11 @@ pub(crate) fn menu_button() -> gtk::MenuButton {
     let button = classed(
         gtk::MenuButton::builder()
             .icon_name("open-menu-symbolic")
-            .tooltip_text("Main menu")
+            .tooltip_text(tr!("main-menu"))
             .build(),
         &["sw-icon-button"],
     );
-    button.update_property(&[gtk::accessible::Property::Label("Main menu")]);
+    button.update_property(&[gtk::accessible::Property::Label(&tr!("main-menu"))]);
     button
 }
 

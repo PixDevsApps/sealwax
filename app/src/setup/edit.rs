@@ -49,9 +49,6 @@ impl Editable {
     }
 }
 
-const BODY: &str = "Sealwax shows the account by this name and colour in the sidebar. The name \
-                    people see on your mail stays as it is.";
-
 /// The dialog's fields, filled from the account chosen.
 struct Fields {
     label: gtk::Entry,
@@ -75,17 +72,17 @@ pub(crate) fn open(window: &Window, engine: &EngineLink, accounts: Vec<Editable>
     };
     let dialog = adw::AlertDialog::builder()
         .heading(if accounts.len() == 1 {
-            format!("Edit {}", first.title())
+            tr!("setup-edit-account-title", account = first.title())
         } else {
-            "Edit an account".to_owned()
+            tr!("setup-edit-account-title-many")
         })
-        .body(BODY)
+        .body(tr!("setup-edit-account-body"))
         .close_response("cancel")
         .default_response("save")
         .build();
     dialog.set_widget_name("edit-account");
-    dialog.add_response("cancel", "Cancel");
-    dialog.add_response("save", "Save");
+    dialog.add_response("cancel", &tr!("dialog-cancel"));
+    dialog.add_response("save", &tr!("dialog-save"));
     dialog.set_response_appearance("save", adw::ResponseAppearance::Suggested);
 
     let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -96,14 +93,26 @@ pub(crate) fn open(window: &Window, engine: &EngineLink, accounts: Vec<Editable>
         let choice = gtk::DropDown::from_strings(&lines);
         choice.set_widget_name("edit-account-choice");
         choice.set_selected(chosen as u32);
-        content.append(&field("Account", &choice, "edit-account-choice-field"));
+        content.append(&field(
+            &tr!("setup-edit-account-choice"),
+            &choice,
+            "edit-account-choice-field",
+        ));
         choice
     });
     let label = entry("edit-account-label", "", &[]);
     label.set_activates_default(true);
-    content.append(&field("Account name", &label, "edit-account-label-field"));
+    content.append(&field(
+        &tr!("setup-account-name"),
+        &label,
+        "edit-account-label-field",
+    ));
     let colors = ColorChoice::new("edit-account");
-    content.append(&field("Colour", &colors.root, "edit-account-color-field"));
+    content.append(&field(
+        &tr!("setup-colour"),
+        &colors.root,
+        "edit-account-color-field",
+    ));
     dialog.set_extra_child(Some(&content));
     dialog.set_property("focus-widget", &label);
 
@@ -164,7 +173,7 @@ fn send(
         color,
     };
     if engine.send(command).is_err() {
-        toasts.add_toast(adw::Toast::new("Not connected to the mail engine"));
+        toasts.add_toast(adw::Toast::new(&tr!("setup-no-engine-title")));
         return;
     }
     // The subscription lives until the engine answers this request.
@@ -183,8 +192,12 @@ fn send(
             return;
         }
         let text = match result {
-            Ok(()) => format!("Saved {title}"),
-            Err(error) => format!("Couldn't save {title}: {error}"),
+            Ok(()) => tr!("setup-edit-account-saved", title = title.as_str()),
+            Err(error) => tr!(
+                "setup-edit-account-save-failed",
+                title = title.as_str(),
+                error = super::text::account_error_reason(error)
+            ),
         };
         toasts.add_toast(adw::Toast::new(&text));
         release.take();

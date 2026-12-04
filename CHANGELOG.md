@@ -4,6 +4,8 @@ Each release, newest first, in plain words. [INSTALL.md](INSTALL.md) says how to
 
 ## Not released yet
 
+- **Choose Sealwax's language** ([issue #52](https://github.com/PixDevsApps/sealwax/issues/52)): **Language…** in the main menu chooses the language of Sealwax's menus and messages, or **System** to follow your desktop's language (on Omarchy, what `omarchy language` sets); it's saved as `language` under `[appearance]` in `config.toml` and used from Sealwax's next start. Sealwax speaks English and Norwegian Bokmål: all of its own words and its dates come from a translation catalog, and translations into other languages are welcome ([CONTRIBUTING.md](CONTRIBUTING.md#translating)).
+- **The sidebar's footer** wraps to a second line instead of cutting its words short, and **the reader's date** is never cut short (a long sender name is, first).
 - **Updated libraries:** the TLS library Sealwax connects to mail servers with (rustls 0.23.47), its URL reader (url 2.5.9) and a list of certificate authorities that a library Sealwax links carries for other systems (webpki-root-certs 1.0.12; on Linux, Sealwax trusts the system's own list). The updates clear published advisories, none of which reached Sealwax; [SECURITY.md](docs/SECURITY.md) lists what was checked.
 
 ## 1.6.6 — 2026-12-03

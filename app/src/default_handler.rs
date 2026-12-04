@@ -114,7 +114,7 @@ fn installed(id: &str) -> Option<gio::AppInfo> {
 /// Makes desktop entry `ours` the handler of `mailto:` links and returns the handler GIO
 /// reports afterwards; blocking.
 pub(crate) fn apply(ours: &str) -> Result<Option<Handler>, String> {
-    let info = installed(ours).ok_or_else(|| format!("{ours} isn't installed any more"))?;
+    let info = installed(ours).ok_or_else(|| tr!("default-app-gone", ours = ours))?;
     info.set_as_default_for_type(MAILTO_TYPE)
         .map_err(|error| error.to_string())?;
     Ok(current())
@@ -133,52 +133,41 @@ pub(crate) fn question(probe: &Probe) -> (String, String) {
     let now = probe
         .current
         .as_ref()
-        .map_or_else(|| "no app".to_owned(), Handler::describe);
-    let undo = match &probe.current {
-        Some(handler) => format!("xdg-mime default {} {MAILTO_TYPE}", handler.id),
-        None => format!(
-            "remove the {MAILTO_TYPE} line under [Default Applications] in {}",
-            shown(&probe.list)
+        .map_or_else(|| tr!("default-app-none"), Handler::describe);
+    let body = match &probe.current {
+        Some(handler) => tr!(
+            "default-app-question-undo-command",
+            mime = MAILTO_TYPE,
+            ours = probe.ours.as_str(),
+            list = shown(&probe.list),
+            now = now,
+            command = format!("xdg-mime default {} {MAILTO_TYPE}", handler.id)
+        ),
+        None => tr!(
+            "default-app-question-undo-line",
+            mime = MAILTO_TYPE,
+            ours = probe.ours.as_str(),
+            list = shown(&probe.list),
+            now = now
         ),
     };
-    (
-        "Make Sealwax the default mail app?".to_owned(),
-        format!(
-            "Links that start with mailto:, in your browser and other apps, will open a new \
-             message in Sealwax.\n\nSealwax sets the desktop's handler for {MAILTO_TYPE} to {} \
-             in {} (now: {now}). Nothing else changes.\n\nTo undo: {undo}",
-            probe.ours,
-            shown(&probe.list),
-        ),
-    )
+    (tr!("default-app-question-title"), body)
 }
 
 /// What the dialog says when the command can't or needn't change anything.
 pub(crate) fn explanation(probe: &Probe) -> (String, String) {
     match decide(probe) {
         Decision::Already => (
-            "Sealwax is already the default mail app".to_owned(),
-            format!(
-                "The desktop opens mailto: links with {}. Nothing was changed.",
-                probe.ours
-            ),
+            tr!("default-app-already-title"),
+            tr!("default-app-already-body", ours = probe.ours.as_str()),
         ),
         _ if probe.development => (
-            "A development build can't be the default mail app".to_owned(),
-            format!(
-                "This is a development build, which has no desktop entry ({} isn't installed), \
-                 so the desktop couldn't start it for a mailto: link. Install Sealwax's package \
-                 and use this command in the installed Sealwax. Nothing was changed.",
-                probe.ours
-            ),
+            tr!("default-app-development-title"),
+            tr!("default-app-development-body", ours = probe.ours.as_str()),
         ),
         _ => (
-            "Sealwax can't be the default mail app yet".to_owned(),
-            format!(
-                "Sealwax's desktop entry, {}, isn't installed (Sealwax's package installs it), \
-                 so the desktop couldn't start Sealwax for a mailto: link. Nothing was changed.",
-                probe.ours
-            ),
+            tr!("default-app-missing-title"),
+            tr!("default-app-missing-body", ours = probe.ours.as_str()),
         ),
     }
 }
@@ -186,13 +175,10 @@ pub(crate) fn explanation(probe: &Probe) -> (String, String) {
 /// In a Flatpak: where the user makes Sealwax the default instead.
 pub(crate) fn flatpak_explanation(app_id: &str) -> (String, String) {
     (
-        "Choose Sealwax in your system's settings".to_owned(),
-        format!(
-            "Sealwax runs as a Flatpak, which can't change the desktop's default apps itself. \
-             Choose Sealwax as the mail app in your system's settings (GNOME: Settings, Apps, \
-             Default Apps; KDE: System Settings, Default Applications), or run this in a \
-             terminal:\n\nxdg-mime default {} {MAILTO_TYPE}\n\nNothing was changed.",
-            desktop_id(app_id)
+        tr!("default-app-flatpak-title"),
+        tr!(
+            "default-app-flatpak-body",
+            command = format!("xdg-mime default {} {MAILTO_TYPE}", desktop_id(app_id))
         ),
     )
 }
@@ -210,7 +196,7 @@ pub(crate) fn run(window: &Window, app_id: &str) {
     }
     glib::spawn_future_local(async move {
         let Ok(probe) = gio::spawn_blocking(move || probe(&app_id)).await else {
-            window.add_toast(adw::Toast::new("Couldn't look up the default mail app"));
+            window.add_toast(adw::Toast::new(&tr!("default-app-lookup-failed")));
             return;
         };
         if decide(&probe) != Decision::Ask {
@@ -226,8 +212,8 @@ pub(crate) fn run(window: &Window, app_id: &str) {
             .default_response("cancel")
             .build();
         dialog.set_widget_name("default-mail-app");
-        dialog.add_response("cancel", "Cancel");
-        dialog.add_response("make-default", "Make Default");
+        dialog.add_response("cancel", &tr!("dialog-cancel"));
+        dialog.add_response("make-default", &tr!("default-app-make"));
         dialog.set_response_appearance("make-default", adw::ResponseAppearance::Suggested);
         let answer = dialog.choose_future(Some(window.window())).await;
         if answer != "make-default" {
@@ -237,32 +223,27 @@ pub(crate) fn run(window: &Window, app_id: &str) {
         match gio::spawn_blocking(move || apply(&ours)).await {
             Ok(Ok(Some(after))) if after.id == probe.ours => {
                 tracing::info!("Sealwax is now the desktop's mailto: handler");
-                window.add_toast(adw::Toast::new("Sealwax is now the default mail app"));
+                window.add_toast(adw::Toast::new(&tr!("default-app-now")));
             }
             Ok(Ok(after)) => {
-                let still = after.map_or_else(|| "no app".to_owned(), |after| after.describe());
+                let still = after.map_or_else(|| tr!("default-app-none"), |after| after.describe());
                 tell(
                     &window,
-                    "The desktop still opens mailto: links elsewhere",
-                    &format!(
-                        "Sealwax was written to {} as the handler for {MAILTO_TYPE}, but the \
-                         desktop still reports {still}: a desktop-specific list (such as \
-                         ~/.config/hyprland-mimeapps.list) may name another app first.",
-                        shown(&probe.list)
+                    &tr!("default-app-elsewhere-title"),
+                    &tr!(
+                        "default-app-elsewhere-body",
+                        mime = MAILTO_TYPE,
+                        list = shown(&probe.list),
+                        still = still
                     ),
                 )
                 .await;
             }
             Ok(Err(error)) => {
                 tracing::warn!("the mailto: handler couldn't be set");
-                tell(
-                    &window,
-                    "Sealwax couldn't be made the default mail app",
-                    &error,
-                )
-                .await;
+                tell(&window, &tr!("default-app-failed-title"), &error).await;
             }
-            Err(_) => window.add_toast(adw::Toast::new("Setting the default mail app failed")),
+            Err(_) => window.add_toast(adw::Toast::new(&tr!("default-app-failed"))),
         }
     });
 }
@@ -275,7 +256,7 @@ async fn tell(window: &Window, heading: &str, body: &str) {
         .default_response("close")
         .build();
     dialog.set_widget_name("default-mail-app");
-    dialog.add_response("close", "Close");
+    dialog.add_response("close", &tr!("default-app-close"));
     dialog.choose_future(Some(window.window())).await;
 }
 

@@ -48,12 +48,20 @@ pub(crate) const OPEN_ACTION: &str = "open-message";
 pub(crate) const ARCHIVE_ACTION: &str = "archive-message";
 pub(crate) const READ_ACTION: &str = "mark-message-read";
 /// The buttons' labels (shown where the server shows buttons; omarchy-shell shows none).
-pub(crate) const ARCHIVE_LABEL: &str = "Archive";
-pub(crate) const READ_LABEL: &str = "Mark Read";
+pub(crate) fn archive_label() -> String {
+    tr!("notify-archive")
+}
+pub(crate) fn read_label() -> String {
+    tr!("notify-mark-read")
+}
 /// The count's title.
-pub(crate) const COUNT_TITLE: &str = "New mail";
+pub(crate) fn count_title() -> String {
+    tr!("notify-count-title")
+}
 /// What a click says when its message is gone.
-pub(crate) const GONE_TEXT: &str = "The message was moved or deleted";
+pub(crate) fn gone_text() -> String {
+    tr!("notify-gone")
+}
 /// Notifications of their own at most within [`LIVE`]; more become one that counts them.
 pub(crate) const SEPARATE: usize = 3;
 /// How long a notification counts as on screen for grouping: omarchy-shell shows none longer.
@@ -538,12 +546,12 @@ fn message_notification(message: &MessageSummary, markup: bool) -> gio::Notifica
     let target = message.id.0.to_variant();
     decorate(&notification, &target);
     notification.add_button_with_target_value(
-        ARCHIVE_LABEL,
+        &archive_label(),
         &format!("app.{ARCHIVE_ACTION}"),
         Some(&target),
     );
     notification.add_button_with_target_value(
-        READ_LABEL,
+        &read_label(),
         &format!("app.{READ_ACTION}"),
         Some(&target),
     );
@@ -555,7 +563,7 @@ fn message_notification(message: &MessageSummary, markup: bool) -> gio::Notifica
 fn count_notification(count: usize, senders: Option<&str>, newest: MessageId) -> gio::Notification {
     let notification = match senders {
         None => {
-            let notification = gio::Notification::new(COUNT_TITLE);
+            let notification = gio::Notification::new(&count_title());
             notification.set_body(Some(&count_text(count)));
             notification
         }
@@ -586,7 +594,7 @@ fn sender(message: &MessageSummary) -> String {
     }
     let address = clean(&message.sender_email, TITLE_CHARS);
     if address.is_empty() {
-        "Unknown sender".to_owned()
+        tr!("notify-unknown-sender")
     } else {
         address
     }
@@ -596,7 +604,7 @@ fn sender(message: &MessageSummary) -> String {
 pub(crate) fn subject_text(subject: &str) -> String {
     let subject = clean(subject, BODY_CHARS);
     if subject.is_empty() {
-        "(no subject)".to_owned()
+        tr!("notify-no-subject")
     } else {
         subject
     }
@@ -604,11 +612,7 @@ pub(crate) fn subject_text(subject: &str) -> String {
 
 /// "1 new message", "5 new messages".
 pub(crate) fn count_text(count: usize) -> String {
-    if count == 1 {
-        "1 new message".to_owned()
-    } else {
-        format!("{count} new messages")
-    }
+    tr!("notify-new-messages", count = count)
 }
 
 /// The senders newest first, each once: "Kari", "Kari and Ola", "Kari, Ola and Leah",
@@ -623,15 +627,22 @@ pub(crate) fn senders_text(names: &[String]) -> String {
     let text = match distinct.as_slice() {
         [] => String::new(),
         [one] => (*one).to_owned(),
-        [first, second] => format!("{first} and {second}"),
-        [first, second, third] => format!("{first}, {second} and {third}"),
+        [first, second] => tr!("notify-senders-two", first = *first, second = *second),
+        [first, second, third] => tr!(
+            "notify-senders-three",
+            first = *first,
+            second = *second,
+            third = *third
+        ),
         [first, second, third, rest @ ..] => {
-            let others = if rest.len() == 1 {
-                "1 other".to_owned()
-            } else {
-                format!("{} others", rest.len())
-            };
-            format!("{first}, {second}, {third} and {others}")
+            let others = tr!("notify-others", count = rest.len());
+            tr!(
+                "notify-senders-more",
+                first = *first,
+                second = *second,
+                third = *third,
+                others = others
+            )
         }
     };
     clean(&text, BODY_CHARS)
@@ -808,7 +819,7 @@ fn open(state: &Rc<AppState>, id: MessageId) {
         };
         let Some(summary) = summary else {
             tracing::info!("the clicked notification's message is gone");
-            state.show_toast(&adw::Toast::new(GONE_TEXT), false);
+            state.show_toast(&adw::Toast::new(&gone_text()), false);
             return;
         };
         if !select(&state, &summary).await {

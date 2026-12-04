@@ -1,0 +1,40 @@
+# Language… (ADR-033): the dialog lists System (with the language it gives now) and every
+# language with a catalog, and Save writes `[appearance] language` into config.toml, keeping the
+# rest of the file. A file with mistakes isn't written; the dialog says so. The run is in
+# English (no `language` step), so System gives English. Every message is fictional.
+# Run: tools/headless.sh 71 target/debug/sealwax-selftest --self-test tests/selftest/language.sealwax-test
+
+desktop tiling
+fixtures --count 5 --seed 2
+resize 1440 900
+list-wait
+
+# The dialog, named and labelled; the choice starts at the file's (none yet: System).
+action app.language
+wait-until assert-shown language true
+assert-dialog Language
+assert-accessible dialog
+assert-accessible-name language-choice Language
+setup-respond language cancel
+
+# English: the file is created from the defaults with the line taken in.
+action app.language
+wait-until assert-shown language true
+setup-choose language-choice English
+setup-respond language save
+wait-until assert-toast "Language saved"
+assert-file-contains $TMP/config/sealwax/config.toml "\nlanguage = \"en\"\n"
+assert-file-contains $TMP/config/sealwax/config.toml "# corner_radius = \"auto\""
+setup-dismiss-toasts
+
+# A file with a mistake keeps it: nothing is written, and the toast says why.
+write-file $TMP/config/sealwax/config.toml "[appearance]\ncorner_radius = 900\n"
+wait-until assert-toast "config.toml not applied: line 2, column 17: corner_radius is \"auto\" or a whole number of pixels from 0 to 64, not 900"
+setup-dismiss-toasts
+action app.language
+wait-until assert-shown language true
+setup-choose language-choice "System (English)"
+setup-respond language save
+wait-until assert-toast "config.toml has mistakes; fix them, then choose the language again"
+assert-file-contains $TMP/config/sealwax/config.toml "corner_radius = 900"
+assert-file-lacks $TMP/config/sealwax/config.toml "language ="

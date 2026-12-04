@@ -33,17 +33,17 @@ impl FieldChoice {
         FieldChoice::Size,
     ];
 
-    pub(crate) fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> String {
         match self {
-            FieldChoice::From => "From",
-            FieldChoice::To => "To",
-            FieldChoice::Cc => "Cc",
-            FieldChoice::ToOrCc => "To or Cc",
-            FieldChoice::Subject => "Subject",
-            FieldChoice::ListId => "List-Id",
-            FieldChoice::ReplyTo => "Reply-To",
-            FieldChoice::Header => "A header…",
-            FieldChoice::Size => "Size",
+            FieldChoice::From => tr!("rules-field-from"),
+            FieldChoice::To => tr!("rules-field-to"),
+            FieldChoice::Cc => tr!("rules-field-cc"),
+            FieldChoice::ToOrCc => tr!("rules-field-to-or-cc"),
+            FieldChoice::Subject => tr!("rules-field-subject"),
+            FieldChoice::ListId => tr!("rules-field-list-id"),
+            FieldChoice::ReplyTo => tr!("rules-field-reply-to"),
+            FieldChoice::Header => tr!("rules-field-header"),
+            FieldChoice::Size => tr!("rules-field-size"),
         }
     }
 
@@ -72,15 +72,15 @@ pub(crate) const OPERATORS: [Operator; 7] = [
     Operator::Matches,
 ];
 
-pub(crate) fn operator_label(operator: Operator) -> &'static str {
+pub(crate) fn operator_label(operator: Operator) -> String {
     match operator {
-        Operator::Contains => "contains",
-        Operator::NotContains => "doesn't contain",
-        Operator::Is => "is",
-        Operator::IsNot => "isn't",
-        Operator::BeginsWith => "begins with",
-        Operator::EndsWith => "ends with",
-        Operator::Matches => "matches",
+        Operator::Contains => tr!("rules-operator-contains"),
+        Operator::NotContains => tr!("rules-operator-not-contains"),
+        Operator::Is => tr!("rules-operator-is"),
+        Operator::IsNot => tr!("rules-operator-is-not"),
+        Operator::BeginsWith => tr!("rules-operator-begins-with"),
+        Operator::EndsWith => tr!("rules-operator-ends-with"),
+        Operator::Matches => tr!("rules-operator-matches"),
     }
 }
 
@@ -96,11 +96,11 @@ impl SizeUnit {
     pub(crate) const ALL: [SizeUnit; 3] =
         [SizeUnit::Bytes, SizeUnit::Kilobytes, SizeUnit::Megabytes];
 
-    pub(crate) fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> String {
         match self {
-            SizeUnit::Bytes => "bytes",
-            SizeUnit::Kilobytes => "KB",
-            SizeUnit::Megabytes => "MB",
+            SizeUnit::Bytes => tr!("rules-unit-bytes"),
+            SizeUnit::Kilobytes => tr!("rules-unit-kb"),
+            SizeUnit::Megabytes => tr!("rules-unit-mb"),
         }
     }
 
@@ -150,16 +150,16 @@ impl ActionChoice {
         ActionChoice::Stop,
     ];
 
-    pub(crate) fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> String {
         match self {
-            ActionChoice::MoveTo => "Move to folder",
-            ActionChoice::CopyTo => "Copy to folder",
-            ActionChoice::MarkRead => "Mark as read",
-            ActionChoice::Star => "Star",
-            ActionChoice::MoveToJunk => "Move to Junk",
-            ActionChoice::NotJunk => "Not junk",
-            ActionChoice::Delete => "Delete",
-            ActionChoice::Stop => "Stop processing more rules",
+            ActionChoice::MoveTo => tr!("rules-choice-move-to"),
+            ActionChoice::CopyTo => tr!("rules-choice-copy-to"),
+            ActionChoice::MarkRead => tr!("rules-choice-mark-read"),
+            ActionChoice::Star => tr!("rules-choice-star"),
+            ActionChoice::MoveToJunk => tr!("rules-choice-junk"),
+            ActionChoice::NotJunk => tr!("rules-choice-not-junk"),
+            ActionChoice::Delete => tr!("rules-choice-delete"),
+            ActionChoice::Stop => tr!("rules-choice-stop"),
         }
     }
 
@@ -239,14 +239,14 @@ pub(crate) enum Problem {
 }
 
 impl Problem {
-    pub(crate) fn text(self) -> &'static str {
+    pub(crate) fn text(self) -> String {
         match self {
-            Problem::NoAction => "Add an action",
-            Problem::NoFolder => "Choose a folder for each move and copy",
-            Problem::NoHeaderName => "Type the header's name",
-            Problem::BadHeaderName => "A header's name can't hold spaces, colons or accents",
-            Problem::NoValue => "Type a value for each condition",
-            Problem::BadSize => "Type the size as a whole number",
+            Problem::NoAction => tr!("rules-problem-no-action"),
+            Problem::NoFolder => tr!("rules-problem-no-folder"),
+            Problem::NoHeaderName => tr!("rules-problem-no-header-name"),
+            Problem::BadHeaderName => tr!("rules-problem-bad-header-name"),
+            Problem::NoValue => tr!("rules-problem-no-value"),
+            Problem::BadSize => tr!("rules-problem-bad-size"),
         }
     }
 }

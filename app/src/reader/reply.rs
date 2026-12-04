@@ -35,10 +35,15 @@ use std::fmt;
 use std::rc::Rc;
 
 /// The text area's placeholder (the mock's).
-pub(super) const PLACEHOLDER: &str = "Write a reply…";
+pub(super) fn placeholder() -> String {
+    tr!("reader-quick-placeholder")
+}
+
+/// A card button's accessible label, looked up when the button is made.
+type Label = fn() -> String;
 
 /// A card button: the command it stands for, its icons and its accessible label.
-type Spec = (ActionId, &'static [&'static str], &'static str);
+type Spec = (ActionId, &'static [&'static str], Label);
 
 const REPLY_ICONS: &[&str] = &["mail-reply-sender-symbolic"];
 const REPLY_ALL_ICONS: &[&str] = &["mail-reply-all-symbolic", "mail-reply-sender-symbolic"];
@@ -46,36 +51,46 @@ const REPLY_ALL_ICONS: &[&str] = &["mail-reply-all-symbolic", "mail-reply-sender
 /// The cards' buttons (the mock's "Reply", "Reply all", "Forward"). When Reply answers everyone
 /// (`all`, issue #8) the first is Reply as "Reply all", the second Reply to Sender.
 fn replies(all: bool) -> [Spec; 3] {
-    let forward = (ActionId::Forward, &["mail-forward-symbolic"][..], "Forward");
+    let forward: Spec = (
+        ActionId::Forward,
+        &["mail-forward-symbolic"][..],
+        || tr!("reader-card-forward"),
+    );
     if all {
         [
-            (ActionId::Reply, REPLY_ALL_ICONS, "Reply all"),
-            (ActionId::ReplySender, REPLY_ICONS, "Reply to sender"),
+            (ActionId::Reply, REPLY_ALL_ICONS, || tr!("reader-card-reply-all")),
+            (ActionId::ReplySender, REPLY_ICONS, || {
+                tr!("reader-card-reply-sender")
+            }),
             forward,
         ]
     } else {
         [
-            (ActionId::Reply, REPLY_ICONS, "Reply"),
-            (ActionId::ReplyAll, REPLY_ALL_ICONS, "Reply all"),
+            (ActionId::Reply, REPLY_ICONS, || tr!("reader-card-reply")),
+            (ActionId::ReplyAll, REPLY_ALL_ICONS, || {
+                tr!("reader-card-reply-all")
+            }),
             forward,
         ]
     }
 }
 
 /// A draft's card offers Edit draft instead: replying to one's own unsent draft makes no sense.
-const EDIT: Spec = (
-    ActionId::EditDraft,
-    &["document-edit-symbolic", "mail-message-new-symbolic"],
-    "Edit draft",
-);
+fn edit() -> Spec {
+    (
+        ActionId::EditDraft,
+        &["document-edit-symbolic", "mail-message-new-symbolic"],
+        || tr!("reader-card-edit-draft"),
+    )
+}
 
 /// A card button's accessible label.
-fn button_label(action: ActionId, all: bool) -> &'static str {
+fn button_label(action: ActionId, all: bool) -> String {
     replies(all)
-        .iter()
-        .chain([&EDIT])
+        .into_iter()
+        .chain([edit()])
         .find(|(id, _, _)| *id == action)
-        .map_or(action.title(), |(_, _, label)| label)
+        .map_or_else(|| action.title(), |(_, _, label)| label())
 }
 
 /// The quick reply's label when it answers `everyone`: "Reply to Tomas Berg and 2 others";
@@ -83,9 +98,12 @@ fn button_label(action: ActionId, all: bool) -> &'static str {
 pub(super) fn reply_all_label(everyone: &[Address]) -> Option<String> {
     let name = everyone.first()?.display_name();
     Some(match everyone.len() - 1 {
-        0 => format!("Reply to {name}"),
-        1 => format!("Reply to {name} and 1 other"),
-        rest => format!("Reply to {name} and {rest} others"),
+        0 => tr!("reader-quick-reply-to", name = name),
+        rest => tr!(
+            "reader-quick-reply-to-others",
+            name = name,
+            rest = rest
+        ),
     })
 }
 
@@ -110,7 +128,7 @@ fn is_mine(summary: &MessageSummary, mine: &[String]) -> bool {
 /// message, whose reply goes to its recipients.
 pub(super) fn reply_label(summary: &MessageSummary, mine: &[String]) -> String {
     if is_mine(summary, mine) {
-        return "Reply".to_owned();
+        return tr!("reader-quick-reply");
     }
     let name = summary.sender_name.trim();
     let name = if name.is_empty() {
@@ -119,9 +137,9 @@ pub(super) fn reply_label(summary: &MessageSummary, mine: &[String]) -> String {
         name
     };
     if name.is_empty() {
-        "Reply".to_owned()
+        tr!("reader-quick-reply")
     } else {
-        format!("Reply to {name}")
+        tr!("reader-quick-reply-to", name = name)
     }
 }
 
@@ -129,9 +147,9 @@ pub(super) fn reply_label(summary: &MessageSummary, mine: &[String]) -> String {
 pub(super) fn expand_hint(keymap: &Keymap) -> String {
     let keys = keymap.display(ActionId::ReplyInComposer);
     if keys.is_empty() {
-        "Expand to the full composer".to_owned()
+        tr!("reader-quick-expand")
     } else {
-        format!("Expand to the full composer with {keys}")
+        tr!("reader-quick-expand-keys", keys = keys.as_str())
     }
 }
 
@@ -234,11 +252,11 @@ impl QuickReply {
         view.buffer().set_text(text);
         view.update_property(&[
             gtk::accessible::Property::Label(label),
-            gtk::accessible::Property::Placeholder(PLACEHOLDER),
+            gtk::accessible::Property::Placeholder(&placeholder()),
             gtk::accessible::Property::MultiLine(true),
         ]);
         let placeholder = gtk::Label::builder()
-            .label(PLACEHOLDER)
+            .label(placeholder())
             .xalign(0.0)
             .halign(gtk::Align::Start)
             .valign(gtk::Align::Start)
@@ -266,7 +284,7 @@ impl QuickReply {
         expand.set_widget_name("quick-reply-expand");
         let spacer = gtk::Box::builder().hexpand(true).build();
         let send_title = gtk::Label::builder()
-            .label("Send")
+            .label(tr!("reader-quick-send"))
             .css_classes(["sw-strong"])
             .build();
         let send_keys = gtk::Label::builder()
@@ -282,7 +300,7 @@ impl QuickReply {
             .css_classes(["sw-quick-reply-send"])
             .build();
         send.set_widget_name("quick-reply-send");
-        send.update_property(&[gtk::accessible::Property::Label("Send")]);
+        send.update_property(&[gtk::accessible::Property::Label(&tr!("reader-quick-send-label"))]);
         let row = gtk::Box::builder()
             .spacing(8)
             .css_classes(["sw-quick-reply-actions"])
@@ -291,7 +309,7 @@ impl QuickReply {
         row.append(&spacer);
         row.append(&send);
         root.append(&row);
-        root.update_property(&[gtk::accessible::Property::Label("Quick reply")]);
+        root.update_property(&[gtk::accessible::Property::Label(&tr!("reader-quick-label"))]);
         let quick = Rc::new(Self {
             root,
             label: heading,
@@ -349,7 +367,7 @@ impl QuickReply {
         self.send_keys.set_label(&keys);
         self.send_keys.set_visible(!keys.is_empty());
         self.send
-            .set_tooltip_text(Some(&tooltip(keymap, ActionId::Send, "Send", None)));
+            .set_tooltip_text(Some(&tooltip(keymap, ActionId::Send, &tr!("reader-quick-send-tooltip"), None)));
     }
 
     fn is_focused(&self) -> bool {
@@ -494,9 +512,9 @@ impl Inner {
             return;
         };
         let link = gtk::Button::builder()
-            .label("Unsubscribe")
+            .label(tr!("reader-unsubscribe"))
             .valign(gtk::Align::Center)
-            .tooltip_text("Leave this mailing list")
+            .tooltip_text(tr!("reader-unsubscribe-tooltip"))
             .css_classes(["flat", "sw-small", "sw-card-unsubscribe"])
             .build();
         link.set_widget_name("reader-card-unsubscribe");
@@ -532,7 +550,7 @@ impl Inner {
         };
         let all = self.reply_all.get();
         let specs: Vec<Spec> = if draft {
-            vec![EDIT]
+            vec![edit()]
         } else {
             replies(all).to_vec()
         };
@@ -540,14 +558,15 @@ impl Inner {
         specs
             .into_iter()
             .map(|(action, icons, label)| {
+                let label = label();
                 let button = gtk::Button::builder()
                     .child(&icon(icons))
                     .valign(gtk::Align::Center)
-                    .tooltip_text(tooltip(&keymap, action, label, None))
+                    .tooltip_text(tooltip(&keymap, action, &label, None))
                     .css_classes(["flat", "sw-icon-button", "sw-card-reply"])
                     .build();
                 button.set_widget_name(&format!("reader-card-{}", action.name()));
-                button.update_property(&[gtk::accessible::Property::Label(label)]);
+                button.update_property(&[gtk::accessible::Property::Label(&label)]);
                 let request = move || match action {
                     ActionId::ReplyAll => ComposeRequest::Reply {
                         message: id,
@@ -588,7 +607,7 @@ impl Inner {
                 for item in page.items() {
                     for (action, button) in item.card.iter().flat_map(|card| &card.replies) {
                         let label = button_label(*action, self.reply_all.get());
-                        button.set_tooltip_text(Some(&tooltip(keymap, *action, label, None)));
+                        button.set_tooltip_text(Some(&tooltip(keymap, *action, &label, None)));
                     }
                 }
                 if let Some(quick) = &page.quick {

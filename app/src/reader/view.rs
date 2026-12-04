@@ -793,7 +793,7 @@ impl MessageView {
         let view = builder.build();
         view.set_valign(gtk::Align::Start);
         view.add_css_class("sw-reader-web-view");
-        view.update_property(&[gtk::accessible::Property::Label("Message body")]);
+        view.update_property(&[gtk::accessible::Property::Label(&tr!("reader-body-label"))]);
         crate::accessibility::keep_focus_off_key_bindings(&view);
         let this = Self {
             view,

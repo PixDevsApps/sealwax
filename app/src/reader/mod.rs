@@ -888,17 +888,13 @@ fn now() -> i64 {
 }
 
 /// Why a body couldn't be downloaded, in plain words.
-fn download_failure(error: BodyError) -> &'static str {
+fn download_failure(error: BodyError) -> String {
     match error {
-        BodyError::Offline => {
-            "This message couldn't be downloaded: the mail server can't be reached."
-        }
-        BodyError::NeedsSignIn => {
-            "This message couldn't be downloaded: the account needs you to sign in again."
-        }
-        BodyError::Gone => "This message is no longer on the server.",
-        BodyError::Store => "This message couldn't be saved on this computer.",
-        BodyError::Other => "This message couldn't be downloaded.",
+        BodyError::Offline => tr!("reader-download-offline"),
+        BodyError::NeedsSignIn => tr!("reader-download-sign-in"),
+        BodyError::Gone => tr!("reader-download-gone"),
+        BodyError::Store => tr!("reader-download-store"),
+        BodyError::Other => tr!("reader-download-other"),
     }
 }
 

@@ -92,11 +92,11 @@ pub(super) fn attachment_cards(
     let download_all = gtk::Button::builder()
         .child(&chip_content())
         .valign(gtk::Align::Center)
-        .tooltip_text("Save every attachment into a folder")
+        .tooltip_text(tr!("attachment-download-all-tooltip"))
         .css_classes(["sw-chip", "sw-download-all"])
         .build();
     download_all.set_widget_name("reader-download-all");
-    download_all.update_property(&[gtk::accessible::Property::Label("Download all")]);
+    download_all.update_property(&[gtk::accessible::Property::Label(&tr!("attachment-download-all-label"))]);
     heading.append(&download_all);
     section.append(&heading);
     let flow = gtk::FlowBox::builder()
@@ -141,7 +141,7 @@ fn chip_content() -> gtk::Box {
         "folder-download-symbolic",
         "document-save-symbolic",
     ]));
-    content.append(&gtk::Label::new(Some("Download all")));
+    content.append(&gtk::Label::new(Some(&tr!("attachment-download-all"))));
     content
 }
 
@@ -159,7 +159,7 @@ async fn estimate_sizes(reader: Weak<Inner>, message: MessageId, section: glib::
     };
     for card in cards_in(&section) {
         if let Some(size) = find(&card, "reader-attachment-size").and_downcast::<gtk::Label>() {
-            size.set_text(&format!("about {}", size.text()));
+            size.set_text(&tr!("attachment-size-estimate", size = size.text().to_string()));
         }
     }
 }
@@ -206,11 +206,11 @@ impl Card {
             .build();
         size.set_widget_name("reader-attachment-size");
         meta.append(&size);
-        let open = action_button("Open", "reader-attachment-open");
-        let save = action_button("Save", "reader-attachment-save");
+        let open = action_button(&tr!("attachment-open"), "reader-attachment-open");
+        let save = action_button(&tr!("attachment-save"), "reader-attachment-save");
         // Every card has its Open and Save: a screen reader hears which file.
-        crate::accessibility::name_button(&open, &format!("Open {name}"));
-        crate::accessibility::name_button(&save, &format!("Save {name}"));
+        crate::accessibility::name_button(&open, &tr!("attachment-open-named", name = name.as_str()));
+        crate::accessibility::name_button(&save, &tr!("attachment-save-named", name = name.as_str()));
         let dot = || gtk::Label::builder().label("·").build();
         meta.append(&dot());
         meta.append(&open);
@@ -235,10 +235,10 @@ impl Card {
             .css_classes(["sw-secondary", "sw-small"])
             .build();
         status_text.set_widget_name("reader-attachment-status");
-        let cancel = action_button("Cancel", "reader-attachment-cancel");
-        let retry = action_button("Retry", "reader-attachment-retry");
-        crate::accessibility::name_button(&cancel, &format!("Cancel downloading {name}"));
-        crate::accessibility::name_button(&retry, &format!("Retry downloading {name}"));
+        let cancel = action_button(&tr!("attachment-cancel"), "reader-attachment-cancel");
+        let retry = action_button(&tr!("attachment-retry"), "reader-attachment-retry");
+        crate::accessibility::name_button(&cancel, &tr!("attachment-cancel-named", name = name.as_str()));
+        crate::accessibility::name_button(&retry, &tr!("attachment-retry-named", name = name.as_str()));
         status.append(&status_text);
         status.append(&cancel);
         status.append(&retry);
@@ -309,17 +309,19 @@ impl Card {
                 self.badge.append(&image);
                 self.badge.add_css_class("sw-attachment-danger");
                 self.root.add_css_class("sw-attachment-dangerous");
-                self.warning.set_text(warning(danger));
+                self.warning.set_text(&warning(danger));
                 self.warning.set_visible(true);
                 self.open.set_visible(false);
                 if let Some(dot) = self.open.prev_sibling() {
                     dot.set_visible(false);
                 }
                 self.root
-                    .update_property(&[gtk::accessible::Property::Label(&format!(
-                        "{}, {kind}, {size}, can't be opened: {}",
-                        self.name,
-                        warning(danger)
+                    .update_property(&[gtk::accessible::Property::Label(&tr!(
+                        "attachment-danger-label",
+                        name = self.name.as_str(),
+                        kind = kind.as_str(),
+                        size = size.as_str(),
+                        warning = warning(danger)
                     ))]);
             }
             None => {
@@ -330,9 +332,11 @@ impl Card {
                     .build();
                 self.badge.append(&label);
                 self.root
-                    .update_property(&[gtk::accessible::Property::Label(&format!(
-                        "{}, {kind}, {size}",
-                        self.name
+                    .update_property(&[gtk::accessible::Property::Label(&tr!(
+                        "attachment-label",
+                        name = self.name.as_str(),
+                        kind = kind.as_str(),
+                        size = size.as_str()
                     ))]);
             }
         }
@@ -351,7 +355,7 @@ impl Card {
     }
 
     fn busy(&self) {
-        self.status_text.set_text("Downloading…");
+        self.status_text.set_text(&tr!("attachment-downloading"));
         self.cancel.set_visible(true);
         self.retry.set_visible(false);
         self.status.set_visible(true);
@@ -380,7 +384,7 @@ impl Card {
         let generation = self.next_generation();
         self.idle();
         let target = match action {
-            Action::Save => match files::choose_save(&inner, "Save Attachment", &self.name).await {
+            Action::Save => match files::choose_save(&inner, &tr!("attachment-save-title"), &self.name).await {
                 Some(file) => Some(file),
                 None => return,
             },
@@ -421,11 +425,11 @@ impl Card {
                     .basename()
                     .map(|name| name.to_string_lossy().into_owned())
                     .unwrap_or_else(|| self.name.clone());
-                files::toast(inner, &format!("Saved {name}"));
+                files::toast(inner, &tr!("attachment-saved", name = name));
             }
             Err(error) => {
                 tracing::warn!("reader: an attachment couldn't be saved");
-                self.failed(&format!("Couldn't save it: {}", error.message()));
+                self.failed(&tr!("attachment-save-failed", error = error.message()));
             }
         }
     }
@@ -437,7 +441,7 @@ impl Card {
             if inner.open_attached(self.message, bytes, &self.name).await {
                 return;
             }
-            self.failed("Couldn't read it as a message. Save it to look at it in another program.");
+            self.failed(&tr!("attachment-not-a-message"));
             return;
         }
         let (sniffed, bytes) = gio::spawn_blocking(move || {
@@ -459,7 +463,7 @@ impl Card {
             Ok(path) => files::launch(inner, &path),
             Err(error) => {
                 tracing::warn!(kind = ?error.kind(), "reader: an attachment couldn't be copied to open it");
-                self.failed("Couldn't open it: it couldn't be copied on this computer.");
+                self.failed(&tr!("attachment-copy-failed"));
             }
         }
     }
@@ -471,7 +475,7 @@ async fn download_all_cards(button: gtk::Button, cards: Vec<Rc<Card>>) {
     let Some(inner) = cards.first().and_then(|card| card.reader.upgrade()) else {
         return;
     };
-    let Some(folder) = files::choose_folder(&inner, "Download All Attachments").await else {
+    let Some(folder) = files::choose_folder(&inner, &tr!("attachment-folder-title")).await else {
         return;
     };
     button.set_sensitive(false);
@@ -505,10 +509,14 @@ async fn download_all_cards(button: gtk::Button, cards: Vec<Rc<Card>>) {
 /// "Saved 3 attachments to Downloads", or how many of them.
 fn saved_text(saved: usize, total: usize, place: &str) -> String {
     match (saved, total) {
-        (0, _) => "No attachment was saved".to_owned(),
-        (1, 1) => format!("Saved 1 attachment to {place}"),
-        (saved, total) if saved == total => format!("Saved {saved} attachments to {place}"),
-        (saved, total) => format!("Saved {saved} of {total} attachments to {place}"),
+        (0, _) => tr!("attachment-saved-none"),
+        (saved, total) if saved == total => tr!("attachment-saved-all", saved = saved, place = place),
+        (saved, total) => tr!(
+            "attachment-saved-some",
+            saved = saved,
+            total = total,
+            place = place
+        ),
     }
 }
 
@@ -523,16 +531,10 @@ fn action_button(label: &str, name: &str) -> gtk::Button {
 }
 
 /// Why a dangerous attachment isn't opened (the card's warning).
-fn warning(danger: Danger) -> &'static str {
+fn warning(danger: Danger) -> String {
     match danger {
-        Danger::Program => {
-            "Sealwax won't open this file: it can run programs on your computer. Save it only \
-             if you trust the sender."
-        }
-        Danger::Disguised => {
-            "Sealwax won't open this file: its name hides what kind of file it is. Save it only \
-             if you trust the sender."
-        }
+        Danger::Program => tr!("attachment-danger-program"),
+        Danger::Disguised => tr!("attachment-danger-disguised"),
     }
 }
 
@@ -544,8 +546,10 @@ fn download_failure(failure: Failure) -> String {
         None => String::new(),
     };
     match failure {
-        Failure::Download(_) => format!("Couldn't download it. {reason}."),
-        Failure::NotDownloaded | Failure::Unreadable => format!("Couldn't get it. {reason}."),
+        Failure::Download(_) => tr!("attachment-download-failed", reason = reason),
+        Failure::NotDownloaded | Failure::Unreadable => {
+            tr!("attachment-get-failed", reason = reason)
+        }
     }
 }
 

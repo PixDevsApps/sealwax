@@ -281,20 +281,6 @@ impl AccountColor {
         }
     }
 
-    /// What the setup assistant and screen readers call it: `"Sage"`.
-    pub const fn title(self) -> &'static str {
-        match self {
-            Self::Rose => "Rose",
-            Self::Clay => "Clay",
-            Self::Olive => "Olive",
-            Self::Sage => "Sage",
-            Self::Teal => "Teal",
-            Self::Slate => "Slate",
-            Self::Iris => "Iris",
-            Self::Mauve => "Mauve",
-        }
-    }
-
     /// Its hue in OKLCH, in degrees.
     pub const fn hue(self) -> f64 {
         match self {
@@ -635,7 +621,6 @@ mod tests {
     fn account_colors_read_by_name_and_go_round_the_wheel() {
         for color in AccountColor::ALL {
             assert_eq!(AccountColor::from_name(color.name()), Some(color));
-            assert_eq!(color.title().to_lowercase(), color.name());
         }
         assert_eq!(AccountColor::from_name(" Sage "), Some(AccountColor::Sage));
         assert_eq!(AccountColor::from_name("green"), None);

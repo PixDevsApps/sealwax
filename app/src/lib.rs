@@ -16,6 +16,10 @@
               harness modules are public and their docs still link the private ones"
 )]
 
+// `tr!` (ADR-033) in every module, as the words of nearly all of them come from the catalogs.
+#[macro_use]
+extern crate sealwax_ui_model;
+
 /// A module the harnesses use: public with `test-hooks`, the crate's own without.
 macro_rules! harness_mod {
     ($($name:ident),* $(,)?) => {
@@ -51,12 +55,14 @@ mod autostart;
 mod cli;
 mod compose_actions;
 mod config;
+mod dates;
 mod default_handler;
 mod desktop;
 mod engine;
 mod engine_link;
 mod folders;
 mod go_to;
+mod language;
 mod latest_write;
 mod list;
 mod message_menu;

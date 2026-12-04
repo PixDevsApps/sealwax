@@ -66,7 +66,7 @@ pub(crate) fn install(state: &Rc<AppState>, list: &MessageList) {
 struct Entry {
     id: ActionId,
     title: String,
-    why_not: Option<&'static str>,
+    why_not: Option<String>,
 }
 
 /// The menu's sections for the messages selected now.
@@ -74,14 +74,14 @@ fn sections(state: &AppState, targets: &[Target]) -> Vec<Vec<Entry>> {
     let folders = state.mailbox().folders();
     let plain = |id: ActionId| Entry {
         id,
-        title: id.title().to_owned(),
+        title: id.title(),
         why_not: None,
     };
     let triaged = |id: ActionId| {
         let availability = triage::availability(id, targets, &folders);
         Entry {
             id,
-            title: availability.title.to_owned(),
+            title: availability.title.clone(),
             why_not: availability.reason,
         }
     };
@@ -99,7 +99,7 @@ fn sections(state: &AppState, targets: &[Target]) -> Vec<Vec<Entry>> {
     let replies = if crate::compose_actions::reply_kind(state) == ReplyKind::ReplyAll {
         vec![
             Entry {
-                title: ActionId::ReplyAll.title().to_owned(),
+                title: ActionId::ReplyAll.title(),
                 ..plain(ActionId::Reply)
             },
             plain(ActionId::ReplySender),
@@ -134,7 +134,7 @@ fn sections(state: &AppState, targets: &[Target]) -> Vec<Vec<Entry>> {
         vec![
             rules(
                 ActionId::NewRuleFromMessage,
-                ActionId::NewRuleFromMessage.title().to_owned(),
+                ActionId::NewRuleFromMessage.title(),
             ),
             rules(
                 ActionId::JunkSender,
@@ -152,7 +152,7 @@ fn sections(state: &AppState, targets: &[Target]) -> Vec<Vec<Entry>> {
 fn pins(state: &AppState) -> Vec<Entry> {
     let entry = |id: ActionId| Entry {
         id,
-        title: id.title().to_owned(),
+        title: id.title(),
         why_not: crate::pins::applies(state, id).err(),
     };
     if crate::pins::applies(state, ActionId::UnpinSender).is_ok() {
@@ -187,7 +187,7 @@ fn show(state: &Rc<AppState>, view: &gtk::ListView, at: gdk::Rectangle) {
         ),
         "message-menu",
     );
-    popover.update_property(&[gtk::accessible::Property::Label("Message menu")]);
+    popover.update_property(&[gtk::accessible::Property::Label(&tr!("message-menu-label"))]);
     for (index, section) in sections(state, &targets).into_iter().enumerate() {
         if index > 0 {
             content.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
@@ -227,7 +227,7 @@ fn show(state: &Rc<AppState>, view: &gtk::ListView, at: gdk::Rectangle) {
                 button.update_property(&[gtk::accessible::Property::KeyShortcuts(key)]);
             }
             if !enabled {
-                button.set_tooltip_text(entry.why_not);
+                button.set_tooltip_text(entry.why_not.as_deref());
             }
             let (id, window) = (entry.id, window.clone());
             button.connect_clicked(glib::clone!(

@@ -284,7 +284,7 @@ async fn send_quick(app: &SealwaxApplication, message: MessageId, text: String) 
     let backend = composer::backend(app);
     let refuse = |why: &str| {
         let toast = adw::Toast::builder()
-            .title(format!("The reply wasn't sent. {why}"))
+            .title(tr!("compose-quick-not-sent", why = why))
             .use_markup(false)
             .timeout(outbox::FAILED_SHOWN.as_secs() as u32)
             .build();
@@ -315,12 +315,10 @@ async fn send_quick(app: &SealwaxApplication, message: MessageId, text: String) 
         if let Err(problem) = crate::pgp::plan(prepared.draft.clone(), configured).await {
             let _ = backend.discard(prepared.id).await;
             let why = match problem {
-                Problem::Choose(_) => "A recipient has several keys: open the reply in the \
-                                       composer to pick one."
-                    .to_owned(),
-                problem => format!(
-                    "{}.",
-                    crate::pgp::problem_text(&problem, &from).replacen("Not sent: ", "", 1)
+                Problem::Choose(_) => tr!("compose-quick-choose-key"),
+                problem => tr!(
+                    "compose-quick-pgp-problem",
+                    problem = crate::pgp::not_sent_reason(&problem, &from).unwrap_or_default()
                 ),
             };
             return refuse(&why);

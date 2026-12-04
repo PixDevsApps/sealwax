@@ -38,8 +38,9 @@ pub(crate) const BACKGROUND_OPTION: &str = "--background";
 pub(crate) const FLATPAK_MARKER: &str = "start-at-login";
 
 /// What Sealwax tells the Background portal it runs in the background for.
-pub(crate) const BACKGROUND_REASON: &str =
-    "Sealwax keeps syncing mail and notifying new mail while its window is closed.";
+pub(crate) fn background_reason() -> String {
+    tr!("autostart-background-reason")
+}
 
 /// In a Flatpak: whether the desktop was asked to start Sealwax at login and agreed; blocking.
 pub(crate) fn flatpak_on(state_dir: &Path) -> bool {
@@ -64,23 +65,16 @@ pub(crate) fn remember_flatpak(state_dir: &Path, on: bool) -> io::Result<()> {
 /// In a Flatpak: the question before the desktop is asked.
 pub(crate) fn flatpak_question() -> (String, String) {
     (
-        "Start Sealwax at login?".to_owned(),
-        "Sealwax will start without a window when you log in, so mail syncs and new mail is \
-         notified from the start. Open Sealwax as usual to see its window.\n\nSealwax asks your \
-         desktop to start it at login, and the desktop may ask you as well.\n\nTo undo: turn \
-         Start Sealwax at Login off."
-            .to_owned(),
+        tr!("autostart-question-title"),
+        tr!("autostart-flatpak-question"),
     )
 }
 
 /// In a Flatpak on a desktop without the Background portal.
 pub(crate) fn flatpak_unavailable() -> (String, String) {
     (
-        "Start at Login isn't available here".to_owned(),
-        "Sealwax runs as a Flatpak, which can start at login only through the desktop's \
-         Background portal, and this desktop doesn't have one (Hyprland's portals don't offer \
-         it). On Omarchy, Sealwax's own package can start at login. Nothing was changed."
-            .to_owned(),
+        tr!("autostart-unavailable-title"),
+        tr!("autostart-unavailable-body"),
     )
 }
 
@@ -263,28 +257,30 @@ fn shown(path: &Path) -> String {
 /// The question before the entry is written: what changes, where, and how to undo it.
 /// A build not on `PATH` is named, not shown by its path: the path is in the entry.
 pub(crate) fn question(probe: &Probe) -> (String, String) {
-    let runs = match probe.program {
-        Program::Installed => format!("runs “{PROGRAM} {BACKGROUND_OPTION}”"),
-        Program::Path(_) => format!("runs this build with {BACKGROUND_OPTION}"),
+    let path = shown(&probe.path);
+    let mut body = match probe.program {
+        Program::Installed => tr!(
+            "autostart-question-installed",
+            path = path,
+            program = PROGRAM,
+            option = BACKGROUND_OPTION
+        ),
+        Program::Path(_) => tr!(
+            "autostart-question-build",
+            path = path,
+            option = BACKGROUND_OPTION
+        ),
     };
-    let mut body = format!(
-        "Sealwax will start without a window when you log in, so mail syncs and new mail is \
-         notified from the start. Open Sealwax as usual to see its window.\n\nSealwax writes \
-         {}, which {runs}. Nothing else changes.\n\nTo undo: turn Start Sealwax at Login off, \
-         or delete that file.",
-        shown(&probe.path),
-    );
     if let Program::Path(_) = &probe.program {
-        let build = if probe.development {
-            "This is a development build"
+        let note = if probe.development {
+            tr!("autostart-note-development")
         } else {
-            "This Sealwax isn't the one installed"
+            tr!("autostart-note-other")
         };
-        body.push_str(&format!(
-            "\n\n{build}: the entry starts it where it is now, and does nothing once it is gone."
-        ));
+        body.push_str("\n\n");
+        body.push_str(&note);
     }
-    ("Start Sealwax at login?".to_owned(), body)
+    (tr!("autostart-question-title"), body)
 }
 
 /// Installs the toggle, with its state read from the entry.
@@ -369,21 +365,25 @@ fn toggled(state: &Rc<AppState>, on: bool) {
                 Ok(Ok(_)) => {
                     tracing::info!("start at login turned off");
                     show_state(&state, false);
-                    toast(window.as_ref(), "Sealwax won't start at login");
+                    toast(window.as_ref(), &tr!("autostart-turned-off"));
                 }
                 Ok(Err(error)) => {
                     tracing::warn!(%error, "the autostart entry can't be deleted");
                     toast(
                         window.as_ref(),
-                        &format!("Couldn't delete {}: {error}", shown(&probe.path)),
+                        &tr!(
+                            "autostart-delete-failed",
+                            path = shown(&probe.path),
+                            error = error.to_string()
+                        ),
                     );
                 }
-                Err(_) => toast(window.as_ref(), "Turning off Start at Login failed"),
+                Err(_) => toast(window.as_ref(), &tr!("autostart-turn-off-failed")),
             }
             return;
         }
         if probe.on {
-            toast(window.as_ref(), "Sealwax already starts at login");
+            toast(window.as_ref(), &tr!("autostart-already-on"));
             return;
         }
         let Some(window) = window else {
@@ -391,10 +391,7 @@ fn toggled(state: &Rc<AppState>, on: bool) {
             return;
         };
         let Some(text) = entry_text(&probe.program, probe.development) else {
-            toast(
-                Some(&window),
-                "Sealwax's path can't be written into an autostart entry",
-            );
+            toast(Some(&window), &tr!("autostart-path-unwritable"));
             return;
         };
         if !ask(&window, question(&probe)).await {
@@ -409,16 +406,20 @@ fn toggled(state: &Rc<AppState>, on: bool) {
             Ok(Ok(())) => {
                 tracing::info!("start at login turned on");
                 show_state(&state, true);
-                toast(Some(&window), "Sealwax will start at login");
+                toast(Some(&window), &tr!("autostart-turned-on"));
             }
             Ok(Err(error)) => {
                 tracing::warn!(%error, "the autostart entry can't be written");
                 toast(
                     Some(&window),
-                    &format!("Couldn't write {}: {error}", shown(&probe.path)),
+                    &tr!(
+                        "autostart-write-failed",
+                        path = shown(&probe.path),
+                        error = error.to_string()
+                    ),
                 );
             }
-            Err(_) => toast(Some(&window), "Turning on Start at Login failed"),
+            Err(_) => toast(Some(&window), &tr!("autostart-turn-on-failed")),
         }
     });
 }
@@ -435,7 +436,7 @@ fn toggled_in_flatpak(state: &Rc<AppState>, on: bool) {
         if on && !ask(&window, flatpak_question()).await {
             return;
         }
-        let outcome = portal::request_background(BACKGROUND_REASON, on).await;
+        let outcome = portal::request_background(&background_reason(), on).await;
         let remembered = match &outcome {
             portal::Outcome::Answered(allowed) => Some(on && allowed.autostart),
             portal::Outcome::Unavailable => Some(false),
@@ -457,30 +458,27 @@ fn toggled_in_flatpak(state: &Rc<AppState>, on: bool) {
         match outcome {
             portal::Outcome::Answered(_) if on && shown => {
                 tracing::info!("start at login turned on through the portal");
-                toast(Some(&window), "Sealwax will start at login");
+                toast(Some(&window), &tr!("autostart-turned-on"));
             }
             portal::Outcome::Answered(_) if on => {
                 tracing::info!("the desktop didn't allow a start at login");
-                toast(
-                    Some(&window),
-                    "The desktop didn't allow Sealwax to start at login",
-                );
+                toast(Some(&window), &tr!("autostart-desktop-refused"));
             }
             portal::Outcome::Answered(_) => {
                 tracing::info!("start at login turned off through the portal");
-                toast(Some(&window), "Sealwax won't start at login");
+                toast(Some(&window), &tr!("autostart-turned-off"));
             }
             portal::Outcome::Unavailable if on => {
                 let (heading, body) = flatpak_unavailable();
                 tell(&window, &heading, &body).await;
             }
             portal::Outcome::Unavailable => {
-                toast(Some(&window), "Sealwax won't start at login");
+                toast(Some(&window), &tr!("autostart-turned-off"));
             }
             portal::Outcome::Cancelled => {}
             portal::Outcome::Failed(error) => {
                 tracing::warn!(%error, "the Background portal failed");
-                toast(Some(&window), "The desktop couldn't change Start at Login");
+                toast(Some(&window), &tr!("autostart-desktop-failed"));
             }
         }
     });
@@ -494,7 +492,7 @@ async fn tell(window: &Window, heading: &str, body: &str) {
         .default_response("close")
         .build();
     dialog.set_widget_name("start-at-login");
-    dialog.add_response("close", "Close");
+    dialog.add_response("close", &tr!("autostart-close"));
     dialog.choose_future(Some(window.window())).await;
 }
 
@@ -507,8 +505,8 @@ async fn ask(window: &Window, (heading, body): (String, String)) -> bool {
         .default_response("cancel")
         .build();
     dialog.set_widget_name("start-at-login");
-    dialog.add_response("cancel", "Cancel");
-    dialog.add_response("start-at-login", "Start at Login");
+    dialog.add_response("cancel", &tr!("dialog-cancel"));
+    dialog.add_response("start-at-login", &tr!("autostart-start"));
     dialog.set_response_appearance("start-at-login", adw::ResponseAppearance::Suggested);
     dialog.choose_future(Some(window.window())).await == "start-at-login"
 }

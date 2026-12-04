@@ -116,103 +116,78 @@ impl Attention {
 
     pub fn title(&self) -> String {
         match self {
-            Self::NoKeyring => "No keyring found".to_owned(),
+            Self::NoKeyring => tr!("banner-no-keyring-title"),
             Self::CertificateChanged { name, .. } => {
-                format!("Sealwax stopped connecting to {name}")
+                tr!("banner-certificate-title", name = name.as_str())
             }
-            Self::SignIn { name, .. } => format!("{name} needs you to sign in again"),
-            Self::AddAgain { name } => format!("{name} must be added again"),
-            Self::SendingOff { name } => format!("Sending is turned off for {name}"),
-            Self::QuotaFull { name } => format!("{name}'s mailbox is full"),
-            Self::UncertainSend { .. } => "A message may have been sent".to_owned(),
+            Self::SignIn { name, .. } => tr!("banner-sign-in-title", name = name.as_str()),
+            Self::AddAgain { name } => tr!("banner-add-again-title", name = name.as_str()),
+            Self::SendingOff { name } => tr!("banner-sending-off-title", name = name.as_str()),
+            Self::QuotaFull { name } => tr!("banner-quota-title", name = name.as_str()),
+            Self::UncertainSend { .. } => tr!("banner-uncertain-title"),
             Self::RulesFailed { name, .. } => crate::rules::text::failed_title(name),
-            Self::Offline { network: true, .. } => "You're offline".to_owned(),
-            Self::Offline { accounts: 1, .. } => "Can't reach your mail server".to_owned(),
-            Self::Offline { .. } => "Can't reach your mail servers".to_owned(),
+            Self::Offline { network: true, .. } => tr!("banner-offline-title"),
+            Self::Offline { accounts: 1, .. } => tr!("banner-unreachable-one-title"),
+            Self::Offline { .. } => tr!("banner-unreachable-title"),
         }
     }
 
     /// What happened and what to do next.
     pub fn body(&self) -> String {
         match self {
-            Self::NoKeyring => "Passwords and sign-ins stay in memory until Sealwax quits, so \
-                                you'll type them again next time. Start a Secret Service such \
-                                as gnome-keyring to keep them."
-                .to_owned(),
-            Self::CertificateChanged { host, .. } => format!(
-                "{host} shows a certificate that no longer verifies, and Sealwax never signs in \
-                 to a server it can't verify. A network that inspects secure connections can \
-                 cause this: try another network, then Retry."
-            ),
-            Self::SignIn { browser: true, .. } => "Microsoft ended the session. Sealwax keeps \
-                                                   your mail; nothing syncs until you sign in."
-                .to_owned(),
-            Self::SignIn { browser: false, .. } => "The server stopped accepting the password \
-                                                    Sealwax has. Sealwax keeps your mail; \
-                                                    nothing syncs until you type it again."
-                .to_owned(),
-            Self::AddAgain { .. } => "A server saved for it isn't one of Microsoft's, and \
-                                      Sealwax gives a Microsoft sign-in only to Microsoft's \
-                                      servers, so it doesn't connect there. Remove the account \
-                                      (Remove Account, in the main menu) and add it again."
-                .to_owned(),
-            Self::SendingOff { .. } => "Microsoft 365 has SMTP AUTH, which mail apps send \
-                                        with, turned off for this mailbox or its organization, \
-                                        so your messages wait in the outbox. Ask your \
-                                        organization's admin to turn it on for your mailbox; \
-                                        Sealwax tries again by itself."
-                .to_owned(),
-            Self::QuotaFull { .. } => "The server has no room for more mail: new messages may \
-                                       bounce, and changes can't be saved. Delete mail you \
-                                       don't need, or ask your provider for more space."
-                .to_owned(),
+            Self::NoKeyring => tr!("banner-no-keyring-body"),
+            Self::CertificateChanged { host, .. } => {
+                tr!("banner-certificate-body", host = host.as_str())
+            }
+            Self::SignIn { browser: true, .. } => tr!("banner-sign-in-browser-body"),
+            Self::SignIn { browser: false, .. } => tr!("banner-sign-in-password-body"),
+            Self::AddAgain { .. } => tr!("banner-add-again-body"),
+            Self::SendingOff { .. } => tr!("banner-sending-off-body"),
+            Self::QuotaFull { .. } => tr!("banner-quota-body"),
             Self::UncertainSend { what, reason } => crate::outbox::uncertain_banner(what, *reason),
             Self::RulesFailed { problem, .. } => crate::rules::text::failed_body(problem),
             Self::Offline {
                 network: true,
                 waiting: 0,
                 ..
-            } => {
-                "Sealwax shows the mail it has and syncs again when the network is back.".to_owned()
-            }
-            Self::Offline { network: true, .. } => "Sealwax shows the mail it has, keeps your \
-                                                    changes and sends them when the network is \
-                                                    back."
-                .to_owned(),
-            Self::Offline { waiting: 0, .. } => "Sealwax shows the mail it has and tries again \
-                                                 by itself. Check your connection, or try \
-                                                 another network."
-                .to_owned(),
-            Self::Offline { .. } => "Sealwax shows the mail it has, keeps your changes and tries \
-                                     again by itself. Check your connection, or try another \
-                                     network."
-                .to_owned(),
+            } => tr!("banner-offline-body"),
+            Self::Offline { network: true, .. } => tr!("banner-offline-waiting-body"),
+            Self::Offline { waiting: 0, .. } => tr!("banner-unreachable-body"),
+            Self::Offline { .. } => tr!("banner-unreachable-waiting-body"),
         }
     }
 
     /// The changes waiting for a server, as the offline strip counts them ("3 waiting").
     pub fn waiting(&self) -> Option<String> {
         match self {
-            Self::Offline { waiting, .. } if *waiting > 0 => Some(format!("{waiting} waiting")),
+            Self::Offline { waiting, .. } if *waiting > 0 => {
+                Some(tr!("banner-waiting", count = *waiting))
+            }
             _ => None,
         }
     }
 
     /// The plain button and the main one, as (label, action); either may be missing.
-    pub fn buttons(&self) -> [Option<(&'static str, BannerAction)>; 2] {
+    pub fn buttons(&self) -> [Option<(String, BannerAction)>; 2] {
         match self {
-            Self::NoKeyring => [Some(("Dismiss", BannerAction::Dismiss)), None],
+            Self::NoKeyring => [Some((tr!("banner-dismiss"), BannerAction::Dismiss)), None],
             Self::CertificateChanged { .. } => [
-                Some(("Details", BannerAction::Details)),
-                Some(("Retry", BannerAction::Retry)),
+                Some((tr!("banner-details"), BannerAction::Details)),
+                Some((tr!("banner-retry"), BannerAction::Retry)),
             ],
-            Self::SignIn { browser: true, .. } => [None, Some(("Sign in", BannerAction::SignIn))],
+            Self::SignIn { browser: true, .. } => {
+                [None, Some((tr!("banner-sign-in"), BannerAction::SignIn))]
+            }
             Self::SignIn { browser: false, .. } => [
                 None,
-                Some(("Type the password again", BannerAction::TypePassword)),
+                Some((tr!("banner-type-password"), BannerAction::TypePassword)),
             ],
-            Self::UncertainSend { .. } => [None, Some(("Choose…", BannerAction::Decide))],
-            Self::RulesFailed { .. } => [None, Some(("Open File", BannerAction::OpenRules))],
+            Self::UncertainSend { .. } => {
+                [None, Some((tr!("banner-choose"), BannerAction::Decide))]
+            }
+            Self::RulesFailed { .. } => {
+                [None, Some((tr!("banner-open-file"), BannerAction::OpenRules))]
+            }
             Self::AddAgain { .. }
             | Self::SendingOff { .. }
             | Self::QuotaFull { .. }
@@ -247,14 +222,11 @@ pub(crate) fn body(shown: &Attention, rest: &[Attention]) -> String {
     }
     let alike = shown.per_account() && rest.iter().all(|other| shown.same_kind(other));
     let more = match (alike, shown, count) {
-        (true, Attention::SignIn { .. }, 1) => "1 more account needs it too.".to_owned(),
-        (true, Attention::SignIn { .. }, count) => format!("{count} more accounts need it too."),
-        (true, _, 1) => "1 more account has the same problem.".to_owned(),
-        (true, _, count) => format!("{count} more accounts have the same problem."),
-        (false, _, 1) => "1 more problem waits after this one.".to_owned(),
-        (false, _, count) => format!("{count} more problems wait after this one."),
+        (true, Attention::SignIn { .. }, count) => tr!("banner-more-sign-in", count = count),
+        (true, _, count) => tr!("banner-more-alike", count = count),
+        (false, _, count) => tr!("banner-more-problems", count = count),
     };
-    format!("{body} {more}")
+    tr!("banner-body-more", body = body, more = more)
 }
 
 pub(super) struct Banner {
@@ -405,7 +377,7 @@ impl Banner {
             .enumerate()
         {
             button.set_visible(choice.is_some());
-            if let Some((label, _)) = choice {
+            if let Some((label, _)) = &choice {
                 button.set_label(label);
             }
             self.actions[index].set(choice.map(|(_, action)| action));

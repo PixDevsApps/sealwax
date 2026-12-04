@@ -14,6 +14,8 @@ use std::ops::Range;
 use toml::de::DeValue;
 
 use crate::actions::{ActionId, Category, Scope};
+use crate::i18n::Language;
+use crate::tr;
 use sealwax_domain::settings_file::{FileError, article, did_you_mean, entries, parse_toml};
 
 /// A single key with its modifiers, as GTK spells accelerators: `<Control><Shift>r`.
@@ -283,6 +285,14 @@ impl KeyboardLayout {
             Self::Norwegian => "Norwegian",
         }
     }
+
+    /// The layout's name in the words of a problem shown to the user.
+    fn name(self) -> String {
+        match self {
+            Self::Us => tr!("keymap-layout-us"),
+            Self::Norwegian => tr!("keymap-layout-norwegian"),
+        }
+    }
 }
 
 /// How a key is typed on a layout.
@@ -382,18 +392,46 @@ pub fn level(key: &str, layout: KeyboardLayout) -> Option<Level> {
 /// its libraries by Stet), window and system switching, and Omarchy's non-SUPER binds
 /// (`/usr/share/omarchy/default/hypr/bindings/`, 2026-10-04). Ctrl+Alt+F-keys switch virtual
 /// terminals, and SUPER belongs to Hyprland.
-pub const GRABBED: &[(&str, &str)] = &[
-    ("<Control>space", "fcitx5's input method switch"),
-    ("<Control><Shift>u", "fcitx5's Unicode entry"),
-    ("<Control><Alt><Shift>u", "fcitx5's Unicode entry"),
-    ("<Control><Alt>p", "fcitx5's embedded preedit switch"),
-    ("<Control><Alt>Delete", "the system"),
-    ("<Alt>Tab", "window switching"),
-    ("<Alt><Shift>Tab", "window switching"),
-    ("<Control><Alt>Tab", "window switching"),
-    ("Print", "Omarchy's screenshot"),
-    ("<Alt>Print", "Omarchy's screen recording"),
+pub const GRABBED: &[(&str, Grabber)] = &[
+    ("<Control>space", Grabber::InputMethod),
+    ("<Control><Shift>u", Grabber::UnicodeEntry),
+    ("<Control><Alt><Shift>u", Grabber::UnicodeEntry),
+    ("<Control><Alt>p", Grabber::Preedit),
+    ("<Control><Alt>Delete", Grabber::System),
+    ("<Alt>Tab", Grabber::WindowSwitching),
+    ("<Alt><Shift>Tab", Grabber::WindowSwitching),
+    ("<Control><Alt>Tab", Grabber::WindowSwitching),
+    ("Print", Grabber::Screenshot),
+    ("<Alt>Print", Grabber::ScreenRecording),
 ];
+
+/// What takes a key before it reaches Sealwax.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Grabber {
+    InputMethod,
+    UnicodeEntry,
+    Preedit,
+    System,
+    WindowSwitching,
+    Screenshot,
+    ScreenRecording,
+    VirtualTerminals,
+}
+
+impl Grabber {
+    fn name(self) -> String {
+        match self {
+            Self::InputMethod => tr!("keymap-grabber-input-method"),
+            Self::UnicodeEntry => tr!("keymap-grabber-unicode-entry"),
+            Self::Preedit => tr!("keymap-grabber-preedit"),
+            Self::System => tr!("keymap-grabber-system"),
+            Self::WindowSwitching => tr!("keymap-grabber-window-switching"),
+            Self::Screenshot => tr!("keymap-grabber-screenshot"),
+            Self::ScreenRecording => tr!("keymap-grabber-screen-recording"),
+            Self::VirtualTerminals => tr!("keymap-grabber-virtual-terminals"),
+        }
+    }
+}
 
 /// GTK's keys for moving the keyboard focus and opening menus.
 pub const FOCUS_KEYS: &[&str] = &[
@@ -566,7 +604,7 @@ pub enum KeyFault {
     ShiftedSymbol,
     /// A one-key shortcut where text is typed.
     OneKeyInComposer,
-    Grabbed(&'static str),
+    Grabbed(Grabber),
     FocusKey,
     /// An application accelerator that a text field or the composer uses.
     TextKey,
@@ -603,26 +641,19 @@ pub struct Problem {
 }
 
 impl KeyFault {
-    fn describe(self) -> String {
+    /// The mistake as a sentence about the key `key` as the user wrote it.
+    fn describe(self, key: &str) -> String {
         match self {
-            Self::Super => "uses Super, which belongs to Hyprland".to_owned(),
-            Self::AltGr(layout) => format!(
-                "needs AltGr on the {} layout; pick a key both the US and the Norwegian layout \
-                 type without it",
-                layout.label()
-            ),
-            Self::Missing(layout) => format!("is not on the {} layout", layout.label()),
-            Self::ShiftedSymbol => "adds Shift to a digit or a symbol, which types another \
-                                    symbol; write the symbol itself, like question for ?"
-                .to_owned(),
-            Self::OneKeyInComposer => "has no Ctrl or Alt; the composer keeps its letters, so its \
-                                       keys need Ctrl or Alt (F-keys are the exception)"
-                .to_owned(),
-            Self::Grabbed(by) => format!("never reaches Sealwax: {by} takes it"),
-            Self::FocusKey => "moves the keyboard focus or opens a menu".to_owned(),
-            Self::TextKey => "is a text field's or the composer's own key, and a key with Ctrl \
-                              of a command that works anywhere would take it from them"
-                .to_owned(),
+            Self::Super => tr!("keymap-fault-super", key = key),
+            Self::AltGr(layout) => tr!("keymap-fault-altgr", key = key, layout = layout.name()),
+            Self::Missing(layout) => {
+                tr!("keymap-fault-missing", key = key, layout = layout.name())
+            }
+            Self::ShiftedSymbol => tr!("keymap-fault-shifted-symbol", key = key),
+            Self::OneKeyInComposer => tr!("keymap-fault-one-key-in-composer", key = key),
+            Self::Grabbed(by) => tr!("keymap-fault-grabbed", key = key, by = by.name()),
+            Self::FocusKey => tr!("keymap-fault-focus-key", key = key),
+            Self::TextKey => tr!("keymap-fault-text-key", key = key),
         }
     }
 }
@@ -635,30 +666,46 @@ impl fmt::Display for Problem {
             .as_ref()
             .map(Binding::canonical)
             .unwrap_or_default();
-        match &self.fault {
-            Fault::Key(fault) => write!(f, "{action}: “{key}” {}", fault.describe()),
+        let text = match &self.fault {
+            Fault::Key(fault) => tr!(
+                "keymap-problem-key",
+                action = action,
+                problem = fault.describe(&key)
+            ),
             Fault::Taken {
                 other, list_key, ..
             } => {
-                let whose = if *list_key {
-                    "the list's own key for "
+                if *list_key {
+                    tr!(
+                        "keymap-problem-taken-list",
+                        action = action,
+                        key = key,
+                        other = other.name()
+                    )
                 } else {
-                    ""
-                };
-                write!(f, "{action}: “{key}” is also {whose}{}", other.name())
+                    tr!(
+                        "keymap-problem-taken",
+                        action = action,
+                        key = key,
+                        other = other.name()
+                    )
+                }
             }
-            Fault::Prefix { other, other_key } => write!(
-                f,
-                "{action}: “{key}” and {}'s “{other_key}” start the same way",
-                other.name()
+            Fault::Prefix { other, other_key } => tr!(
+                "keymap-problem-prefix",
+                action = action,
+                key = key,
+                other = other.name(),
+                other_key = other_key.to_string()
             ),
-            Fault::OnlyFunctionKeys => write!(f, "{action} has only F-keys"),
-            Fault::NoUnshifted(layouts) => write!(
-                f,
-                "{action} has no key without Shift on the {}",
-                layouts_label(layouts)
+            Fault::OnlyFunctionKeys => tr!("keymap-problem-only-f-keys", action = action),
+            Fault::NoUnshifted(layouts) => tr!(
+                "keymap-problem-no-unshifted",
+                action = action,
+                layouts = layouts_label(layouts)
             ),
-        }
+        };
+        f.write_str(&text)
     }
 }
 
@@ -691,10 +738,10 @@ pub fn key_fault(id: ActionId, binding: &Binding) -> Option<KeyFault> {
             .iter()
             .find(|(grabbed, _)| Accelerator::parse(grabbed).as_ref() == Some(step))
         {
-            return Some(KeyFault::Grabbed(by));
+            return Some(KeyFault::Grabbed(*by));
         }
         if step.control && step.alt && step.is_function_key() {
-            return Some(KeyFault::Grabbed("virtual terminal switching"));
+            return Some(KeyFault::Grabbed(Grabber::VirtualTerminals));
         }
         if listed(FOCUS_KEYS, step) {
             return Some(KeyFault::FocusKey);
@@ -744,10 +791,14 @@ fn action_faults(id: ActionId, keys: &[Binding]) -> Vec<Fault> {
 
 /// `US layout`, `US and Norwegian layouts`.
 fn layouts_label(layouts: &[KeyboardLayout]) -> String {
-    let names: Vec<&str> = layouts.iter().map(|layout| layout.label()).collect();
-    match names.as_slice() {
-        [one] => format!("{one} layout"),
-        _ => format!("{} layouts", names.join(" and ")),
+    match layouts {
+        [] => String::new(),
+        [one] => tr!("keymap-layouts-one", name = one.name()),
+        [first, second, ..] => tr!(
+            "keymap-layouts-two",
+            first = first.name(),
+            second = second.name()
+        ),
     }
 }
 
@@ -910,8 +961,6 @@ struct Line {
     keys: Vec<WrittenKey>,
 }
 
-const KEY_EXAMPLES: &str = "keys look like e, <Shift>i, <Control>r, F5 or g i";
-
 impl Keymap {
     /// Reads `keys.toml`. Every mistake is listed, in the order of the file; a file with
     /// mistakes is not used at all.
@@ -923,13 +972,13 @@ impl Keymap {
             let name = key.get_ref().as_ref();
             let Some(action) = ActionId::from_name(name) else {
                 let hint = match ActionId::from_detailed_name(name) {
-                    Some(id) => format!("; write it without its group, as {}", id.name()),
+                    Some(id) => tr!("keymap-hint-without-group", name = id.name()),
                     None => did_you_mean(name, ActionId::ALL.map(ActionId::name)),
                 };
                 errors.push(FileError::spanned(
                     text,
                     key.span(),
-                    format!("unknown action {name}{hint}"),
+                    tr!("keymap-unknown-action", name = name, hint = hint),
                 ));
                 continue;
             };
@@ -937,9 +986,7 @@ impl Keymap {
                 errors.push(FileError::spanned(
                     text,
                     value.span(),
-                    format!(
-                        "{name} takes a list of keys in brackets, like {name} = [\"<Control>k\"]"
-                    ),
+                    tr!("keymap-not-a-list", name = name),
                 ));
                 continue;
             };
@@ -948,31 +995,36 @@ impl Keymap {
                 let span = item.span();
                 let error = |message: String| FileError::spanned(text, span.clone(), message);
                 let DeValue::String(written) = item.get_ref() else {
-                    errors.push(error(format!(
-                        "a key is a string in quotes, like \"e\" or \"<Control>e\", not {}",
-                        article(item.get_ref().type_str())
+                    errors.push(error(tr!(
+                        "keymap-not-a-string",
+                        found = article(item.get_ref().type_str())
                     )));
                     continue;
                 };
                 let binding = match Binding::parse(written) {
                     Ok(binding) => binding,
                     Err(BindingError::NotAKey) => {
-                        errors.push(error(format!("“{written}” is not a key; {KEY_EXAMPLES}")));
+                        errors.push(error(tr!("keymap-not-a-key", written = written.as_ref())));
                         continue;
                     }
                     Err(BindingError::TooManyKeys) => {
-                        errors.push(error(format!(
-                            "“{written}” has more than two keys; a sequence is two, like g i"
+                        errors.push(error(tr!(
+                            "keymap-too-many-keys",
+                            written = written.as_ref()
                         )));
                         continue;
                     }
                 };
                 if let Some(fault) = key_fault(action, &binding) {
-                    errors.push(error(format!("“{written}” {}", fault.describe())));
+                    errors.push(error(fault.describe(written)));
                     continue;
                 }
                 if keys.iter().any(|other| other.key == binding) {
-                    errors.push(error(format!("“{written}” is listed twice for {name}")));
+                    errors.push(error(tr!(
+                        "keymap-listed-twice",
+                        written = written.as_ref(),
+                        name = name
+                    )));
                     continue;
                 }
                 keys.push(WrittenKey {
@@ -1024,10 +1076,7 @@ fn locate(text: &str, lines: &[Line], problem: &Problem) -> FileError {
     let action = problem.action;
     match (&problem.fault, &problem.key) {
         (Fault::Key(fault), Some(key)) => match written(action, key) {
-            Some(mine) => at(
-                &mine.span,
-                format!("“{}” {}", mine.written, fault.describe()),
-            ),
+            Some(mine) => at(&mine.span, fault.describe(&mine.written)),
             None => fallback(problem.to_string()),
         },
         (
@@ -1047,19 +1096,20 @@ fn locate(text: &str, lines: &[Line], problem: &Problem) -> FileError {
                 let line = FileError::at(text, earlier.span.start, "").line;
                 at(
                     &later.span,
-                    format!(
-                        "“{}” is also given to {} on line {line}",
-                        later.written,
-                        owner.name()
+                    tr!(
+                        "keymap-taken-line",
+                        written = later.written.as_str(),
+                        owner = owner.name(),
+                        line = line.to_string()
                     ),
                 )
             }
             (Some(mine), None) if *list_key => at(
                 &mine.span,
-                format!(
-                    "“{}” is the message list's own key for {}; pick another key",
-                    mine.written,
-                    other.title()
+                tr!(
+                    "keymap-taken-list-key",
+                    written = mine.written.as_str(),
+                    title = other.title()
                 ),
             ),
             (Some(mine), None) => at(&mine.span, taken(&mine.written, *other)),
@@ -1074,47 +1124,38 @@ fn locate(text: &str, lines: &[Line], problem: &Problem) -> FileError {
             match mine {
                 Some(mine) if mine.key.is_sequence() => at(
                     &mine.span,
-                    format!(
-                        "“{}” starts with {}, which is {}'s key ({}); a key can't also start a \
-                         sequence",
-                        mine.written,
-                        mine.key.first.canonical(),
-                        owner.title(),
-                        owner.name()
+                    tr!(
+                        "keymap-prefix-starts-with",
+                        written = mine.written.as_str(),
+                        first = mine.key.first.canonical(),
+                        owner = owner.title(),
+                        name = owner.name()
                     ),
                 ),
                 Some(mine) => at(
                     &mine.span,
-                    format!(
-                        "“{}” starts {}'s sequence {} ({}); pick another key",
-                        mine.written,
-                        owner.title(),
-                        owner_key.canonical(),
-                        owner.name()
+                    tr!(
+                        "keymap-prefix-sequence",
+                        written = mine.written.as_str(),
+                        owner = owner.title(),
+                        sequence = owner_key.canonical(),
+                        name = owner.name()
                     ),
                 ),
                 None => fallback(problem.to_string()),
             }
         }
         (Fault::OnlyFunctionKeys, _) => match line_of(action) {
-            Some(line) => at(
-                &line.span,
-                format!(
-                    "{} would only have F-keys, which many keyboards send as media keys unless \
-                     Fn is held; add a key without one",
-                    action.name()
-                ),
-            ),
+            Some(line) => at(&line.span, tr!("keymap-only-f-keys", name = action.name())),
             None => fallback(problem.to_string()),
         },
         (Fault::NoUnshifted(layouts), _) => match line_of(action) {
             Some(line) => at(
                 &line.span,
-                format!(
-                    "every key of {} needs Shift for its symbol on the {}; add one that doesn't, \
-                     such as a letter or a key with Ctrl",
-                    action.name(),
-                    layouts_label(layouts)
+                tr!(
+                    "keymap-no-unshifted",
+                    name = action.name(),
+                    layouts = layouts_label(layouts)
                 ),
             ),
             None => fallback(problem.to_string()),
@@ -1124,11 +1165,11 @@ fn locate(text: &str, lines: &[Line], problem: &Problem) -> FileError {
 }
 
 fn taken(written: &str, owner: ActionId) -> String {
-    format!(
-        "“{written}” is already {}'s key ({}); unbind it first with {} = []",
-        owner.title(),
-        owner.name(),
-        owner.name()
+    tr!(
+        "keymap-taken",
+        written = written,
+        owner = owner.title(),
+        name = owner.name()
     )
 }
 
@@ -1200,7 +1241,7 @@ pub fn default_keys_file() -> String {
          # The message list's own keys (Up, Down) can't be changed.\n",
     );
     for category in Category::ALL {
-        out.push_str(&format!("\n# {}\n", category.label()));
+        out.push_str(&format!("\n# {}\n", category.label_in(Language::English)));
         for id in ActionId::ALL
             .into_iter()
             .filter(|id| id.category() == category)
@@ -1213,10 +1254,12 @@ pub fn default_keys_file() -> String {
                 .collect();
             let setting = format!("{} = [{}]", id.name(), keys.join(", "));
             let list: Vec<String> = Keymap::list_keys(id).iter().map(Binding::display).collect();
+            // The file is written in English, as config.toml is, whatever the language.
+            let title = id.title_in(Language::English);
             let note = if list.is_empty() {
-                id.title().to_owned()
+                title
             } else {
-                format!("{}; the list's own {} stays", id.title(), list.join(", "))
+                format!("{title}; the list's own {} stays", list.join(", "))
             };
             out.push_str(&format!("# {setting:<48} # {note}\n"));
         }
@@ -1244,8 +1287,8 @@ pub fn markdown_table() -> String {
         };
         out.push_str(&format!(
             "| {} | {} | {keys} | {} | `{}` |\n",
-            id.category().label(),
-            id.title(),
+            id.category().label_in(Language::English),
+            id.title_in(Language::English),
             places(id, &keymap),
             id.name()
         ));
@@ -1508,23 +1551,17 @@ mod tests {
     #[test]
     fn keys_avoid_known_grabs_and_focus_keys() {
         for (written, fault) in [
-            (
-                "<Control>space",
-                KeyFault::Grabbed("fcitx5's input method switch"),
-            ),
+            ("<Control>space", KeyFault::Grabbed(Grabber::InputMethod)),
             (
                 "<Control><Shift>u",
-                KeyFault::Grabbed("fcitx5's Unicode entry"),
+                KeyFault::Grabbed(Grabber::UnicodeEntry),
             ),
-            (
-                "<Control><Alt>p",
-                KeyFault::Grabbed("fcitx5's embedded preedit switch"),
-            ),
+            ("<Control><Alt>p", KeyFault::Grabbed(Grabber::Preedit)),
             (
                 "<Control><Alt>F2",
-                KeyFault::Grabbed("virtual terminal switching"),
+                KeyFault::Grabbed(Grabber::VirtualTerminals),
             ),
-            ("Print", KeyFault::Grabbed("Omarchy's screenshot")),
+            ("Print", KeyFault::Grabbed(Grabber::Screenshot)),
             ("Tab", KeyFault::FocusKey),
             ("F10", KeyFault::FocusKey),
             ("<Shift>1", KeyFault::ShiftedSymbol),

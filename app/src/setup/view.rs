@@ -26,21 +26,21 @@ pub(super) struct ServerFields {
 }
 
 /// The host's caption and placeholder for a protocol.
-fn server_texts(protocol: Protocol) -> (&'static str, &'static str) {
+fn server_texts(protocol: Protocol) -> (String, &'static str) {
     match protocol {
-        Protocol::Imap => ("IMAP server", "imap.example.test"),
-        Protocol::Smtp => ("SMTP server", "smtp.example.test"),
-        Protocol::Pop3 => ("POP3 server", "pop.example.test"),
+        Protocol::Imap => (tr!("setup-imap-server"), "imap.example.test"),
+        Protocol::Smtp => (tr!("setup-smtp-server"), "smtp.example.test"),
+        Protocol::Pop3 => (tr!("setup-pop3-server"), "pop.example.test"),
     }
 }
 
 /// What a screen reader calls the port and the security fields, whose captions ("Port",
 /// "Security") are the same for both servers.
-fn field_names(protocol: Protocol) -> (&'static str, &'static str) {
+fn field_names(protocol: Protocol) -> (String, String) {
     match protocol {
-        Protocol::Imap => ("IMAP port", "IMAP security"),
-        Protocol::Smtp => ("SMTP port", "SMTP security"),
-        Protocol::Pop3 => ("POP3 port", "POP3 security"),
+        Protocol::Imap => (tr!("setup-imap-port"), tr!("setup-imap-security")),
+        Protocol::Smtp => (tr!("setup-smtp-port"), tr!("setup-smtp-security")),
+        Protocol::Pop3 => (tr!("setup-pop3-port"), tr!("setup-pop3-security")),
     }
 }
 
@@ -50,15 +50,15 @@ impl ServerFields {
     pub(super) fn name_protocol(&self, protocol: Protocol) {
         let (caption, placeholder) = server_texts(protocol);
         if self.host_caption.label() != caption {
-            self.host_caption.set_label(caption);
+            self.host_caption.set_label(&caption);
             self.host.set_placeholder_text(Some(placeholder));
             self.host
-                .update_property(&[gtk::accessible::Property::Label(caption)]);
+                .update_property(&[gtk::accessible::Property::Label(&caption)]);
             let (port, security) = field_names(protocol);
             self.port
-                .update_property(&[gtk::accessible::Property::Label(port)]);
+                .update_property(&[gtk::accessible::Property::Label(&port)]);
             self.security
-                .update_property(&[gtk::accessible::Property::Label(security)]);
+                .update_property(&[gtk::accessible::Property::Label(&security)]);
         }
     }
 
@@ -100,7 +100,7 @@ impl StatusRow {
         let spinner = adw::Spinner::new();
         spinner
             .upcast_ref::<gtk::Widget>()
-            .update_property(&[gtk::accessible::Property::Label("Checking")]);
+            .update_property(&[gtk::accessible::Property::Label(&tr!("setup-checking"))]);
         let mark = classed(
             gtk::Stack::builder().valign(gtk::Align::Center).build(),
             &["sw-setup-mark"],
@@ -145,7 +145,7 @@ impl StatusRow {
             });
         self.glyph.set_label(glyph);
         set_class(&self.glyph, "sw-setup-ok", ok);
-        self.status.set_label(state.word());
+        self.status.set_label(&state.word());
         set_class(&self.status, "sw-setup-found", ok);
     }
 }
@@ -305,9 +305,13 @@ fn server_fields(protocol: Protocol) -> (ServerFields, gtk::Box) {
         gtk::Box::builder().homogeneous(true).build(),
         &["sw-setup-grid-row"],
     );
-    pair.append(&field("Port", &port, &format!("setup-{key}-port-field")));
     pair.append(&field(
-        "Security",
+        &tr!("setup-port"),
+        &port,
+        &format!("setup-{key}-port-field"),
+    ));
+    pair.append(&field(
+        &tr!("setup-security"),
         &security,
         &format!("setup-{key}-security-field"),
     ));
@@ -319,13 +323,13 @@ fn server_fields(protocol: Protocol) -> (ServerFields, gtk::Box) {
         (security.upcast_ref(), security_name),
     ] {
         control.reset_relation(gtk::AccessibleRelation::LabelledBy);
-        control.update_property(&[gtk::accessible::Property::Label(name)]);
+        control.update_property(&[gtk::accessible::Property::Label(&name)]);
     }
     let row = classed(
         gtk::Box::builder().homogeneous(true).build(),
         &["sw-setup-grid-row"],
     );
-    let (host_field, host_caption) = captioned(server, &host, &format!("setup-{key}-host-field"));
+    let (host_field, host_caption) = captioned(&server, &host, &format!("setup-{key}-host-field"));
     host_caption.set_widget_name(&format!("setup-{key}-host-label"));
     row.append(&host_field);
     row.append(&pair);
@@ -354,10 +358,14 @@ fn receive_choice() -> (gtk::DropDown, gtk::Box, gtk::Label) {
         gtk::Box::builder().homogeneous(true).build(),
         &["sw-setup-grid-row"],
     );
-    row.append(&field("Incoming mail", &choice, "setup-incoming-field"));
+    row.append(&field(
+        &tr!("setup-incoming-mail"),
+        &choice,
+        "setup-incoming-field",
+    ));
     row.append(&gtk::Box::new(gtk::Orientation::Horizontal, 0));
     let note = named(
-        label(text::POP3_NOTE, &["sw-setup-hint"]),
+        label(&text::pop3_note(), &["sw-setup-hint"]),
         "setup-pop3-note",
     );
     (choice, row, note)
@@ -367,7 +375,7 @@ fn receive_choice() -> (gtk::DropDown, gtk::Box, gtk::Label) {
 fn help_button(name: &str) -> gtk::Button {
     let button = named(
         gtk::Button::builder()
-            .label(HELP_LABEL)
+            .label(help_label())
             .action_name(ActionId::ContactSupport.detailed_name())
             .halign(gtk::Align::Start)
             .build(),
@@ -377,7 +385,9 @@ fn help_button(name: &str) -> gtk::Button {
 }
 
 /// The help button's label.
-pub(super) const HELP_LABEL: &str = "Get help from Sealwax's support";
+pub(super) fn help_label() -> String {
+    tr!("setup-help")
+}
 
 fn link(name: &str) -> gtk::LinkButton {
     let link = named(gtk::LinkButton::new("about:blank"), name);
@@ -386,7 +396,9 @@ fn link(name: &str) -> gtk::LinkButton {
 }
 
 /// The account name's placeholder before an address is typed.
-const LABEL_PLACEHOLDER: &str = "Shown in the sidebar";
+fn label_placeholder() -> String {
+    tr!("setup-label-placeholder")
+}
 
 impl Widgets {
     /// The sender name, the account's name and its colour, as typed and chosen.
@@ -417,7 +429,7 @@ impl Widgets {
     /// The assistant's column and the dialog that holds it.
     pub(super) fn build() -> (Self, adw::Dialog) {
         let caption = named(
-            label("Add an account", &["sw-setup-caption"]),
+            label(&tr!("setup-caption"), &["sw-setup-caption"]),
             "setup-caption",
         );
         let title = named(label("", &["sw-setup-title"]), "setup-title");
@@ -449,14 +461,18 @@ impl Widgets {
 
         let address = entry("setup-address", "name@example.test", &[]);
         address.set_input_purpose(gtk::InputPurpose::Email);
-        let address_field = field("Email address", &address, "setup-address-field");
-        let name = entry("setup-name", "Shown to the people you write to", &[]);
+        let address_field = field(&tr!("setup-email-address"), &address, "setup-address-field");
+        let name = entry("setup-name", &tr!("setup-name-placeholder"), &[]);
         name.set_input_purpose(gtk::InputPurpose::Name);
-        let name_field = field("Your name", &name, "setup-name-field");
-        let label_entry = entry("setup-label", LABEL_PLACEHOLDER, &[]);
-        let label_field = field("Account name", &label_entry, "setup-label-field");
+        let name_field = field(&tr!("setup-your-name"), &name, "setup-name-field");
+        let label_entry = entry("setup-label", &label_placeholder(), &[]);
+        let label_field = field(
+            &tr!("setup-account-name"),
+            &label_entry,
+            "setup-label-field",
+        );
         let colors = ColorChoice::new("setup");
-        let color_field = field("Colour", &colors.root, "setup-color-field");
+        let color_field = field(&tr!("setup-colour"), &colors.root, "setup-color-field");
 
         let sources = named(column(&["sw-setup-sources"]), "setup-sources");
 
@@ -473,11 +489,11 @@ impl Widgets {
         }
         found.append(&found_note);
 
-        let microsoft_title = label("Sign in with Microsoft", &["sw-setup-provider"]);
+        let microsoft_title = label(&tr!("setup-microsoft-title"), &["sw-setup-provider"]);
         let microsoft_button = named(
             classed(
                 gtk::Button::builder()
-                    .label("Sign in with Microsoft")
+                    .label(tr!("setup-microsoft-button"))
                     .halign(gtk::Align::Start)
                     .build(),
                 &["sw-primary", "sw-setup-primary"],
@@ -489,11 +505,7 @@ impl Widgets {
             "setup-microsoft",
         );
         microsoft_card.append(&microsoft_title);
-        microsoft_card.append(&label(
-            "Your browser opens Microsoft's sign-in page. Sealwax never sees your password; it \
-             keeps a sign-in token in your keyring.",
-            &[],
-        ));
+        microsoft_card.append(&label(&tr!("setup-microsoft-note"), &[]));
         microsoft_card.append(&microsoft_button);
 
         // The mock's "Waiting for the browser…" box: Cancel goes back to the button, and the
@@ -501,16 +513,16 @@ impl Widgets {
         let spinner = classed(adw::Spinner::new(), &["sw-setup-spinner"]);
         spinner
             .upcast_ref::<gtk::Widget>()
-            .update_property(&[gtk::accessible::Property::Label("Waiting")]);
+            .update_property(&[gtk::accessible::Property::Label(&tr!("setup-waiting"))]);
         let waiting_label = named(
-            label("Waiting for the browser…", &["sw-setup-hint"]),
+            label(&tr!("setup-waiting-label"), &["sw-setup-hint"]),
             "setup-waiting-label",
         );
         waiting_label.set_hexpand(true);
         let cancel = named(
             classed(
                 gtk::Button::builder()
-                    .label("Cancel")
+                    .label(tr!("dialog-cancel"))
                     .valign(gtk::Align::Center)
                     .build(),
                 &["sw-setup-chip"],
@@ -525,13 +537,13 @@ impl Widgets {
         waiting_row.append(&waiting_label);
         waiting_row.append(&cancel);
         let still_waiting = named(
-            label(text::STILL_WAITING, &["sw-setup-hint"]),
+            label(&text::still_waiting(), &["sw-setup-hint"]),
             "setup-still-waiting",
         );
         let open_again = named(
             classed(
                 gtk::Button::builder()
-                    .label("Open the sign-in page again")
+                    .label(tr!("setup-open-again"))
                     .halign(gtk::Align::Start)
                     .build(),
                 &["sw-setup-link"],
@@ -553,18 +565,15 @@ impl Widgets {
             "setup-microsoft-unavailable",
         );
         microsoft_unavailable.append(&named(
-            label(text::MICROSOFT_UNAVAILABLE, &[]),
+            label(&text::microsoft_unavailable(), &[]),
             "setup-microsoft-note",
         ));
         microsoft_unavailable.append(&named(
-            label(text::MICROSOFT_CLIENT_ID_HINT, &["sw-setup-hint"]),
+            label(&text::microsoft_client_id_hint(), &["sw-setup-hint"]),
             "setup-microsoft-client-id",
         ));
         let microsoft_footnote = named(
-            label(
-                "Outlook.com and Microsoft 365 accept only Microsoft sign-in for mail apps.",
-                &["sw-setup-footnote"],
-            ),
+            label(&tr!("setup-microsoft-footnote"), &["sw-setup-footnote"]),
             "setup-microsoft-footnote",
         );
         let microsoft_box = column(&["sw-setup-section"]);
@@ -597,7 +606,7 @@ impl Widgets {
             column(&["sw-setup-card", "sw-setup-microsoft"]),
             "setup-identity",
         );
-        identity.append(&label(text::IDENTITY_TITLE, &["sw-setup-provider"]));
+        identity.append(&label(&text::identity_title(), &["sw-setup-provider"]));
         identity.append(&identity_text);
         identity.append(&send_from);
         identity.append(&keep_address);
@@ -607,7 +616,7 @@ impl Widgets {
         fingerprint.set_selectable(true);
         fingerprint.set_wrap(false);
         let fingerprint_field = field(
-            "SHA-256 fingerprint",
+            &tr!("setup-fingerprint"),
             &fingerprint,
             "setup-fingerprint-field",
         );
@@ -626,12 +635,12 @@ impl Widgets {
             button
         };
         let trust = button(
-            text::TRUST,
+            &text::trust(),
             "setup-trust",
             &["sw-primary", "sw-setup-primary"],
         );
         let dont_trust = button(
-            text::DONT_TRUST,
+            &text::dont_trust(),
             "setup-dont-trust",
             &["sw-setup-secondary"],
         );
@@ -639,27 +648,27 @@ impl Widgets {
             column(&["sw-setup-card", "sw-setup-microsoft"]),
             "setup-certificate",
         );
-        certificate.append(&label(text::CERTIFICATE_TITLE, &["sw-setup-provider"]));
+        certificate.append(&label(&text::certificate_title(), &["sw-setup-provider"]));
         certificate.append(&certificate_text);
         certificate.append(&fingerprint_field);
         certificate.append(&trust);
         certificate.append(&dont_trust);
 
         let username = entry("setup-username", "", &[]);
-        let username_field = field("Username", &username, "setup-username-field");
+        let username_field = field(&tr!("setup-username"), &username, "setup-username-field");
 
         let (receive, receive_row, pop3_note) = receive_choice();
         let (incoming, incoming_row) = server_fields(Protocol::Imap);
         let (smtp, smtp_row) = server_fields(Protocol::Smtp);
         let manual_username = entry("setup-manual-username", "", &["sw-setup-small"]);
         let manual = named(column(&["sw-setup-section"]), "setup-manual");
-        manual.append(&label("Set up manually", &["sw-setup-caption"]));
+        manual.append(&label(&tr!("setup-manual-caption"), &["sw-setup-caption"]));
         manual.append(&receive_row);
         manual.append(&pop3_note);
         manual.append(&incoming_row);
         manual.append(&smtp_row);
         manual.append(&field(
-            "Username",
+            &tr!("setup-username"),
             &manual_username,
             "setup-manual-username-field",
         ));
@@ -675,7 +684,7 @@ impl Widgets {
             "setup-password",
         );
         let password_label = named(
-            label("Password", &["sw-setup-label"]),
+            label(&tr!("setup-password"), &["sw-setup-label"]),
             "setup-password-label",
         );
         password_label.set_mnemonic_widget(Some(&password));
@@ -689,7 +698,7 @@ impl Widgets {
         password_field.append(&app_password_link);
         password_field.append(&enable_imap_link);
 
-        let check = StatusRow::new("Server check");
+        let check = StatusRow::new(&tr!("setup-server-check"));
         check.root.set_widget_name("setup-check");
 
         let validation_text = named(label("", &["sw-setup-validation-text"]), "setup-validation");
@@ -739,7 +748,7 @@ impl Widgets {
         let manual_link = named(
             classed(
                 gtk::Button::builder()
-                    .label("Set up manually")
+                    .label(tr!("setup-manual-link"))
                     .halign(gtk::Align::Start)
                     .valign(gtk::Align::Center)
                     .build(),
@@ -749,14 +758,14 @@ impl Widgets {
         );
         let back = named(
             classed(
-                gtk::Button::builder().label("Back").build(),
+                gtk::Button::builder().label(tr!("setup-back")).build(),
                 &["sw-setup-secondary"],
             ),
             "setup-back",
         );
         let primary = named(
             classed(
-                gtk::Button::builder().label("Next").build(),
+                gtk::Button::builder().label(tr!("setup-next")).build(),
                 &["sw-primary", "sw-setup-primary"],
             ),
             "setup-primary",
@@ -777,7 +786,7 @@ impl Widgets {
         sheet.append(&crate::accessibility::tab_through(&scroller));
         sheet.append(&footer);
         let close = named(
-            icon_button(&["window-close-symbolic"], "Cancel (Escape)"),
+            icon_button(&["window-close-symbolic"], &tr!("setup-close")),
             "setup-close",
         );
         close.set_halign(gtk::Align::End);
@@ -789,7 +798,7 @@ impl Widgets {
         let dialog = named(
             classed(
                 adw::Dialog::builder()
-                    .title("Add an account")
+                    .title(tr!("setup-caption"))
                     .content_width(CONTENT_WIDTH)
                     .content_height(CONTENT_HEIGHT)
                     .can_close(false)
@@ -887,14 +896,14 @@ impl Widgets {
             .map(|address| address.domain.as_str())
             .unwrap_or_default();
 
-        w.caption.set_label(if again {
-            "Sign in again"
+        w.caption.set_label(&if again {
+            tr!("setup-caption-again")
         } else {
-            "Add an account"
+            tr!("setup-caption")
         });
         let (title, subtitle) = heading(state);
         w.title.set_label(&title);
-        w.subtitle.set_label(subtitle);
+        w.subtitle.set_label(&subtitle);
         w.subtitle.set_visible(!subtitle.is_empty());
 
         let notice = state.notice.as_ref().filter(|_| !busy);
@@ -930,10 +939,13 @@ impl Widgets {
         w.color_field.set_visible(shown == Step::Address);
         // The placeholder shows what an empty name gives: the address.
         let typed = w.address.text();
-        w.label.set_placeholder_text(Some(match typed.trim() {
-            "" => LABEL_PLACEHOLDER,
-            address => address,
-        }));
+        w.label.set_placeholder_text(Some(
+            match typed.trim() {
+                "" => label_placeholder(),
+                address => address.to_owned(),
+            }
+            .as_str(),
+        ));
 
         let listed = matches!(
             shown,
@@ -991,8 +1003,11 @@ impl Widgets {
             w.fingerprint
                 .set_label(&text::fingerprint_lines(&untrusted.pin));
         }
-        w.microsoft_button
-            .set_tooltip_text((!microsoft).then_some("Not available in this build yet"));
+        w.microsoft_button.set_tooltip_text(
+            (!microsoft)
+                .then(|| tr!("setup-microsoft-unavailable-tooltip"))
+                .as_deref(),
+        );
         w.microsoft_unavailable.set_visible(!microsoft);
         w.waiting.set_visible(step == Step::SigningIn);
         // Cancel keeps the focus while the browser signs in, so it carries the note as its
@@ -1002,7 +1017,9 @@ impl Widgets {
         w.waiting_help.set_visible(still_waiting);
         if still_waiting {
             w.cancel
-                .update_property(&[gtk::accessible::Property::Description(text::STILL_WAITING)]);
+                .update_property(&[gtk::accessible::Property::Description(
+                    &text::still_waiting(),
+                )]);
         } else {
             w.cancel
                 .reset_property(gtk::AccessibleProperty::Description);
@@ -1021,12 +1038,12 @@ impl Widgets {
         let provider = state.provider();
         let typed_here = matches!(shown, Step::Password | Step::PasswordAgain);
         let bridge = state.bridge();
-        w.password_label.set_label(if bridge {
-            text::BRIDGE_PASSWORD
+        w.password_label.set_label(&if bridge {
+            text::bridge_password()
         } else if app_password.is_some() {
-            "App password"
+            tr!("setup-app-password")
         } else {
-            "Password"
+            tr!("setup-password")
         });
         w.password
             .update_property(&[gtk::accessible::Property::Label(
@@ -1058,17 +1075,17 @@ impl Widgets {
             Step::Checking => {
                 w.check.mark.set_visible_child_name("spinner");
                 w.check.glyph.set_label("–");
-                w.check.status.set_label("checking…");
+                w.check.status.set_label(&tr!("setup-state-checking"));
             }
             Step::Adding => {
                 w.check.mark.set_visible_child_name("glyph");
                 w.check.glyph.set_label("✓");
-                w.check.status.set_label("passed");
+                w.check.status.set_label(&tr!("setup-check-passed"));
             }
             _ => {
                 w.check.mark.set_visible_child_name("glyph");
                 w.check.glyph.set_label("–");
-                w.check.status.set_label("next");
+                w.check.status.set_label(&tr!("setup-check-next"));
             }
         }
         set_class(&w.check.glyph, "sw-setup-ok", step == Step::Adding);
@@ -1083,7 +1100,8 @@ impl Widgets {
             .and_then(|problem| problem.message(incoming))
             .filter(|_| !busy);
         w.validation.set_visible(message.is_some());
-        w.validation_text.set_label(message.unwrap_or_default());
+        w.validation_text
+            .set_label(message.as_deref().unwrap_or_default());
         let invalid = message.and(problem).map(Problem::field);
         for (field, entry) in [
             (Field::Address, &w.address),
@@ -1152,10 +1170,10 @@ impl Widgets {
             shown,
             Step::Microsoft | Step::Blocked | Step::Identity | Step::Certificate
         ));
-        w.primary.set_label(match shown {
-            Step::Address | Step::Detecting => "Next",
-            Step::Password | Step::PasswordAgain => "Sign in",
-            _ => "Check settings",
+        w.primary.set_label(&match shown {
+            Step::Address | Step::Detecting => tr!("setup-next"),
+            Step::Password | Step::PasswordAgain => tr!("setup-sign-in"),
+            _ => tr!("setup-check-settings"),
         });
         w.primary.set_sensitive(!busy && problem.is_none());
         w.close.set_sensitive(step != Step::Adding);
@@ -1163,35 +1181,32 @@ impl Widgets {
 }
 
 /// The title and the line under it for the screen on view.
-fn heading(state: &State) -> (String, &'static str) {
+fn heading(state: &State) -> (String, String) {
     match state.step {
-        Step::Detecting => ("Type your address".to_owned(), "Looking up your provider…"),
+        Step::Detecting => (tr!("setup-heading-address"), tr!("setup-looking-up")),
         Step::Checking => (
             heading_for(state, state.shown()).0,
-            "Checking your login with the server…",
+            tr!("setup-checking-login"),
         ),
-        Step::Adding => (heading_for(state, state.shown()).0, "Saving the account…"),
+        Step::Adding => (heading_for(state, state.shown()).0, tr!("setup-saving")),
         Step::SigningIn => heading_for(state, Step::Microsoft),
         step => heading_for(state, step),
     }
 }
 
-fn heading_for(state: &State, step: Step) -> (String, &'static str) {
+fn heading_for(state: &State, step: Step) -> (String, String) {
     match step {
         Step::Microsoft => match &state.again {
-            Some(again) => (
-                again.name.clone(),
-                "Sealwax keeps your mail; nothing syncs until you sign in.",
-            ),
+            Some(again) => (again.name.clone(), tr!("setup-signin-again-note")),
             None => (
-                format!(
-                    "{} account",
-                    state
+                tr!(
+                    "setup-microsoft-account",
+                    provider = state
                         .found()
                         .and_then(|settings| settings.provider.as_deref())
                         .unwrap_or("Microsoft")
                 ),
-                "",
+                String::new(),
             ),
         },
         Step::PasswordAgain => (
@@ -1200,25 +1215,21 @@ fn heading_for(state: &State, step: Step) -> (String, &'static str) {
                 .as_ref()
                 .map(|again| again.name.clone())
                 .unwrap_or_default(),
-            "The server stopped accepting the password Sealwax has. Type it again; nothing \
-             syncs until you do.",
+            tr!("setup-password-again-note"),
         ),
-        Step::Blocked => ("Can't add this address".to_owned(), ""),
-        Step::Identity => ("Check the sending address".to_owned(), ""),
-        Step::Certificate => ("A server on this computer".to_owned(), ""),
+        Step::Blocked => (tr!("setup-blocked-title"), String::new()),
+        Step::Identity => (tr!("setup-identity-heading"), String::new()),
+        Step::Certificate => (tr!("setup-certificate-heading"), String::new()),
         Step::Manual => (
-            "Set up manually".to_owned(),
+            tr!("setup-manual-caption"),
             if state.notice.is_some() {
-                ""
+                String::new()
             } else {
-                "Copy the settings from your provider's help pages."
+                tr!("setup-manual-note")
             },
         ),
-        Step::Failed => ("Couldn't sign in".to_owned(), ""),
-        _ => (
-            "Type your address".to_owned(),
-            "Sealwax finds the server settings for you.",
-        ),
+        Step::Failed => (tr!("setup-failed-title"), String::new()),
+        _ => (tr!("setup-heading-address"), tr!("setup-finds-settings")),
     }
 }
 

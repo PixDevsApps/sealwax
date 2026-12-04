@@ -26,7 +26,7 @@ pub fn primary_menu(keymap: &Keymap) -> gio::Menu {
         match section.submenu() {
             Some(label) => {
                 let holder = gio::Menu::new();
-                holder.append_submenu(Some(label), &items);
+                holder.append_submenu(Some(&label), &items);
                 menu.append_section(None, &holder);
             }
             None => menu.append_section(None, &items),
@@ -94,6 +94,7 @@ mod tests {
                     "app.shortcuts",
                     "app.preferences",
                     "app.customize-shortcuts",
+                    "app.language",
                     "app.start-at-login",
                     "win.pinned-senders",
                     "win.edit-rules",

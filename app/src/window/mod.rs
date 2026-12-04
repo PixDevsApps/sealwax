@@ -209,7 +209,7 @@ impl Window {
             tiling,
             Some((
                 named(
-                    icon_button(&["sidebar-show-symbolic"], "Folders"),
+                    icon_button(&["sidebar-show-symbolic"], &tr!("window-folders")),
                     "list-back",
                 ),
                 Pane::Folders.name(),
@@ -221,11 +221,11 @@ impl Window {
         list_bar
             .content
             .append(&title_block(&list_title, &list_subtitle));
-        let (list_compose, _) = compose_button("New");
+        let (list_compose, _) = compose_button(&tr!("window-new"));
         let list_compose = named(list_compose, "list-compose");
         list_compose.set_valign(gtk::Align::Center);
         list_compose.set_visible(false);
-        tooltips.add(&list_compose, "New message", ActionId::Compose);
+        tooltips.add(&list_compose, &tr!("window-new-message"), ActionId::Compose);
         let list_menu = named(menu_button(), "list-menu");
         list_bar.content.append(&list_compose);
         list_bar.content.append(&list_menu);
@@ -233,7 +233,11 @@ impl Window {
             adw::Bin::builder()
                 .vexpand(true)
                 .child(
-                    empty::folder("No messages", "Messages in this folder appear here.").widget(),
+                    empty::folder(
+                        &tr!("empty-folder-title"),
+                        &tr!("empty-folder-description"),
+                    )
+                    .widget(),
                 )
                 .build(),
             "list-slot",
@@ -248,10 +252,14 @@ impl Window {
         list_pane.add_top_bar(&list_bar.root);
 
         let reader_back = named(
-            icon_button(&["go-previous-symbolic"], "Back to the list"),
+            icon_button(&["go-previous-symbolic"], &tr!("window-back-to-list")),
             "reader-back",
         );
-        tooltips.add(&reader_back, "Back to the list", ActionId::BackToList);
+        tooltips.add(
+            &reader_back,
+            &tr!("window-back-to-list"),
+            ActionId::BackToList,
+        );
         let reader_bar = PaneBar::new(
             tiling,
             Some((reader_back.clone(), Pane::List.name())),
@@ -289,7 +297,7 @@ impl Window {
             tiling,
             Some((
                 named(
-                    icon_button(&["sidebar-show-symbolic"], "Folders"),
+                    icon_button(&["sidebar-show-symbolic"], &tr!("window-folders")),
                     "welcome-back",
                 ),
                 Pane::Folders.name(),
@@ -316,8 +324,8 @@ impl Window {
         welcome.add_top_bar(&welcome_bar.root);
 
         let mail = adw::NavigationSplitView::builder()
-            .sidebar(&page("Messages", "list", &list_pane))
-            .content(&page("Message", "reader", &reader_area))
+            .sidebar(&page(&tr!("window-page-messages"), "list", &list_pane))
+            .content(&page(&tr!("window-page-message"), "reader", &reader_area))
             .sidebar_width_unit(adw::LengthUnit::Px)
             .min_sidebar_width(LIST_WIDTH)
             .max_sidebar_width(LIST_WIDTH)
@@ -330,8 +338,8 @@ impl Window {
         let mail_area = gtk::Overlay::builder().child(&content).build();
         mail_area.add_overlay(&sidebar_handle);
         let panes = adw::NavigationSplitView::builder()
-            .sidebar(&page("Folders", "folders", &sidebar.root))
-            .content(&page("Mail", "mail", &mail_area))
+            .sidebar(&page(&tr!("window-folders"), "folders", &sidebar.root))
+            .content(&page(&tr!("window-page-mail"), "mail", &mail_area))
             .sidebar_width_unit(adw::LengthUnit::Px)
             .min_sidebar_width(SIDEBAR_WIDTH)
             .max_sidebar_width(SIDEBAR_WIDTH)

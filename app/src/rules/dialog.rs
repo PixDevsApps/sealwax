@@ -115,14 +115,16 @@ pub(crate) fn open(state: &Rc<AppState>, account: Account, start: Start) {
     }
     let place = account.place(state);
     let notice = named(adw::PreferencesGroup::new(), "rules-notice");
-    let rules = adw::PreferencesGroup::builder().title("Rules").build();
+    let rules = adw::PreferencesGroup::builder()
+        .title(tr!("rules-dialog-rules"))
+        .build();
     let new_rule = named(
         classed(
             gtk::Button::builder()
                 .child(
                     &adw::ButtonContent::builder()
                         .icon_name("list-add-symbolic")
-                        .label("New Rule")
+                        .label(tr!("rules-dialog-new-rule"))
                         .build(),
                 )
                 .valign(gtk::Align::Center)
@@ -133,23 +135,23 @@ pub(crate) fn open(state: &Rc<AppState>, account: Account, start: Start) {
     );
     rules.set_header_suffix(Some(&new_rule));
     let blocked = adw::PreferencesGroup::builder()
-        .title("Always junk")
-        .description("Mail from these senders goes to Junk.")
+        .title(tr!("rules-dialog-always-junk"))
+        .description(tr!("rules-dialog-always-junk-description"))
         .build();
     let trusted = adw::PreferencesGroup::builder()
-        .title("Never junk")
-        .description("Mail from these senders that arrives in Junk goes back to the Inbox.")
+        .title(tr!("rules-dialog-never-junk"))
+        .description(tr!("rules-dialog-never-junk-description"))
         .build();
     let apply = adw::PreferencesGroup::new();
     let preferences = named(adw::PreferencesPage::new(), "rules-page");
     for (group, label) in [
-        (&notice, "Rules file"),
-        (&rules, "Rules"),
-        (&blocked, "Always junk"),
-        (&trusted, "Never junk"),
-        (&apply, "Apply rules"),
+        (&notice, tr!("rules-dialog-rules-file")),
+        (&rules, tr!("rules-dialog-rules-list")),
+        (&blocked, tr!("rules-dialog-always-junk-list")),
+        (&trusted, tr!("rules-dialog-never-junk-list")),
+        (&apply, tr!("rules-dialog-apply-list")),
     ] {
-        name_lists(group.upcast_ref(), label);
+        name_lists(group.upcast_ref(), &label);
         preferences.add(group);
     }
     let header = adw::HeaderBar::new();
@@ -242,7 +244,7 @@ impl Shown {
 
     /// Why the open editor can't save, if it can't.
     #[cfg(feature = "test-hooks")]
-    pub(crate) fn editor_problem(&self) -> Option<&'static str> {
+    pub(crate) fn editor_problem(&self) -> Option<String> {
         self.inner
             .editor
             .borrow()
@@ -350,20 +352,18 @@ impl Inner {
                     Unreadable::Script(error) => text::script_error(error),
                     Unreadable::File => text::problem_text(&sealwax_engine::api::RulesError::File),
                 };
-                self.notice.set_title("The rules file can't be read");
-                self.notice.set_description(Some(&format!(
-                    "{why}. Fix it in the file, or remove the file to start again."
-                )));
+                self.notice.set_title(&tr!("rules-dialog-unreadable-title"));
+                self.notice
+                    .set_description(Some(&tr!("rules-dialog-unreadable-description", why = why)));
                 self.notice
                     .set_header_suffix(Some(&self.open_file_button()));
                 self.notice.set_visible(true);
             }
             (Some(set), None) if set.is_hand_written() => {
-                self.notice.set_title("Edited by hand");
-                self.notice.set_description(Some(
-                    "Parts of the rules file are Sieve written by hand. They run as written, in \
-                     their place among the rules; change them in the file.",
-                ));
+                self.notice
+                    .set_title(&tr!("rules-dialog-hand-edited-title"));
+                self.notice
+                    .set_description(Some(&tr!("rules-dialog-hand-edited-description")));
                 self.notice
                     .set_header_suffix(Some(&self.open_file_button()));
                 self.notice.set_visible(true);
@@ -381,8 +381,8 @@ impl Inner {
         self.fill_senders(&set, false);
         let apply = named(
             adw::ActionRow::builder()
-                .title("Apply to Folder…")
-                .subtitle("Run these rules now on the messages a folder holds")
+                .title(tr!("rules-dialog-apply-title"))
+                .subtitle(tr!("rules-dialog-apply-subtitle"))
                 .activatable(true)
                 .use_markup(false)
                 .build(),
@@ -401,7 +401,7 @@ impl Inner {
     fn open_file_button(&self) -> gtk::Button {
         let button = named(
             gtk::Button::builder()
-                .label("Open File")
+                .label(tr!("rules-dialog-open-file"))
                 .valign(gtk::Align::Center)
                 .build(),
             "rules-open-file",
@@ -427,11 +427,8 @@ impl Inner {
             .collect();
         if set.items.is_empty() {
             let empty = adw::ActionRow::builder()
-                .title("No rules yet")
-                .subtitle(
-                    "New Rule adds one; Create Rule from Message in a message's menu fills one \
-                     in from it.",
-                )
+                .title(tr!("rules-dialog-empty-title"))
+                .subtitle(tr!("rules-dialog-empty-subtitle"))
                 .use_markup(false)
                 .build();
             self.add_row(&self.rules, &empty);
@@ -451,11 +448,8 @@ impl Inner {
                         .count();
                     let row = named(
                         adw::ActionRow::builder()
-                            .title("Written by hand")
-                            .subtitle(match lines {
-                                1 => "1 line of Sieve this dialog doesn't show".to_owned(),
-                                lines => format!("{lines} lines of Sieve this dialog doesn't show"),
-                            })
+                            .title(tr!("rules-dialog-hand-written-title"))
+                            .subtitle(tr!("rules-dialog-hand-written-lines", count = lines))
                             .use_markup(false)
                             .build(),
                         &format!("rule-hand-{index}"),
@@ -467,7 +461,7 @@ impl Inner {
     }
 
     fn rule_row(&self, index: usize, rule: &Rule, first: bool, last: bool) -> adw::ActionRow {
-        let title = text::rule_title(rule).to_owned();
+        let title = text::rule_title(rule);
         let row = named(
             adw::ActionRow::builder()
                 .title(&title)
@@ -486,7 +480,7 @@ impl Inner {
             &format!("rule-switch-{index}"),
         );
         switch.update_property(&[gtk::accessible::Property::Label(&title)]);
-        switch.set_tooltip_text(Some("On or off"));
+        switch.set_tooltip_text(Some(&tr!("rules-dialog-on-or-off")));
         let weak = self.weak.borrow().clone();
         switch.connect_active_notify(move |switch| {
             let on = switch.is_active();
@@ -504,10 +498,30 @@ impl Inner {
             row.add_suffix(&button);
             button
         };
-        let up = button(&["go-up-symbolic"], "Move Up", "up", !first);
-        let down = button(&["go-down-symbolic"], "Move Down", "down", !last);
-        let edit = button(&["document-edit-symbolic"], "Edit", "edit", true);
-        let delete = button(&["user-trash-symbolic"], "Delete", "delete", true);
+        let up = button(
+            &["go-up-symbolic"],
+            &tr!("rules-dialog-move-up"),
+            "up",
+            !first,
+        );
+        let down = button(
+            &["go-down-symbolic"],
+            &tr!("rules-dialog-move-down"),
+            "down",
+            !last,
+        );
+        let edit = button(
+            &["document-edit-symbolic"],
+            &tr!("rules-dialog-edit"),
+            "edit",
+            true,
+        );
+        let delete = button(
+            &["user-trash-symbolic"],
+            &tr!("rules-dialog-delete"),
+            "delete",
+            true,
+        );
         let weak = self.weak.borrow().clone();
         up.connect_clicked(move |_| {
             if let Some(inner) = weak.upgrade() {
@@ -568,14 +582,15 @@ impl Inner {
                 &format!("{prefix}-row-{index}"),
             );
             if domain {
-                row.set_subtitle("Every address at this domain");
+                row.set_subtitle(&tr!("rules-dialog-whole-domain"));
             }
-            let remove = icon_button(&["list-remove-symbolic"], "Remove");
+            let remove = icon_button(&["list-remove-symbolic"], &tr!("rules-dialog-remove"));
             remove.add_css_class("flat");
             remove.set_valign(gtk::Align::Center);
             remove.set_widget_name(&format!("{prefix}-remove-{index}"));
-            remove.update_property(&[gtk::accessible::Property::Label(&format!(
-                "Remove {sender}"
+            remove.update_property(&[gtk::accessible::Property::Label(&tr!(
+                "rules-dialog-remove-sender",
+                sender = sender.as_str()
             ))]);
             let weak = self.weak.borrow().clone();
             remove.connect_clicked(move |_| {
@@ -599,7 +614,7 @@ impl Inner {
         }
         let add = named(
             adw::EntryRow::builder()
-                .title("Add an address or a domain")
+                .title(tr!("rules-dialog-add-sender"))
                 .show_apply_button(true)
                 .build(),
             &format!("{prefix}-add"),
@@ -621,9 +636,7 @@ impl Inner {
                 added
             });
             if !added {
-                inner.toast(&format!(
-                    "{typed} isn't an address or a domain, or is listed"
-                ));
+                inner.toast(&tr!("rules-dialog-not-added", typed = typed.as_str()));
             }
         });
         self.add_row(group, &add);
@@ -705,9 +718,9 @@ impl Inner {
             return;
         };
         let toast = adw::Toast::builder()
-            .title(format!("Deleted “{}”", text::rule_title(&rule)))
+            .title(tr!("rules-dialog-deleted", name = text::rule_title(&rule)))
             .use_markup(false)
-            .button_label("Undo")
+            .button_label(tr!("rules-dialog-undo"))
             .build();
         let weak = self.weak.borrow().clone();
         toast.connect_button_clicked(move |_| {
@@ -726,13 +739,13 @@ impl Inner {
     /// The editor over the rules, for the rule at `index` or a new one.
     fn edit(&self, index: Option<usize>, draft: &Draft) {
         let title = if index.is_some() {
-            "Edit Rule"
+            tr!("rules-dialog-edit-rule")
         } else {
-            "New Rule"
+            tr!("rules-dialog-new-rule")
         };
         let targets = self.account.targets();
         let weak = self.weak.borrow().clone();
-        let editor = editor::new(title, draft, targets, move |rule| {
+        let editor = editor::new(&title, draft, targets, move |rule| {
             let Some(inner) = weak.upgrade() else {
                 return;
             };
@@ -774,7 +787,9 @@ impl Inner {
                 .build(),
             &["boxed-list"],
         );
-        list.update_property(&[gtk::accessible::Property::Label("Folders")]);
+        list.update_property(&[gtk::accessible::Property::Label(&tr!(
+            "rules-dialog-folders"
+        ))]);
         for (index, folder) in self.account.targets().into_iter().enumerate() {
             let row = named(
                 adw::ActionRow::builder()
@@ -795,10 +810,7 @@ impl Inner {
         }
         let caption = classed(
             gtk::Label::builder()
-                .label(
-                    "The rules run on every message the folder holds, as if it had just arrived \
-                     there.",
-                )
+                .label(tr!("rules-dialog-apply-caption"))
                 .xalign(0.0)
                 .wrap(true)
                 .build(),
@@ -823,7 +835,7 @@ impl Inner {
         view.add_top_bar(&adw::HeaderBar::new());
         view.set_content(Some(&scrolled));
         let page = adw::NavigationPage::builder()
-            .title("Apply Rules to a Folder")
+            .title(tr!("rules-dialog-apply-page-title"))
             .tag("apply")
             .child(&view)
             .build();
@@ -877,14 +889,13 @@ impl Inner {
                     }
                     Some(Err(SaveError::Changed)) => {
                         inner.saving.set(false);
-                        inner
-                            .toast("The rules file changed outside Sealwax; it shows as it is now");
+                        inner.toast(&tr!("rules-dialog-changed-outside"));
                         inner.load(None);
                         return;
                     }
                     Some(Err(_)) | None => {
                         tracing::warn!(account = inner.account.id.0, "the rules weren't saved");
-                        inner.toast("The rules couldn't be saved");
+                        inner.toast(&tr!("rules-dialog-save-failed"));
                     }
                 }
                 if !inner.dirty.get() {
@@ -934,7 +945,7 @@ fn back_tooltip(page: &adw::NavigationPage) {
         let mut stack = vec![page.clone().upcast::<gtk::Widget>()];
         while let Some(widget) = stack.pop() {
             if widget.is::<gtk::Button>() && widget.has_css_class("back") {
-                widget.set_tooltip_text(Some("Back"));
+                widget.set_tooltip_text(Some(&tr!("rules-dialog-back")));
             }
             let mut child = widget.first_child();
             while let Some(current) = child {

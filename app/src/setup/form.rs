@@ -206,37 +206,25 @@ impl Problem {
 
     /// What to fix, for a field that holds something unusable; `incoming` is the incoming
     /// server's protocol, IMAP or POP3.
-    pub(crate) fn message(self, incoming: Protocol) -> Option<&'static str> {
+    pub(crate) fn message(self, incoming: Protocol) -> Option<String> {
         let field = match self {
             Self::Empty(_) => return None,
             Self::NotSendable => {
-                return Some(
-                    "Sealwax can't send from this address yet: before the @ it may hold only \
-                     English letters, digits and symbols such as . _ + -",
-                );
+                return Some(tr!("setup-not-sendable"));
             }
             Self::Invalid(field) => field,
         };
         let pop3 = incoming == Protocol::Pop3;
         Some(match field {
-            Field::Address => "An email address looks like name@example.test.",
-            Field::IncomingHost if pop3 => {
-                "The POP3 server is a name such as pop.example.test, in letters, digits, dots \
-                 and hyphens, or an IP address."
-            }
-            Field::IncomingHost => {
-                "The IMAP server is a name such as imap.example.test, in letters, digits, dots \
-                 and hyphens, or an IP address."
-            }
-            Field::SmtpHost => {
-                "The SMTP server is a name such as smtp.example.test, in letters, digits, dots \
-                 and hyphens, or an IP address."
-            }
-            Field::IncomingPort if pop3 => "The POP3 port is a number from 1 to 65535.",
-            Field::IncomingPort => "The IMAP port is a number from 1 to 65535.",
-            Field::SmtpPort => "The SMTP port is a number from 1 to 65535.",
-            Field::Username => "Type the username.",
-            Field::Password => "Type the password.",
+            Field::Address => tr!("setup-invalid-address"),
+            Field::IncomingHost if pop3 => tr!("setup-invalid-pop3-host"),
+            Field::IncomingHost => tr!("setup-invalid-imap-host"),
+            Field::SmtpHost => tr!("setup-invalid-smtp-host"),
+            Field::IncomingPort if pop3 => tr!("setup-invalid-pop3-port"),
+            Field::IncomingPort => tr!("setup-invalid-imap-port"),
+            Field::SmtpPort => tr!("setup-invalid-smtp-port"),
+            Field::Username => tr!("setup-invalid-username"),
+            Field::Password => tr!("setup-invalid-password"),
         })
     }
 }
@@ -581,13 +569,16 @@ mod tests {
         let problem = check_manual(&fields).unwrap_err();
         assert_eq!(problem, Problem::Invalid(Field::SmtpPort));
         assert_eq!(
-            problem.message(Protocol::Pop3),
+            problem.message(Protocol::Pop3).as_deref(),
             Some("The SMTP port is a number from 1 to 65535.")
         );
         fields.smtp_port = "465";
         fields.incoming_port = "0";
         assert_eq!(
-            check_manual(&fields).unwrap_err().message(Protocol::Pop3),
+            check_manual(&fields)
+                .unwrap_err()
+                .message(Protocol::Pop3)
+                .as_deref(),
             Some("The POP3 port is a number from 1 to 65535.")
         );
         fields.incoming_port = "993";

@@ -38,11 +38,11 @@ pub(crate) fn shared() -> Option<Arc<Gpg>> {
 }
 
 /// Why Sign and Encrypt can't be used here.
-pub(crate) fn unavailable() -> &'static str {
+pub(crate) fn unavailable() -> String {
     if sealwax_infrastructure::sandbox::is_flatpak() {
-        "In the Flatpak, Sealwax can't reach your GnuPG keyring"
+        tr!("pgp-unavailable-flatpak")
     } else {
-        "Install GnuPG to sign or encrypt"
+        tr!("pgp-unavailable-install")
     }
 }
 
@@ -71,52 +71,61 @@ pub(crate) async fn own_public_key(
     configured: Option<String>,
 ) -> Result<(String, Vec<u8>), String> {
     let Some(gpg) = shared() else {
-        return Err(unavailable().to_owned());
+        return Err(unavailable());
     };
     gio::spawn_blocking(move || {
-        let secret = gpg
-            .secret_keys()
-            .map_err(|_| "GnuPG couldn't list your keys".to_owned())?;
+        let secret = gpg.secret_keys().map_err(|_| tr!("pgp-list-failed"))?;
         let any = protect::Protection::default();
         let fingerprint = protect::own_key(&from, &secret, configured.as_deref(), &any)
             .map_err(|problem| own_key_text(problem, &from))?;
         let key = gpg
             .export(&fingerprint)
-            .map_err(|_| "GnuPG couldn't export your key".to_owned())?;
+            .map_err(|_| tr!("pgp-export-failed"))?;
         Ok((fingerprint, key))
     })
     .await
-    .unwrap_or_else(|_| Err("GnuPG couldn't export your key".to_owned()))
+    .unwrap_or_else(|_| Err(tr!("pgp-export-failed")))
 }
 
 fn own_key_text(problem: OwnKeyProblem, from: &str) -> String {
     match problem {
-        OwnKeyProblem::Missing => format!("There's no secret key for {from} in your GnuPG keyring"),
-        OwnKeyProblem::Unusable => format!("Your key for {from} can't sign or encrypt"),
-        OwnKeyProblem::Several => format!(
-            "You have several keys for {from}: name the one to use as pgp_key in accounts.toml"
-        ),
+        OwnKeyProblem::Missing => tr!("pgp-own-key-missing", from = from),
+        OwnKeyProblem::Unusable => tr!("pgp-own-key-unusable", from = from),
+        OwnKeyProblem::Several => tr!("pgp-own-key-several", from = from),
     }
 }
 
 /// What the composer says about `problem` with `draft`: the addresses are the user's own.
 pub(crate) fn problem_text(problem: &Problem, from: &str) -> String {
     match problem {
-        Problem::NoGnuPG => format!("Not sent: {}", unavailable().to_lowercase()),
-        Problem::OwnKey(problem) => format!("Not sent: {}", own_key_text(*problem, from)),
-        Problem::Missing(addresses) => format!(
-            "Not sent: there's no key to encrypt to for {}. Import it into GnuPG, or turn \
-             Encrypt off to send without encryption",
-            addresses.join(", ")
-        ),
-        Problem::Choose(choices) => format!(
-            "Pick a key for {}",
-            choices
+        Problem::Choose(choices) => tr!(
+            "pgp-choose",
+            addresses = choices
                 .iter()
                 .map(|(address, _)| address.as_str())
                 .collect::<Vec<_>>()
                 .join(", ")
         ),
+        problem => tr!(
+            "pgp-not-sent",
+            reason = not_sent_reason(problem, from).unwrap_or_default()
+        ),
+    }
+}
+
+/// Why `problem` stops the message, without the "Not sent: " before it; `None` for a choice
+/// the user makes when sending.
+pub(crate) fn not_sent_reason(problem: &Problem, from: &str) -> Option<String> {
+    match problem {
+        Problem::NoGnuPG if sealwax_infrastructure::sandbox::is_flatpak() => {
+            Some(tr!("pgp-reason-flatpak"))
+        }
+        Problem::NoGnuPG => Some(tr!("pgp-reason-install")),
+        Problem::OwnKey(problem) => Some(own_key_text(*problem, from)),
+        Problem::Missing(addresses) => {
+            Some(tr!("pgp-reason-missing", addresses = addresses.join(", ")))
+        }
+        Problem::Choose(_) => None,
     }
 }
 
@@ -124,22 +133,22 @@ pub(crate) fn problem_text(problem: &Problem, from: &str) -> String {
 pub(crate) fn keys_line(outcome: &Result<Plan, Problem>, from: &str) -> Option<String> {
     match outcome {
         Ok(plan) if plan.unverified.is_empty() => None,
-        Ok(plan) => Some(format!(
-            "Key not verified: {}. Check its fingerprint with the recipient",
-            plan.unverified.join(", ")
+        Ok(plan) => Some(tr!(
+            "pgp-unverified",
+            addresses = plan.unverified.join(", ")
         )),
-        Err(Problem::Choose(choices)) => Some(format!(
-            "Several keys for {}: you pick one when you send",
-            choices
+        Err(Problem::Choose(choices)) => Some(tr!(
+            "pgp-several-keys",
+            addresses = choices
                 .iter()
                 .map(|(address, _)| address.as_str())
                 .collect::<Vec<_>>()
                 .join(", ")
         )),
         Err(Problem::Missing(addresses)) => {
-            Some(format!("No key to encrypt to: {}", addresses.join(", ")))
+            Some(tr!("pgp-no-key-line", addresses = addresses.join(", ")))
         }
-        Err(problem) => Some(problem_text(problem, from).replacen("Not sent: ", "", 1)),
+        Err(problem) => not_sent_reason(problem, from),
     }
 }
 

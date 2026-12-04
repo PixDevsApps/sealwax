@@ -115,8 +115,8 @@ fn save(state: &Rc<AppState>) {
     let current = query.clone();
     ask_name(
         &window,
-        "Save Search",
-        "Save",
+        &tr!("saved-search-save-heading"),
+        &tr!("dialog-save"),
         &current,
         "save-search",
         move |name| {
@@ -132,9 +132,7 @@ fn save(state: &Rc<AppState>) {
             state.change_searches(|layout| saved = layout.save_search(search));
             if !saved {
                 state.show_toast(
-                    &adw::Toast::new(&format!(
-                        "Sealwax keeps up to {SEARCHES_MAX} searches; remove one first"
-                    )),
+                    &adw::Toast::new(&tr!("saved-search-limit", count = SEARCHES_MAX)),
                     false,
                 );
             }
@@ -149,10 +147,7 @@ fn run(state: &Rc<AppState>, index: usize) {
     let mailbox = state.mailbox();
     let key = mailbox::view_key(&search.view, &mailbox.accounts(), &mailbox.folders());
     let (Some(key), Some(list)) = (key, state.list()) else {
-        state.show_toast(
-            &adw::Toast::new("This search's folder is gone; remove the search or save it again"),
-            false,
-        );
+        state.show_toast(&adw::Toast::new(&tr!("saved-search-folder-gone")), false);
         return;
     };
     crate::go_to::show(state, &key);
@@ -170,8 +165,8 @@ fn rename(state: &Rc<AppState>, index: usize) {
     let weak = Rc::downgrade(state);
     ask_name(
         &window,
-        &format!("Rename “{}”", search.name),
-        "Rename",
+        &tr!("saved-search-rename-heading", name = search.name.as_str()),
+        &tr!("saved-search-rename"),
         &search.name,
         "rename-search",
         move |name| {
@@ -210,13 +205,13 @@ fn ask_name(
         .default_response("save")
         .build();
     dialog.set_widget_name(name);
-    dialog.add_response("cancel", "Cancel");
+    dialog.add_response("cancel", &tr!("dialog-cancel"));
     dialog.add_response("save", label);
     dialog.set_response_appearance("save", adw::ResponseAppearance::Suggested);
     let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
     content.add_css_class("sw-folder-dialog");
     let caption = gtk::Label::builder()
-        .label("Name")
+        .label(tr!("saved-search-name"))
         .xalign(0.0)
         .css_classes(["sw-setup-label"])
         .build();
@@ -228,7 +223,7 @@ fn ask_name(
         .css_classes(["sw-setup-entry"])
         .build();
     entry.set_widget_name("search-name");
-    entry.update_property(&[gtk::accessible::Property::Label("Name")]);
+    entry.update_property(&[gtk::accessible::Property::Label(&tr!("saved-search-name"))]);
     caption.set_mnemonic_widget(Some(&entry));
     content.append(&caption);
     content.append(&entry);

@@ -1392,7 +1392,7 @@ impl Assistant {
         }
         tracing::info!(request, "setup: still waiting for the browser");
         self.render();
-        crate::accessibility::announce(&self.inner.widgets.still_waiting, text::STILL_WAITING);
+        crate::accessibility::announce(&self.inner.widgets.still_waiting, &text::still_waiting());
     }
 
     /// `SignInOpen`: the page goes to the browser, and stays at hand to open again.
@@ -1572,7 +1572,7 @@ impl Assistant {
                 };
                 tracing::info!("setup: account added");
                 if let (Some(toasts), Some(address)) = (self.inner.toasts.upgrade(), address) {
-                    toasts.add_toast(adw::Toast::new(&format!("Added {address}")));
+                    toasts.add_toast(adw::Toast::new(&tr!("setup-added", address = address)));
                 }
                 self.inner.dialog.force_close();
             }

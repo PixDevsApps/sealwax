@@ -587,7 +587,7 @@ impl AppState {
     fn retry(&self) {
         self.reconnect("retry");
         if let Some(window) = self.window() {
-            window.add_toast(adw::Toast::new("Connecting again…"));
+            window.add_toast(adw::Toast::new(&tr!("app-reconnecting")));
         }
     }
 
@@ -1074,6 +1074,12 @@ impl AppState {
                 default_handler::run(&window, &state.config.app_id);
             }
         });
+        let weak = Rc::downgrade(self);
+        app_actions.connect(ActionId::Language, move || {
+            if let Some(state) = weak.upgrade() {
+                crate::language::present(&state);
+            }
+        });
         support::install(self, &app_actions, &self.config.app_id);
         let weak_app = app.downgrade();
         let weak = Rc::downgrade(self);
@@ -1489,7 +1495,7 @@ impl AppState {
                 return;
             };
             match search {
-                Some(search) => heading.set_list_heading("Search", &search.subtitle()),
+                Some(search) => heading.set_list_heading(&tr!("app-search-heading"), &search.subtitle()),
                 None => {
                     let (title, subtitle) = heading
                         .sidebar()
@@ -1808,10 +1814,7 @@ impl AppState {
                     match targets {
                         Some(targets) => state.triage_targets(id, targets),
                         None => state.show_notice(
-                            &Notice::plain(
-                                "Some selected messages didn't load in time; nothing changed"
-                                    .to_owned(),
-                            ),
+                            &Notice::plain(tr!("app-selection-not-loaded")),
                             true,
                         ),
                     }
@@ -1869,11 +1872,10 @@ impl AppState {
                 None => state.show_notice(
                     &Notice::plain(
                         if conversation {
-                            "The conversation's mail didn't load; nothing changed"
+                            tr!("app-conversation-not-loaded")
                         } else {
-                            "The sender's mail didn't load; nothing changed"
-                        }
-                        .to_owned(),
+                            tr!("app-sender-not-loaded")
+                        },
                     ),
                     true,
                 ),
@@ -1969,7 +1971,7 @@ impl AppState {
                     .filter(|folder| folder.role == FolderRole::Inbox)
                     .map(|folder| folder.id)
                     .collect(),
-                "All Inboxes".to_owned(),
+                tr!("app-all-inboxes"),
             ),
             None => (Vec::new(), String::new()),
         }
@@ -2046,7 +2048,7 @@ impl AppState {
             .into_iter()
             .find(|account| account.id == folder.account)
             .map(|account| account.name)
-            .unwrap_or_else(|| "the account".to_owned());
+            .unwrap_or_else(|| tr!("app-the-account"));
         self.mark_started();
         triage.empty_trash(folder.id, account);
     }
@@ -2091,12 +2093,12 @@ impl AppState {
             let availability = triage::availability(id, &targets, &folders);
             actions.set_applies(id, availability.enabled());
             if let Some(reader) = &reader {
-                reader.set_command(id, availability.title, availability.reason);
+                reader.set_command(id, &availability.title, availability.reason.as_deref());
             }
             window.batch_page().set_command(
                 id,
-                availability.title,
-                &reader::tooltip(&keymap, id, availability.title, availability.reason),
+                &availability.title,
+                &reader::tooltip(&keymap, id, &availability.title, availability.reason.as_deref()),
             );
         }
         let one = matches!(list.reported(), Selected::One(_));
@@ -2153,7 +2155,7 @@ impl AppState {
             .priority(adw::ToastPriority::High)
             .build();
         if let Some(batch) = notice.undo {
-            toast.set_button_label(Some("Undo"));
+            toast.set_button_label(Some(&tr!("app-undo")));
             let weak = Rc::downgrade(self);
             toast.connect_button_clicked(move |_| {
                 if let Some(state) = weak.upgrade()
@@ -2921,8 +2923,9 @@ impl AppState {
         if let Some(error) = self.mailbox.error()
             && !self.store_warned.replace(true)
         {
-            window.add_toast(adw::Toast::new(&format!(
-                "The mail store could not be opened: {error}"
+            window.add_toast(adw::Toast::new(&tr!(
+                "app-store-not-opened",
+                error = error.as_str()
             )));
         }
         let model = self.mailbox.sidebar_model();
@@ -3037,7 +3040,7 @@ fn quick_tooltips(keymap: &Keymap) -> Vec<(Quick, String)> {
         .into_iter()
         .map(|quick| {
             let id = quick.action();
-            (quick, reader::tooltip(keymap, id, id.title(), None))
+            (quick, reader::tooltip(keymap, id, &id.title(), None))
         })
         .collect()
 }

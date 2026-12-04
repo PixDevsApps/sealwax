@@ -11,29 +11,63 @@ use sealwax_domain::search::{Date, OPERATORS, Operator};
 use std::fmt;
 use std::ops::Range;
 
+use crate::tr;
+
 /// Characters a word needs before operators are suggested for it: one letter would open the
 /// suggestions for most words typed (`t` is `to:`'s, `a` `after:`'s).
 pub const OPERATOR_PREFIX: usize = 2;
 
-/// What a value of `has:` or `is:` finds, as its suggestion shows it.
-const VALUES: &[(&str, &str)] = &[
-    ("attachment", "Messages with attachments"),
-    ("unread", "Unread messages"),
-    ("read", "Read messages"),
-    ("starred", "Starred messages"),
-    (
-        "subscription",
-        "Newsletters and other mail you can unsubscribe from",
-    ),
+/// What a value of `has:` or `is:` finds, as its suggestion shows it; `None` for a value this
+/// doesn't know.
+fn value_detail(value: &str) -> Option<String> {
+    Some(match value {
+        "attachment" => tr!("search-hint-value-attachment"),
+        "unread" => tr!("search-hint-value-unread"),
+        "read" => tr!("search-hint-value-read"),
+        "starred" => tr!("search-hint-value-starred"),
+        "subscription" => tr!("search-hint-value-subscription"),
+        _ => return None,
+    })
+}
+
+/// What an operator finds, as its suggestion shows it: the words of the language in use for
+/// the operators Sealwax knows, else the operator's own description.
+fn operator_detail(operator: &Operator) -> String {
+    match operator.name {
+        "from:" => tr!("search-hint-operator-from"),
+        "to:" => tr!("search-hint-operator-to"),
+        "subject:" => tr!("search-hint-operator-subject"),
+        "sender:" => tr!("search-hint-operator-sender"),
+        "domain:" => tr!("search-hint-operator-domain"),
+        "has:" => tr!("search-hint-operator-has"),
+        "is:" => tr!("search-hint-operator-is"),
+        "before:" => tr!("search-hint-operator-before"),
+        "after:" => tr!("search-hint-operator-after"),
+        _ => operator.description.to_owned(),
+    }
+}
+
+/// How far back each day suggested after `before:` and `after:` lies.
+const DAYS: &[Back] = &[
+    Back::Days(0),
+    Back::Days(7),
+    Back::Months(1),
+    Back::Months(12),
 ];
 
-/// How far back each day suggested after `before:` and `after:` lies, with what each finds.
-const DAYS: &[(Back, &str, &str)] = &[
-    (Back::Days(0), "Today", "Before today"),
-    (Back::Days(7), "The last 7 days", "Older than a week"),
-    (Back::Months(1), "The last month", "Older than a month"),
-    (Back::Months(12), "The last year", "Older than a year"),
-];
+/// What a day suggested after `before:` or `after:` finds.
+fn day_detail(back: Back, after: bool) -> String {
+    match (back, after) {
+        (Back::Days(0), true) => tr!("search-hint-after-today"),
+        (Back::Days(0), false) => tr!("search-hint-before-today"),
+        (Back::Days(_), true) => tr!("search-hint-after-week"),
+        (Back::Days(_), false) => tr!("search-hint-before-week"),
+        (Back::Months(1), true) => tr!("search-hint-after-month"),
+        (Back::Months(1), false) => tr!("search-hint-before-month"),
+        (Back::Months(_), true) => tr!("search-hint-after-year"),
+        (Back::Months(_), false) => tr!("search-hint-before-year"),
+    }
+}
 
 #[derive(Clone, Copy)]
 enum Back {
@@ -233,7 +267,7 @@ fn operators(typed: &str, minimum: usize) -> Option<Hints> {
         .map(|operator| Suggestion {
             kind: Kind::Operator,
             title: operator.name.to_owned(),
-            detail: operator.description.to_owned(),
+            detail: operator_detail(operator),
             example: operator.example.to_owned(),
             insert: Some(operator.name.to_owned()),
         })
@@ -254,11 +288,7 @@ fn values(operator: &'static Operator, typed: &str) -> Option<Hints> {
         .map(|value| Suggestion {
             kind: Kind::Value,
             title: format!("{}{value}", operator.name),
-            detail: VALUES
-                .iter()
-                .find(|(known, _)| known == value)
-                .map_or(operator.description, |(_, detail)| *detail)
-                .to_owned(),
+            detail: value_detail(value).unwrap_or_else(|| operator_detail(operator)),
             example: String::new(),
             insert: Some(format!("{}{value}", operator.name)),
         })
@@ -275,12 +305,12 @@ fn days(operator: &'static Operator, typed: &str, today: Date) -> Option<Hints> 
     let after = operator.name == "after:";
     let mut found: Vec<Suggestion> = DAYS
         .iter()
-        .map(|(back, since, older)| {
+        .map(|back| {
             let day = day_text(back_from(today, *back));
             Suggestion {
                 kind: Kind::Day,
                 title: format!("{}{day}", operator.name),
-                detail: (if after { since } else { older }).to_string(),
+                detail: day_detail(*back, after),
                 example: String::new(),
                 insert: Some(format!("{}{day}", operator.name)),
             }
@@ -291,7 +321,7 @@ fn days(operator: &'static Operator, typed: &str, today: Date) -> Option<Hints> 
         found.push(Suggestion {
             kind: Kind::DayFormat,
             title: format!("{}YYYY-MM-DD", operator.name),
-            detail: format!("A day, such as {}", operator.example),
+            detail: tr!("search-hint-day-format", example = operator.example),
             example: String::new(),
             insert: None,
         });

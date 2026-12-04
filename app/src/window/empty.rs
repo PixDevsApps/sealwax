@@ -21,7 +21,7 @@ pub(crate) struct NoAccount {
 pub(crate) fn no_account() -> NoAccount {
     let add = classed(
         gtk::Button::builder()
-            .label("Add an account")
+            .label(tr!("empty-add-account"))
             .halign(gtk::Align::Center)
             .action_name(super::ADD_ACCOUNT_ACTION)
             .build(),
@@ -37,9 +37,8 @@ pub(crate) fn no_account() -> NoAccount {
     );
     let state = empty_state(
         &["mail-unread-symbolic"],
-        "No accounts yet",
-        "Add your first account. An address and a password, or Microsoft sign-in, is all it \
-         takes.",
+        &tr!("empty-no-accounts-title"),
+        &tr!("empty-no-accounts-body"),
         "sw-no-account",
     );
     state.append(&add);
@@ -59,9 +58,9 @@ pub(crate) fn palette_hint(keymap: &Keymap) -> String {
         .map(Binding::display)
         .collect();
     if keys.is_empty() {
-        "or open the command palette for every command".to_owned()
+        tr!("empty-palette-hint-unbound")
     } else {
-        format!("or press {} for every command", keys.join(" / "))
+        tr!("empty-palette-hint", keys = keys.join(" / "))
     }
 }
 
@@ -69,8 +68,8 @@ pub(crate) fn palette_hint(keymap: &Keymap) -> String {
 pub(crate) fn no_message() -> gtk::Widget {
     centred(&empty_state(
         &["mail-read-symbolic"],
-        "No message selected",
-        "Pick a message in the list to read it here.",
+        &tr!("empty-no-message-title"),
+        &tr!("empty-no-message-body"),
         "sw-no-message",
     ))
 }
@@ -87,7 +86,9 @@ pub(crate) const BATCH_ACTIONS: [ActionId; 7] = [
     ActionId::MarkUnread,
 ];
 
-const BATCH_HINT: &str = "Every action here applies to all of them. Escape leaves the select mode.";
+fn batch_hint() -> String {
+    tr!("empty-batch-hint")
+}
 
 /// The reader in the select mode: "3 messages selected", what applies to them, and the batch
 /// actions as buttons bound to the registry's commands. A group selected in Group by Sender or
@@ -105,8 +106,8 @@ impl BatchPage {
     pub fn new() -> Self {
         let (state, title, description) = empty_state_parts(
             &["object-select-symbolic", "checkbox-checked-symbolic"],
-            "No messages selected",
-            BATCH_HINT,
+            &tr!("empty-batch-title"),
+            &batch_hint(),
             "sw-batch-page",
         );
         let row = classed(
@@ -155,29 +156,22 @@ impl BatchPage {
 
     /// "1 message selected", "3 messages selected".
     pub fn set_count(&self, count: u32) {
-        self.title.set_label(&match count {
-            1 => "1 message selected".to_owned(),
-            count => format!("{count} messages selected"),
-        });
-        self.description.set_label(BATCH_HINT);
+        self.title
+            .set_label(&tr!("empty-messages-selected", count = count));
+        self.description.set_label(&batch_hint());
         self.unsubscribe.set_visible(false);
     }
 
     /// A group's page: its name, "214 messages, 12 unread", and the commands for all of them.
     pub fn set_group(&self, name: &str, count: u32, unread: u32) {
         self.title.set_label(name);
-        let messages = match count {
-            1 => "1 message".to_owned(),
-            count => format!("{count} messages"),
-        };
         let counted = if unread == 0 {
-            messages
+            tr!("empty-group-count", count = count)
         } else {
-            format!("{messages}, {unread} unread")
+            tr!("empty-group-count-unread", count = count, unread = unread)
         };
-        self.description.set_label(&format!(
-            "{counted}. Every action here applies to all of them; Enter shows them."
-        ));
+        self.description
+            .set_label(&tr!("empty-group-hint", counted = counted));
         self.unsubscribe.set_visible(true);
     }
 

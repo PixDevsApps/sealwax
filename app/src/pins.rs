@@ -116,20 +116,20 @@ enum Picked {
     Messages(Vec<(MessageId, String)>),
 }
 
-fn picked(state: &AppState) -> Result<Picked, &'static str> {
-    let list = state.list().ok_or("Select a message")?;
+fn picked(state: &AppState) -> Result<Picked, String> {
+    let list = state.list().ok_or_else(|| tr!("pins-why-select"))?;
     if let Some(group) = list.selected_group() {
         return match list.group_by() {
             GroupBy::Sender => Ok(Picked::Group(PinKind::Sender, group.key)),
             GroupBy::Domain => Ok(Picked::Group(PinKind::Domain, group.key)),
             // A conversation (issue #4) pins as its newest message here does.
             GroupBy::Conversation => Ok(Picked::Messages(vec![(group.newest, group.address)])),
-            GroupBy::None => Err("Select a message"),
+            GroupBy::None => Err(tr!("pins-why-select")),
         };
     }
     let positions = list.selected_positions();
     if positions.is_empty() {
-        return Err("Select a message");
+        return Err(tr!("pins-why-select"));
     }
     let rows: Vec<(MessageId, String)> = positions
         .into_iter()
@@ -137,7 +137,7 @@ fn picked(state: &AppState) -> Result<Picked, &'static str> {
         .map(|row| (row.id, row.sender_email))
         .collect();
     if rows.is_empty() {
-        return Err("The selected messages haven't loaded");
+        return Err(tr!("pins-why-unloaded"));
     }
     Ok(Picked::Messages(rows))
 }
@@ -175,28 +175,28 @@ fn names(address: &str) -> bool {
 }
 
 /// Whether `id`, one of [`COMMANDS`], applies to the selection, or why not.
-pub(crate) fn applies(state: &AppState, id: ActionId) -> Result<(), &'static str> {
+pub(crate) fn applies(state: &AppState, id: ActionId) -> Result<(), String> {
     match (id, picked(state)?) {
         (ActionId::PinSender, Picked::Group(kind, key)) => match kind {
-            PinKind::Sender if pinned(kind, &key) => Err("This sender is pinned"),
+            PinKind::Sender if pinned(kind, &key) => Err(tr!("pins-why-sender-pinned")),
             PinKind::Sender => Ok(()),
-            PinKind::Domain => Err("Group by Sender to pin one sender"),
+            PinKind::Domain => Err(tr!("pins-why-group-sender")),
         },
         (ActionId::PinDomain, Picked::Group(kind, key)) => match kind {
-            PinKind::Domain if pinned(kind, &key) => Err("This domain is pinned"),
+            PinKind::Domain if pinned(kind, &key) => Err(tr!("pins-why-domain-pinned")),
             PinKind::Domain => Ok(()),
-            PinKind::Sender => Err("Group by Domain to pin a domain"),
+            PinKind::Sender => Err(tr!("pins-why-group-domain")),
         },
         (ActionId::UnpinSender, Picked::Group(kind, key)) if !of_group(kind, &key).is_empty() => {
             Ok(())
         }
-        (ActionId::UnpinSender, Picked::Group(..)) => Err("This group isn't pinned"),
+        (ActionId::UnpinSender, Picked::Group(..)) => Err(tr!("pins-why-group-not-pinned")),
         (ActionId::PinSender, Picked::Messages(rows)) => {
             if rows
                 .iter()
                 .all(|(_, address)| pinned(PinKind::Sender, &sender_key(address)))
             {
-                Err("The sender is pinned")
+                Err(tr!("pins-why-sender-is-pinned"))
             } else {
                 Ok(())
             }
@@ -208,9 +208,9 @@ pub(crate) fn applies(state: &AppState, id: ActionId) -> Result<(), &'static str
                 .filter(|domain| !domain.is_empty())
                 .collect();
             if domains.is_empty() {
-                Err("The sender has no domain")
+                Err(tr!("pins-why-no-domain"))
             } else if domains.iter().all(|domain| pinned(PinKind::Domain, domain)) {
-                Err("The domain is pinned")
+                Err(tr!("pins-why-domain-is-pinned"))
             } else {
                 Ok(())
             }
@@ -219,10 +219,10 @@ pub(crate) fn applies(state: &AppState, id: ActionId) -> Result<(), &'static str
             if rows.iter().any(|(_, address)| names(address)) {
                 Ok(())
             } else {
-                Err("The sender isn't pinned")
+                Err(tr!("pins-why-sender-not-pinned"))
             }
         }
-        _ => Err("Not a pin command"),
+        _ => Err(tr!("pins-why-not-command")),
     }
 }
 
@@ -325,7 +325,7 @@ fn pin(state: &Rc<AppState>, targets: Vec<PinTarget>, kind: PinKind) {
         let who = if made.len() == 1 {
             first.key.clone()
         } else {
-            format!("{} senders", made.len())
+            tr!("pins-n-senders", count = made.len())
         };
         let until_read: Vec<Pin> = made
             .iter()
@@ -337,10 +337,10 @@ fn pin(state: &Rc<AppState>, targets: Vec<PinTarget>, kind: PinKind) {
             .timeout(TOAST_SECONDS)
             .build();
         if until_read.is_empty() {
-            toast.set_title(&format!("{who} is pinned"));
+            toast.set_title(&tr!("pins-pinned", who = who.as_str()));
         } else {
-            toast.set_title(&format!("{who} pinned until read"));
-            toast.set_button_label(Some("Keep Pinned"));
+            toast.set_title(&tr!("pins-pinned-until-read", who = who.as_str()));
+            toast.set_button_label(Some(&tr!("pins-keep-pinned")));
             let weak = Rc::downgrade(&state);
             toast.connect_button_clicked(move |_| {
                 if let Some(state) = weak.upgrade() {
@@ -393,14 +393,14 @@ fn unpinned(state: &Rc<AppState>, removed: Vec<Pin>) {
         return;
     };
     let title = if removed.len() == 1 {
-        format!("{} unpinned", first.key)
+        tr!("pins-unpinned", key = first.key.as_str())
     } else {
-        format!("{} pins removed", removed.len())
+        tr!("pins-removed", count = removed.len())
     };
     let toast = adw::Toast::builder()
         .title(title)
         .use_markup(false)
-        .button_label("Undo")
+        .button_label(tr!("pins-undo"))
         .timeout(TOAST_SECONDS)
         .build();
     let weak = Rc::downgrade(state);
@@ -457,11 +457,8 @@ pub(crate) fn present(state: &Rc<AppState>) {
         return;
     };
     let group = adw::PreferencesGroup::builder()
-        .title("Pinned Senders")
-        .description(
-            "Their mail comes first in each Inbox and in All Inboxes. Pin a sender or a domain \
-             from a message's right-click menu.",
-        )
+        .title(tr!("pins-heading"))
+        .description(tr!("pins-description"))
         .build();
     let page = adw::PreferencesPage::new();
     page.add(&group);
@@ -469,7 +466,7 @@ pub(crate) fn present(state: &Rc<AppState>) {
     content.add_top_bar(&adw::HeaderBar::new());
     content.set_content(Some(&page));
     let dialog = adw::Dialog::builder()
-        .title("Pinned Senders")
+        .title(tr!("pins-heading"))
         .content_width(520)
         .content_height(460)
         .child(&content)
@@ -488,8 +485,8 @@ pub(crate) fn present(state: &Rc<AppState>) {
             let pins = pins();
             if pins.is_empty() {
                 let empty = adw::ActionRow::builder()
-                    .title("Nothing is pinned")
-                    .subtitle("Choose Pin Sender or Pin Domain on a message")
+                    .title(tr!("pins-none"))
+                    .subtitle(tr!("pins-none-hint"))
                     .build();
                 empty.set_widget_name("pin-none");
                 group.add(&empty);
@@ -515,19 +512,17 @@ fn pin_row(state: &Rc<AppState>, index: usize, pin: Pin) -> adw::ActionRow {
         .title(pin.key.as_str())
         .title_selectable(true)
         .subtitle(match pin.kind {
-            PinKind::Sender => "Sender",
-            PinKind::Domain => "Domain",
+            PinKind::Sender => tr!("pins-kind-sender"),
+            PinKind::Domain => tr!("pins-kind-domain"),
         })
         .use_markup(false)
         .build();
     row.set_widget_name(&format!("pin-{index}"));
-    let mode = gtk::DropDown::from_strings(&["Until read", "Always"]);
+    let mode = gtk::DropDown::from_strings(&[&tr!("pins-until-read"), &tr!("pins-always")]);
     mode.set_valign(gtk::Align::Center);
     mode.set_widget_name(&format!("pin-{index}-mode"));
-    mode.set_tooltip_text(Some(
-        "How long their mail comes first: until you read it, or as long as it is in the Inbox",
-    ));
-    mode.update_property(&[gtk::accessible::Property::Label("Keep first")]);
+    mode.set_tooltip_text(Some(&tr!("pins-mode-tooltip")));
+    mode.update_property(&[gtk::accessible::Property::Label(&tr!("pins-mode-label"))]);
     mode.set_selected(u32::from(pin.mode == PinMode::Keep));
     let weak = Rc::downgrade(state);
     let changed = pin.clone();
@@ -551,12 +546,12 @@ fn pin_row(state: &Rc<AppState>, index: usize, pin: Pin) -> adw::ActionRow {
     });
     let unpin = gtk::Button::builder()
         .icon_name("window-close-symbolic")
-        .tooltip_text("Unpin")
+        .tooltip_text(tr!("pins-unpin"))
         .valign(gtk::Align::Center)
         .css_classes(["flat"])
         .build();
     unpin.set_widget_name(&format!("pin-{index}-remove"));
-    unpin.update_property(&[gtk::accessible::Property::Label("Unpin")]);
+    unpin.update_property(&[gtk::accessible::Property::Label(&tr!("pins-unpin"))]);
     let weak = Rc::downgrade(state);
     unpin.connect_clicked(move |_| {
         if let Some(state) = weak.upgrade() {

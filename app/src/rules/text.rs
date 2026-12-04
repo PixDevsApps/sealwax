@@ -15,7 +15,7 @@ use sealwax_engine::api::RulesError;
 /// message where it is).
 pub(crate) fn folder_label(name: &str, folders: &[Folder]) -> String {
     let Some(folder) = folders.iter().find(|folder| folder.name == name) else {
-        return format!("{name} (missing)");
+        return tr!("rules-folder-missing", name = name);
     };
     if !matches!(folder.role, FolderRole::Other | FolderRole::All) {
         return folder_title(folder);
@@ -42,19 +42,24 @@ pub(crate) fn folder_label(name: &str, folders: &[Folder]) -> String {
 /// A size in the largest unit that divides it: "5 MB", "300 KB", "1500 bytes".
 pub(crate) fn size_text(bytes: u64) -> String {
     let (amount, unit) = SizeUnit::split(bytes);
-    format!("{amount} {}", unit.label())
+    let amount = amount.to_string();
+    match unit {
+        SizeUnit::Bytes => tr!("rules-size-bytes", amount = amount),
+        SizeUnit::Kilobytes => tr!("rules-size-kb", amount = amount),
+        SizeUnit::Megabytes => tr!("rules-size-mb", amount = amount),
+    }
 }
 
-fn field_label(field: &Field) -> &str {
+fn field_label(field: &Field) -> String {
     match field {
-        Field::From => "From",
-        Field::To => "To",
-        Field::Cc => "Cc",
-        Field::ToOrCc => "To or Cc",
-        Field::Subject => "Subject",
-        Field::ListId => "List-Id",
-        Field::ReplyTo => "Reply-To",
-        Field::Header(name) => name,
+        Field::From => tr!("rules-field-from"),
+        Field::To => tr!("rules-field-to"),
+        Field::Cc => tr!("rules-field-cc"),
+        Field::ToOrCc => tr!("rules-field-to-or-cc"),
+        Field::Subject => tr!("rules-field-subject"),
+        Field::ListId => tr!("rules-field-list-id"),
+        Field::ReplyTo => tr!("rules-field-reply-to"),
+        Field::Header(name) => name.clone(),
     }
 }
 
@@ -65,72 +70,82 @@ pub(crate) fn condition_text(condition: &Condition) -> String {
             field,
             operator,
             value,
-        } => format!(
-            "{} {} {value}",
-            field_label(field),
-            operator_label(*operator)
+        } => tr!(
+            "rules-condition-field",
+            field = field_label(field),
+            operator = operator_label(*operator),
+            value = value.as_str()
         ),
-        Condition::SizeOver(bytes) => format!("Size over {}", size_text(*bytes)),
-        Condition::SizeUnder(bytes) => format!("Size under {}", size_text(*bytes)),
+        Condition::SizeOver(bytes) => tr!("rules-condition-size-over", size = size_text(*bytes)),
+        Condition::SizeUnder(bytes) => {
+            tr!("rules-condition-size-under", size = size_text(*bytes))
+        }
     }
 }
 
 /// One action: "Move to Kunder", "Mark as read", "Stop".
 pub(crate) fn action_text(action: &Action, folders: &[Folder]) -> String {
     match action {
-        Action::MoveTo(folder) => format!("Move to {}", folder_label(folder, folders)),
-        Action::CopyTo(folder) => format!("Copy to {}", folder_label(folder, folders)),
-        Action::MarkRead => "Mark as read".to_owned(),
-        Action::Star => "Star".to_owned(),
-        Action::MoveToJunk => "Move to Junk".to_owned(),
-        Action::NotJunk => "Not junk".to_owned(),
-        Action::Delete => "Delete".to_owned(),
-        Action::Stop => "Stop".to_owned(),
+        Action::MoveTo(folder) => tr!(
+            "rules-action-move-to",
+            folder = folder_label(folder, folders)
+        ),
+        Action::CopyTo(folder) => tr!(
+            "rules-action-copy-to",
+            folder = folder_label(folder, folders)
+        ),
+        Action::MarkRead => tr!("rules-action-mark-read"),
+        Action::Star => tr!("rules-action-star"),
+        Action::MoveToJunk => tr!("rules-action-junk"),
+        Action::NotJunk => tr!("rules-action-not-junk"),
+        Action::Delete => tr!("rules-action-delete"),
+        Action::Stop => tr!("rules-action-stop"),
     }
 }
 
 /// A rule in one line: its conditions, an arrow, its actions. "From contains kari@example.test
 /// → Move to Kunder"; "Every message → Star" for a rule without conditions.
 pub(crate) fn summary(rule: &Rule, folders: &[Folder]) -> String {
-    let joiner = match rule.matching {
-        Match::All => " and ",
-        Match::Any => " or ",
-    };
     let conditions = if rule.conditions.is_empty() {
-        "Every message".to_owned()
+        tr!("rules-summary-every-message")
     } else {
         rule.conditions
             .iter()
             .map(condition_text)
-            .collect::<Vec<_>>()
-            .join(joiner)
+            .reduce(|left, right| match rule.matching {
+                Match::All => tr!("rules-join-and", left = left, right = right),
+                Match::Any => tr!("rules-join-or", left = left, right = right),
+            })
+            .unwrap_or_default()
     };
     let actions = if rule.actions.is_empty() {
-        "nothing".to_owned()
+        tr!("rules-summary-nothing")
     } else {
         rule.actions
             .iter()
             .map(|action| action_text(action, folders))
-            .collect::<Vec<_>>()
-            .join(", ")
+            .reduce(|left, right| tr!("rules-join-actions", left = left, right = right))
+            .unwrap_or_default()
     };
-    format!("{conditions} → {actions}")
+    tr!("rules-summary", conditions = conditions, actions = actions)
 }
 
 /// A rule's name in the dialog; an unnamed rule has none in the file.
-pub(crate) fn rule_title(rule: &Rule) -> &str {
+pub(crate) fn rule_title(rule: &Rule) -> String {
     if rule.name.trim().is_empty() {
-        "Unnamed rule"
+        tr!("rules-unnamed")
     } else {
-        &rule.name
+        rule.name.clone()
     }
 }
 
 /// Where a script is wrong, as the editor and the banner say it: "Line 3, column 7: …".
 pub(crate) fn script_error(error: &sieve::Error) -> String {
-    format!(
-        "Line {}, column {}: {}",
-        error.line, error.column, error.message
+    tr!(
+        "rules-script-error",
+        line = error.line.to_string(),
+        column = error.column.to_string(),
+        message = error.message.as_str()
     )
 }
 
@@ -138,41 +153,32 @@ pub(crate) fn script_error(error: &sieve::Error) -> String {
 pub(crate) fn problem_text(error: &RulesError) -> String {
     match error {
         RulesError::Script(error) => script_error(error),
-        RulesError::File => {
-            "The rules file can't be read: it must be UTF-8 text of at most 1 MiB".to_owned()
-        }
-        RulesError::Store => "The mail store couldn't be read".to_owned(),
+        RulesError::File => tr!("rules-problem-file"),
+        RulesError::Store => tr!("rules-problem-store"),
     }
 }
 
 /// The banner's title for an account whose rules can't run.
 pub(crate) fn failed_title(account: &str) -> String {
-    format!("Rules in {account} can't run")
+    tr!("rules-failed-title", account = account)
 }
 
 /// The banner's text under it.
 pub(crate) fn failed_body(problem: &str) -> String {
-    format!("{problem}. No rule runs until the rules file is fixed.")
-}
-
-fn messages(count: u32) -> String {
-    match count {
-        1 => "1 message".to_owned(),
-        count => format!("{count} messages"),
-    }
+    tr!("rules-failed-body", problem = problem)
 }
 
 /// Apply Rules' toast while it runs.
 pub(crate) fn applying_text(folder: &str) -> String {
-    format!("Applying the rules to {folder}…")
+    tr!("rules-applying", folder = folder)
 }
 
 /// Apply Rules' toast: what the rules changed in `folder`, or why they didn't run.
 pub(crate) fn applied_text(result: &Result<u32, RulesError>, folder: &str) -> String {
     match result {
-        Ok(0) => format!("No rule matched in {folder}"),
-        Ok(count) => format!("Rules changed {} in {folder}", messages(*count)),
-        Err(error) => format!("The rules didn't run. {}", problem_text(error)),
+        Ok(0) => tr!("rules-applied-none", folder = folder),
+        Ok(count) => tr!("rules-applied-changed", count = *count, folder = folder),
+        Err(error) => tr!("rules-applied-failed", problem = problem_text(error)),
     }
 }
 
@@ -182,7 +188,7 @@ pub(crate) fn applied_text(result: &Result<u32, RulesError>, folder: &str) -> St
 pub(crate) fn moved_to(rule: &Rule, folders: &[Folder]) -> Option<String> {
     let has = |wanted: fn(&Action) -> bool| rule.actions.iter().any(wanted);
     if has(|action| matches!(action, Action::MoveToJunk)) {
-        return Some("Junk".to_owned());
+        return Some(tr!("rules-moved-to-junk"));
     }
     let moved = rule.actions.iter().find_map(|action| match action {
         Action::MoveTo(name) => Some(match folders.iter().find(|folder| folder.name == *name) {
@@ -194,12 +200,14 @@ pub(crate) fn moved_to(rule: &Rule, folders: &[Folder]) -> Option<String> {
         }),
         _ => None,
     });
-    moved.or_else(|| has(|action| matches!(action, Action::Delete)).then(|| "Trash".to_owned()))
+    moved.or_else(|| {
+        has(|action| matches!(action, Action::Delete)).then(|| tr!("rules-moved-to-trash"))
+    })
 }
 
 /// The toast while a rule just saved runs on the mail already in `folder`.
 pub(crate) fn rule_applying_text(name: &str, folder: &str) -> String {
-    format!("Applying “{name}” to {folder}…")
+    tr!("rules-rule-applying", name = name, folder = folder)
 }
 
 /// What a rule just saved did to the mail already in `folder`, or why it didn't run.
@@ -210,39 +218,50 @@ pub(crate) fn rule_applied_text(
     folder: &str,
 ) -> String {
     match (result, moved_to) {
-        (Ok(0), _) => format!("No message in {folder} matches “{name}”"),
-        (Ok(count), Some(to)) => format!("Moved {} from {folder} to {to}", messages(*count)),
-        (Ok(count), None) => format!("“{name}” changed {} in {folder}", messages(*count)),
-        (Err(error), _) => format!("“{name}” didn't run. {}", problem_text(error)),
+        (Ok(0), _) => tr!("rules-rule-applied-none", name = name, folder = folder),
+        (Ok(count), Some(to)) => tr!(
+            "rules-rule-applied-moved",
+            count = *count,
+            folder = folder,
+            to = to
+        ),
+        (Ok(count), None) => tr!(
+            "rules-rule-applied-changed",
+            name = name,
+            count = *count,
+            folder = folder
+        ),
+        (Err(error), _) => tr!(
+            "rules-rule-applied-failed",
+            name = name,
+            problem = problem_text(error)
+        ),
     }
 }
 
 /// What Always Junk or Never Junk did to the sender's list, as a sentence of its own.
 pub(crate) fn listed_text(always: bool, address: &str, changed: bool) -> String {
     match (always, changed) {
-        (true, true) => format!("Mail from {address} goes to Junk from now on"),
-        (true, false) => format!("Mail from {address} already goes to Junk"),
-        (false, true) => format!("Mail from {address} stays out of Junk from now on"),
-        (false, false) => format!("Mail from {address} already stays out of Junk"),
+        (true, true) => tr!("rules-listed-always", address = address),
+        (true, false) => tr!("rules-listed-always-already", address = address),
+        (false, true) => tr!("rules-listed-never", address = address),
+        (false, false) => tr!("rules-listed-never-already", address = address),
     }
 }
 
 /// A command's title in a menu and the palette: "Always Junk Messages from kari@example.test".
 pub(crate) fn sender_title(always: bool, address: Option<&str>) -> String {
-    let start = if always {
-        "Always Junk Messages from"
-    } else {
-        "Never Junk Messages from"
-    };
-    match address {
-        Some(address) => format!("{start} {address}"),
-        None => format!("{start} Sender"),
+    match (always, address) {
+        (true, Some(address)) => tr!("rules-always-junk-from", address = address),
+        (true, None) => tr!("rules-always-junk-from-sender"),
+        (false, Some(address)) => tr!("rules-never-junk-from", address = address),
+        (false, None) => tr!("rules-never-junk-from-sender"),
     }
 }
 
 /// The Rules dialog's title for an account.
 pub(crate) fn dialog_title(account: &str) -> String {
-    format!("Rules for {account}")
+    tr!("rules-dialog-title", account = account)
 }
 
 #[cfg(test)]

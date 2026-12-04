@@ -71,17 +71,13 @@ pub(crate) fn sent() -> Vec<Notice> {
 /// The notice's texts, with the Quit key the user has (`keys.toml` can change it).
 pub(crate) fn notice(keymap: &Keymap) -> Notice {
     let quit = match keymap.shown(ActionId::Quit).first() {
-        Some(key) => format!("To quit, open Sealwax and press {}.", key.display()),
-        None => "To quit, open Sealwax and choose Quit in its menu.".to_owned(),
+        Some(key) => tr!("app-background-quit-key", key = key.display()),
+        None => tr!("app-background-quit-menu"),
     };
     Notice {
         id: NOTICE_ID,
-        title: "Sealwax keeps running".to_owned(),
-        body: format!(
-            "Mail keeps syncing and new mail is still notified while the window is closed. \
-             {quit} To quit whenever the window closes, set enabled = false under [background] \
-             in config.toml."
-        ),
+        title: tr!("app-background-title"),
+        body: tr!("app-background-body", quit = quit),
     }
 }
 
@@ -231,7 +227,7 @@ pub(crate) fn ask_desktop(app: &SealwaxApplication, state: &Rc<AppState>) {
         let autostart = gio::spawn_blocking(move || autostart::flatpak_on(&dir))
             .await
             .unwrap_or(false);
-        let outcome = portal::request_background(autostart::BACKGROUND_REASON, autostart).await;
+        let outcome = portal::request_background(&autostart::background_reason(), autostart).await;
         let allowed = match outcome {
             portal::Outcome::Answered(allowed) => allowed,
             portal::Outcome::Unavailable => {

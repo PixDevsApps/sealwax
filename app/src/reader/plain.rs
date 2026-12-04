@@ -31,7 +31,7 @@ pub(super) fn plain_text(text: &str) -> gtk::TextView {
         .css_classes(["sw-reading", "sw-reader-plain"])
         .build();
     view.set_widget_name("reader-plain");
-    view.update_property(&[gtk::accessible::Property::Label("Message text")]);
+    view.update_property(&[gtk::accessible::Property::Label(&tr!("reader-text-label"))]);
     view.buffer().set_text(text.trim_end());
     // GTK 4.22 leaves a text view that holds a single line at no height until something
     // resizes it, so a one-paragraph message showed no text (M1 gate previews). A resize once
@@ -208,22 +208,22 @@ fn collapse(view: &gtk::TextView, start: i32) {
     // over the label property a screen reader should hear.
     let toggle = gtk::Button::builder()
         .child(&gtk::Label::new(Some("…")))
-        .tooltip_text("Show quoted text")
+        .tooltip_text(tr!("reader-quote-show"))
         .css_classes(["text-button", "sw-quote-toggle"])
         .build();
     toggle.set_widget_name("reader-quote-toggle");
-    toggle.update_property(&[gtk::accessible::Property::Label("Show quoted text")]);
+    toggle.update_property(&[gtk::accessible::Property::Label(&tr!("reader-quote-show"))]);
     toggle.update_state(&[gtk::accessible::State::Expanded(Some(false))]);
     toggle.connect_clicked(move |toggle| {
         let expand = hidden.is_invisible();
         hidden.set_invisible(!expand);
         let label = if expand {
-            "Hide quoted text"
+            tr!("reader-quote-hide")
         } else {
-            "Show quoted text"
+            tr!("reader-quote-show")
         };
-        toggle.set_tooltip_text(Some(label));
-        toggle.update_property(&[gtk::accessible::Property::Label(label)]);
+        toggle.set_tooltip_text(Some(&label));
+        toggle.update_property(&[gtk::accessible::Property::Label(&label)]);
         toggle.update_state(&[gtk::accessible::State::Expanded(Some(expand))]);
     });
     view.add_child_at_anchor(&toggle, &anchor);

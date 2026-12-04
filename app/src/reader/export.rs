@@ -111,20 +111,21 @@ fn header_script(detail: &MessageDetail) -> String {
     let zone = glib::TimeZone::local();
     let date = headers.date.unwrap_or(detail.summary.date);
     let subject = headers.subject.trim();
+    let no_subject = tr!("export-no-subject");
     let subject = if subject.is_empty() {
-        "(No subject)"
+        no_subject.as_str()
     } else {
         subject
     };
     let rows: Vec<String> = [
-        ("From", format::address_list(&headers.from)),
-        ("To", format::address_list(&headers.to)),
-        ("Cc", format::address_list(&headers.cc)),
-        ("Date", format::full_date(date, &zone)),
+        (tr!("export-header-from"), format::address_list(&headers.from)),
+        (tr!("export-header-to"), format::address_list(&headers.to)),
+        (tr!("export-header-cc"), format::address_list(&headers.cc)),
+        (tr!("export-header-date"), format::full_date(date, &zone)),
     ]
     .into_iter()
     .filter(|(_, value)| !value.is_empty())
-    .map(|(name, value)| format!("[{},{}]", js_string(name), js_string(&value)))
+    .map(|(name, value)| format!("[{},{}]", js_string(&name), js_string(&value)))
     .collect();
     format!(
         "const rows = [{rows}];\n\
@@ -167,19 +168,19 @@ pub(super) fn print(reader: &Reader) {
             tracing::warn!("reader: a headless (Broadway) run opens no print dialog");
         } else if let Err(error) = print_message(&inner, id, target).await {
             tracing::warn!(error, "reader: the message wasn't printed");
-            files::toast(&inner, &format!("Couldn't print the message: {error}."));
+            files::toast(&inner, &tr!("export-print-failed", error = error));
         }
         inner.files.printing.set(false);
     });
 }
 
 /// The message and what the reader shows of it: decrypted, when the reader decrypts it.
-async fn read(inner: &Inner, id: MessageId) -> Result<(MessageDetail, Body), &'static str> {
+async fn read(inner: &Inner, id: MessageId) -> Result<(MessageDetail, Body), String> {
     let read = inner
         .read_message(id)
         .await
-        .ok_or("the mail store isn't open")?;
-    let detail = read.detail.ok_or("it is no longer here")?;
+        .ok_or_else(|| tr!("export-print-store-closed"))?;
+    let detail = read.detail.ok_or_else(|| tr!("export-print-gone"))?;
     let prepared = inner.prepare_off_thread(id, &detail, read.raw).await;
     Ok((detail, prepared.body))
 }
@@ -188,14 +189,14 @@ async fn print_message(
     inner: &Rc<Inner>,
     id: MessageId,
     target: Option<PathBuf>,
-) -> Result<(), &'static str> {
+) -> Result<(), String> {
     let (detail, body) = read(inner, id).await?;
     let (html, parts) = match body {
         Body::Html { html, parts, .. } => (html, parts),
         Body::Plain(text) => (plain_document(&text), InlineParts::default()),
         Body::Empty => (plain_document(""), InlineParts::default()),
         Body::NotDownloaded => (
-            plain_document("The rest of this message hasn't been downloaded yet."),
+            plain_document(&tr!("export-print-not-downloaded")),
             InlineParts::default(),
         ),
         Body::Unreadable(unreadable) => (
@@ -207,12 +208,12 @@ async fn print_message(
         .engine
         .filter()
         .await
-        .ok_or("its formatted view isn't available")?;
+        .ok_or_else(|| tr!("export-print-no-filter"))?;
     let theme = inner.theme.theme();
     let view = inner
         .engine
         .acquire(&theme.webview_fonts())
-        .ok_or("every message view is in use")?;
+        .ok_or_else(|| tr!("export-print-no-view"))?;
     // A WebView loads and prints only with a window above it; this one is never shown.
     let holder = gtk::Window::new();
     holder.set_child(Some(view.web_view()));
@@ -240,7 +241,7 @@ async fn print_message(
             match glib::future_with_timeout(PRINT_LOAD_WAIT, received.recv()).await {
                 Ok(Ok(ViewEvent::Loaded)) => break,
                 Ok(Ok(ViewEvent::Failed | ViewEvent::Crashed)) | Ok(Err(_)) => {
-                    return Err("it couldn't be laid out");
+                    return Err(tr!("export-print-layout"));
                 }
                 Ok(Ok(_)) => {}
                 Err(_) => {
@@ -251,7 +252,7 @@ async fn print_message(
         }
         view.eval(&header_script(&detail))
             .await
-            .map_err(|_| "its header couldn't be added")?;
+            .map_err(|_| tr!("export-print-header"))?;
         run_print(inner, view.web_view(), target, &detail).await
     }
     .await;
@@ -266,7 +267,7 @@ async fn run_print(
     web_view: &webkit6::WebView,
     target: Option<PathBuf>,
     detail: &MessageDetail,
-) -> Result<(), &'static str> {
+) -> Result<(), String> {
     let operation = webkit6::PrintOperation::new(web_view);
     let (done, finished) = async_channel::bounded::<Result<(), ()>>(2);
     let failed = done.clone();
@@ -308,7 +309,7 @@ async fn run_print(
     }
     match finished.recv().await {
         Ok(Ok(())) => Ok(()),
-        _ => Err("the printer refused it"),
+        _ => Err(tr!("export-print-refused")),
     }
 }
 
@@ -374,14 +375,14 @@ pub(super) fn show_original(reader: &Reader) {
 
 fn original_widgets() -> OriginalDialog {
     let status = gtk::Label::builder()
-        .label("Reading the message…")
+        .label(tr!("export-original-reading"))
         .wrap(true)
         .justify(gtk::Justification::Center)
         .css_classes(["sw-secondary"])
         .build();
     status.set_widget_name("original-status");
     let retry = gtk::Button::builder()
-        .label("Retry")
+        .label(tr!("export-original-retry"))
         .halign(gtk::Align::Center)
         .visible(false)
         .css_classes(["sw-control"])
@@ -409,7 +410,7 @@ fn original_widgets() -> OriginalDialog {
         .build();
     text.set_widget_name("original-text");
     text.set_monospace(true);
-    text.update_property(&[gtk::accessible::Property::Label("Original message")]);
+    text.update_property(&[gtk::accessible::Property::Label(&tr!("export-original-text-label"))]);
     let scrolled = gtk::ScrolledWindow::builder()
         .child(&text)
         .hscrollbar_policy(gtk::PolicyType::Never)
@@ -423,7 +424,7 @@ fn original_widgets() -> OriginalDialog {
         .build();
     notice.set_widget_name("original-notice");
     let save_rest = gtk::Button::builder()
-        .label("Save as .eml…")
+        .label(tr!("export-original-save-rest"))
         .valign(gtk::Align::Center)
         .css_classes(["sw-control"])
         .build();
@@ -445,8 +446,8 @@ fn original_widgets() -> OriginalDialog {
     stack.add_named(&source, Some("source"));
     stack.set_visible_child_name("waiting");
     let save = gtk::Button::builder()
-        .label("Save as .eml…")
-        .tooltip_text("Save the message as the server has it")
+        .label(tr!("export-original-save"))
+        .tooltip_text(tr!("export-original-save-tooltip"))
         .build();
     save.set_widget_name("original-save");
     let header = adw::HeaderBar::new();
@@ -455,7 +456,7 @@ fn original_widgets() -> OriginalDialog {
     content.add_top_bar(&header);
     content.set_content(Some(&stack));
     let dialog = adw::Dialog::builder()
-        .title("Original Message")
+        .title(tr!("export-original-title"))
         .content_width(860)
         .content_height(640)
         .child(&content)
@@ -483,20 +484,18 @@ async fn fill_original(
 ) {
     open.stack.set_visible_child_name("waiting");
     open.retry.set_visible(false);
-    open.status.set_text("Reading the message…");
+    open.status.set_text(&tr!("export-original-reading"));
     let bytes = files::original(&inner, id, || {
         open.status
-            .set_text("Downloading the original message from the server…");
+            .set_text(&tr!("export-original-downloading"));
     })
     .await;
     let bytes = match bytes {
         Ok(bytes) => Rc::new(bytes),
         Err(failure) => {
             tracing::info!(id = id.0, ?failure, "reader: no original to show");
-            open.status.set_text(&format!(
-                "The original couldn't be shown: {}.",
-                failure.reason()
-            ));
+            open.status
+                .set_text(&tr!("export-original-failed", reason = failure.reason()));
             open.retry
                 .set_visible(!matches!(failure, Failure::NotDownloaded));
             return;
@@ -510,10 +509,10 @@ async fn fill_original(
         .unwrap_or_default();
     open.text.buffer().set_text(&shown);
     if total > ORIGINAL_SHOWN {
-        open.notice.set_text(&format!(
-            "Showing the first {} of {}. Save as .eml to read all of it.",
-            format::size(ORIGINAL_SHOWN as u64),
-            format::size(total as u64)
+        open.notice.set_text(&tr!(
+            "export-original-cut",
+            shown = format::size(ORIGINAL_SHOWN as u64),
+            total = format::size(total as u64)
         ));
         if let Some(row) = open.notice.parent() {
             row.set_visible(true);
@@ -553,21 +552,21 @@ pub(super) async fn subject(inner: &Inner, id: MessageId) -> String {
 /// them).
 async fn save(inner: Rc<Inner>, id: MessageId, known: Option<Rc<Vec<u8>>>) {
     let subject = subject(&inner, id).await;
-    let Some(file) = files::choose_save(&inner, "Save Message", &eml_file_name(&subject)).await
+    let Some(file) = files::choose_save(&inner, &tr!("export-save-title"), &eml_file_name(&subject)).await
     else {
         return;
     };
     let bytes = match known {
         Some(bytes) => bytes.as_ref().clone(),
         None => {
-            let downloading = || files::toast(&inner, "Downloading the message from the server…");
+            let downloading = || files::toast(&inner, &tr!("export-save-downloading"));
             match files::original(&inner, id, downloading).await {
                 Ok(bytes) => bytes,
                 Err(failure) => {
                     tracing::info!(id = id.0, ?failure, "reader: no message to save");
                     files::toast(
                         &inner,
-                        &format!("Couldn't save the message: {}.", failure.reason()),
+                        &tr!("export-save-failed-reason", reason = failure.reason()),
                     );
                     return;
                 }
@@ -580,13 +579,13 @@ async fn save(inner: Rc<Inner>, id: MessageId, known: Option<Rc<Vec<u8>>>) {
                 .basename()
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            files::toast(&inner, &format!("Saved {name}"));
+            files::toast(&inner, &tr!("export-save-done", name = name));
         }
         Err(error) => {
             tracing::warn!("reader: a message couldn't be saved");
             files::toast(
                 &inner,
-                &format!("Couldn't save the message: {}", error.message()),
+                &tr!("export-save-failed", error = error.message().to_string()),
             );
         }
     }

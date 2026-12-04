@@ -141,9 +141,9 @@ impl Inner {
             .css_classes(["sw-reader-conversation"])
             .build();
         list.set_widget_name("reader-conversation");
-        list.update_property(&[gtk::accessible::Property::Label(&format!(
-            "Conversation, {}",
-            conversation::size_text(conversation.messages.len())
+        list.update_property(&[gtk::accessible::Property::Label(&tr!(
+            "reader-conversation-label",
+            size = conversation::size_text(conversation.messages.len())
         ))]);
         root.append(&list);
         let expanded = initially_expanded(&conversation.messages, conversation.selected);
@@ -397,10 +397,10 @@ impl Inner {
         self.quick_changed();
         if count > 1 {
             self.stage.announce(
-                &format!(
-                    "Conversation, {}, {} expanded",
-                    conversation::size_text(count),
-                    shown.expanded
+                &tr!(
+                    "reader-conversation-announce",
+                    size = conversation::size_text(count),
+                    expanded = shown.expanded
                 ),
                 gtk::AccessibleAnnouncementPriority::Medium,
             );
@@ -479,7 +479,7 @@ impl Inner {
         let root = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .build();
-        root.append(&page::notice("This message is no longer here."));
+        root.append(&page::notice(&tr!("reader-notice-gone")));
         let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
         self.pending.replace(Some(Page {
             key: generation,
@@ -759,10 +759,7 @@ pub(super) fn update_fold(fold: &Fold) {
         label.set_label(&conversation::fold_text(count));
     }
     fold.row
-        .update_property(&[gtk::accessible::Property::Label(&format!(
-            "{}, folded; show them",
-            conversation::fold_text(count)
-        ))]);
+        .update_property(&[gtk::accessible::Property::Label(&conversation::fold_label(count))]);
 }
 
 pub(super) fn find_label(widget: &gtk::Widget) -> Option<gtk::Label> {

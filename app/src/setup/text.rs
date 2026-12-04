@@ -52,12 +52,22 @@ pub(crate) struct Context<'a> {
     pub enable_imap: Option<&'a HelpLink>,
 }
 
-fn server(protocol: Protocol) -> &'static str {
+fn server(protocol: Protocol) -> String {
     match protocol {
-        Protocol::Imap => "The incoming mail server (IMAP)",
-        Protocol::Smtp => "The outgoing mail server (SMTP)",
-        Protocol::Pop3 => "The incoming mail server (POP3)",
+        Protocol::Imap => tr!("setup-server-imap"),
+        Protocol::Smtp => tr!("setup-server-smtp"),
+        Protocol::Pop3 => tr!("setup-server-pop3"),
     }
+}
+
+/// The provider's name, or the words for an unnamed one at the start of a sentence.
+fn provider_or_this(provider: Option<&str>) -> String {
+    provider.map_or_else(|| tr!("setup-this-provider"), str::to_owned)
+}
+
+/// The provider's name, or the words for an unnamed one in the middle of a sentence.
+fn provider_or_yours(provider: Option<&str>) -> String {
+    provider.map_or_else(|| tr!("setup-your-provider"), str::to_owned)
 }
 
 /// Why a login failed and what to do about it.
@@ -66,133 +76,93 @@ pub(crate) fn login_failure(error: &LoginError, context: &Context) -> Notice {
         Protocol::Imap | Protocol::Pop3 => context.incoming,
         Protocol::Smtp => context.smtp,
     };
-    let (host, port) = (&endpoint.host, endpoint.port);
+    let (host, port) = (endpoint.host.as_str(), endpoint.port.to_string());
     let server = server(error.protocol);
-    let provider = context.provider.unwrap_or("This provider");
     match error.failure {
         LoginFailure::WrongPassword => match context.app_password {
             Some(link) => Notice::problem(
-                "Wrong username or password",
-                format!(
-                    "{server} didn't accept them. {provider} needs an app password here, not \
-                     your account password."
+                tr!("setup-wrong-login-title"),
+                tr!(
+                    "setup-wrong-login-app-password",
+                    server = server,
+                    provider = provider_or_this(context.provider)
                 ),
             )
             .with_link(Some(link)),
             None => Notice::problem(
-                "Wrong username or password",
-                format!("{server} didn't accept them. Check both, then try again."),
+                tr!("setup-wrong-login-title"),
+                tr!("setup-wrong-login", server = server),
             ),
         },
         LoginFailure::AppPasswordRequired => Notice::problem(
-            "The server asked for an app password",
-            format!(
-                "{provider} lets mail apps in with an app password: turn on two-step \
-                 verification in your account if it isn't on, then create an app password for \
-                 Sealwax and type it here."
+            tr!("setup-app-password-required-title"),
+            tr!(
+                "setup-app-password-required",
+                provider = provider_or_this(context.provider)
             ),
         )
         .with_link(context.app_password),
         LoginFailure::ImapDisabled if error.protocol == Protocol::Pop3 => Notice::problem(
-            "POP3 is turned off for this account",
-            format!(
-                "Turn on POP3 in {}'s web settings, then try again.",
-                context.provider.unwrap_or("your provider")
+            tr!("setup-pop3-off-title"),
+            tr!(
+                "setup-pop3-off",
+                provider = provider_or_yours(context.provider)
             ),
         ),
         LoginFailure::ImapDisabled => Notice::problem(
-            "IMAP is turned off for this account",
-            format!(
-                "Turn on IMAP in {}'s web settings, then try again.",
-                context.provider.unwrap_or("your provider")
+            tr!("setup-imap-off-title"),
+            tr!(
+                "setup-imap-off",
+                provider = provider_or_yours(context.provider)
             ),
         )
         .with_link(context.enable_imap),
         LoginFailure::SmtpAuthDisabled => Notice::problem(
-            "Sending is turned off for this account",
-            format!(
-                "{server} says SMTP AUTH, which mail apps send with, is turned off for this \
-                 mailbox or its organization. Ask your organization's admin to turn it on, then \
-                 try again."
-            ),
+            tr!("setup-smtp-off-title"),
+            tr!("setup-smtp-off", server = server),
         ),
         LoginFailure::OAuthRequired => Notice::problem(
-            "Only a browser sign-in works here",
-            format!(
-                "{server} doesn't take passwords from mail apps. Sealwax offers browser sign-in \
-                 for Microsoft accounts only."
-            ),
+            tr!("setup-oauth-only-title"),
+            tr!("setup-oauth-only", server = server),
         ),
-        LoginFailure::ServerNotMicrosoft => not_microsoft(server),
-        LoginFailure::SignInDeclined => Notice::problem(
-            "The sign-in was declined",
-            "Microsoft didn't let Sealwax in. Sign in again and approve Sealwax; for a work \
-             account, your organization's admin may have to approve it first."
-                .to_owned(),
-        ),
+        LoginFailure::ServerNotMicrosoft => not_microsoft(&server),
+        LoginFailure::SignInDeclined => {
+            Notice::problem(tr!("setup-declined-title"), tr!("setup-declined"))
+        }
         LoginFailure::NoTls => Notice::problem(
-            "No secure connection",
-            format!(
-                "{host} offers neither TLS nor STARTTLS on port {port}, and Sealwax never sends a \
-                 password unencrypted. Check the server, port and security below."
-            ),
+            tr!("setup-no-tls-title"),
+            tr!("setup-no-tls", host = host, port = port),
         ),
         LoginFailure::Certificate if is_loopback(host) => Notice::problem(
-            "The server's certificate isn't trusted",
-            format!(
-                "{host} is on this computer, and Sealwax signs in to it only with a certificate \
-                 you trusted. Check settings again to see its certificate."
-            ),
+            tr!("setup-cert-title"),
+            tr!("setup-cert-loopback", host = host),
         ),
-        LoginFailure::Certificate => Notice::problem(
-            "The server's certificate isn't trusted",
-            format!(
-                "{host} showed a certificate Sealwax can't verify. Check the server name; if it \
-                 is right, ask your provider about its certificate."
-            ),
-        ),
+        LoginFailure::Certificate => {
+            Notice::problem(tr!("setup-cert-title"), tr!("setup-cert", host = host))
+        }
         LoginFailure::Unreachable => Notice::problem(
-            "Couldn't reach the server",
-            format!(
-                "Nothing answers at {host} on port {port}. Check the server name and port, and \
-                 that you're online."
-            ),
+            tr!("setup-unreachable-title"),
+            tr!("setup-unreachable", host = host, port = port),
         ),
         LoginFailure::Timeout => Notice::problem(
-            "The server didn't answer in time",
-            format!("{host} took too long to answer. Check that you're online, then try again."),
+            tr!("setup-timeout-title"),
+            tr!("setup-timeout", host = host),
         ),
         LoginFailure::NoUidl => Notice::problem(
-            "This POP3 server can't keep track of messages",
-            format!(
-                "{server} doesn't number its messages for good (no UIDL), so Sealwax would \
-                 download everything again on every check and couldn't leave mail on the \
-                 server. Use IMAP if your provider offers it."
-            ),
+            tr!("setup-no-uidl-title"),
+            tr!("setup-no-uidl", server = server),
         ),
-        LoginFailure::Busy => Notice::problem(
-            "The mailbox is busy",
-            format!(
-                "{server} says the mailbox is in use or wants a pause between sign-ins. Another \
-                 mail app may be downloading from it: close that app, or try again in a few \
-                 minutes."
-            ),
-        ),
+        LoginFailure::Busy => {
+            Notice::problem(tr!("setup-busy-title"), tr!("setup-busy", server = server))
+        }
         // RFC 2449's IN-USE: a POP3 mailbox takes one session at a time.
         LoginFailure::Other if error.protocol == Protocol::Pop3 => Notice::problem(
-            "The server refused the sign-in",
-            format!(
-                "{server} reported a problem Sealwax doesn't recognise. Another mail app \
-                 downloading from this mailbox at the same time can cause it: close that app, \
-                 check the settings below, then try again."
-            ),
+            tr!("setup-refused-title"),
+            tr!("setup-refused-pop3", server = server),
         ),
         LoginFailure::Other => Notice::problem(
-            "The server refused the sign-in",
-            format!(
-                "{server} reported a problem Sealwax doesn't recognise. Check the settings \
-                 below, or try again later."
-            ),
+            tr!("setup-refused-title"),
+            tr!("setup-refused", server = server),
         ),
     }
 }
@@ -201,12 +171,8 @@ pub(crate) fn login_failure(error: &LoginError, context: &Context) -> Notice {
 /// again helps, since signing in again checks the same servers.
 fn not_microsoft(server: &str) -> Notice {
     Notice::problem(
-        "This account's server isn't Microsoft's",
-        format!(
-            "{server} saved for this account isn't one of Microsoft's, and Sealwax gives a \
-             Microsoft sign-in only to Microsoft's servers. Remove the account and add it again: \
-             Sealwax then uses the servers the sign-in is checked on."
-        ),
+        tr!("setup-not-microsoft-title"),
+        tr!("setup-not-microsoft", server = server),
     )
 }
 
@@ -216,119 +182,95 @@ fn not_microsoft(server: &str) -> Notice {
 pub(crate) fn sign_in_failure(error: &LoginError, provider: Option<&str>) -> Notice {
     let server = server(error.protocol);
     match error.failure {
-        LoginFailure::SignInDeclined => Notice::problem(
-            "The sign-in was declined",
-            "Microsoft didn't let Sealwax in. Sign in again and approve Sealwax; for a work \
-             account, your organization's admin may have to approve it first.",
-        ),
-        LoginFailure::ServerNotMicrosoft => not_microsoft(server),
+        LoginFailure::SignInDeclined => {
+            Notice::problem(tr!("setup-declined-title"), tr!("setup-declined"))
+        }
+        LoginFailure::ServerNotMicrosoft => not_microsoft(&server),
         LoginFailure::Timeout => Notice::problem(
-            "The sign-in didn't finish in time",
-            "Sealwax stopped waiting for the browser or for Microsoft's servers. Check that \
-             you're online, then sign in again.",
+            tr!("setup-signin-timeout-title"),
+            tr!("setup-signin-timeout"),
         ),
         LoginFailure::WrongPassword => Notice::problem(
-            "The sign-in wasn't accepted for mail",
-            format!(
-                "{server} refused the sign-in. Sign in again with the Microsoft account this \
-                 address belongs to."
-            ),
+            tr!("setup-signin-not-accepted-title"),
+            tr!("setup-signin-not-accepted", server = server),
         ),
         LoginFailure::OAuthRequired | LoginFailure::AppPasswordRequired => Notice::problem(
-            "The server refused this sign-in",
-            format!(
-                "{server} didn't take the sign-in from Microsoft. Sign in again; if it keeps \
-                 happening, the account may not allow mail apps, which a work account's admin \
-                 can change."
-            ),
+            tr!("setup-signin-refused-title"),
+            tr!("setup-signin-refused", server = server),
         ),
         LoginFailure::ImapDisabled => Notice::problem(
-            "IMAP is turned off for this account",
-            format!(
-                "Turn on IMAP in {}'s settings, or ask your organization's admin, then sign in \
-                 again.",
-                provider.unwrap_or("Outlook.com")
+            tr!("setup-imap-off-title"),
+            tr!(
+                "setup-signin-imap-off",
+                provider = provider.unwrap_or("Outlook.com")
             ),
         ),
         LoginFailure::SmtpAuthDisabled => Notice::problem(
-            "Sending is turned off for this account",
-            format!(
-                "{server} says Microsoft 365 has SMTP AUTH, which mail apps send with, turned off \
-                 for this mailbox or its organization. Ask your organization's admin to turn it \
-                 on for your mailbox, then sign in again."
-            ),
+            tr!("setup-smtp-off-title"),
+            tr!("setup-signin-smtp-off", server = server),
         ),
         LoginFailure::Unreachable => Notice::problem(
-            "Couldn't reach Microsoft",
-            "Microsoft's servers didn't answer. Check that you're online, then sign in again.",
+            tr!("setup-signin-unreachable-title"),
+            tr!("setup-signin-unreachable"),
         ),
         LoginFailure::NoTls => Notice::problem(
-            "No secure connection",
-            format!(
-                "{server} offered no secure connection, and Sealwax never signs in without one. \
-                 Check your network, then sign in again."
-            ),
+            tr!("setup-no-tls-title"),
+            tr!("setup-signin-no-tls", server = server),
         ),
         LoginFailure::Certificate => Notice::problem(
-            "The server's certificate isn't trusted",
-            format!(
-                "{server} showed a certificate Sealwax can't verify. A network that inspects \
-                 secure connections can cause this: try another network, then sign in again."
-            ),
+            tr!("setup-cert-title"),
+            tr!("setup-signin-cert", server = server),
         ),
         LoginFailure::Other | LoginFailure::NoUidl | LoginFailure::Busy => Notice::problem(
-            "The sign-in didn't work",
-            format!(
-                "{server} reported a problem Sealwax doesn't recognise. Sign in again, or try \
-                 later."
-            ),
+            tr!("setup-signin-failed-title"),
+            tr!("setup-signin-failed", server = server),
         ),
     }
 }
 
 /// The Microsoft account signed in with isn't the address typed (issue #2): which to send from.
-pub(crate) const IDENTITY_TITLE: &str = "Not the address you typed";
+pub(crate) fn identity_title() -> String {
+    tr!("setup-identity-title")
+}
 
 pub(crate) fn identity_body(signed_in: &str, typed: &str) -> String {
-    format!(
-        "You signed in to Microsoft as {signed_in}, but your mail would be sent from {typed}. \
-         Microsoft refuses mail from an address your account isn't allowed to send from. Keep \
-         {typed} only if it's an alias or a shared mailbox you may send from."
-    )
+    tr!("setup-identity-body", signed_in = signed_in, typed = typed)
 }
 
 pub(crate) fn send_from(address: &str) -> String {
-    format!("Send from {address}")
+    tr!("setup-send-from", address = address)
 }
 
 pub(crate) fn keep_address(address: &str) -> String {
-    format!("Keep {address}")
+    tr!("setup-keep-address", address = address)
 }
 
 /// The note under "Waiting for the browser…" once a Microsoft sign-in has waited a minute: an
 /// organization that doesn't let its users approve an unverified app leaves its own page open,
 /// and the browser never comes back.
-pub(crate) const STILL_WAITING: &str = "Still waiting for Microsoft. If the browser shows “Need admin \
-     approval”, your organization must approve Sealwax first: see the user guide.";
+pub(crate) fn still_waiting() -> String {
+    tr!("setup-still-waiting")
+}
 
 /// The note in the Microsoft step while no client ID is in use (ADR-008).
-pub(crate) const MICROSOFT_UNAVAILABLE: &str =
-    "Microsoft sign-in isn't available in this build of Sealwax yet.";
+pub(crate) fn microsoft_unavailable() -> String {
+    tr!("setup-microsoft-unavailable")
+}
 
 /// How to make it available.
-pub(crate) const MICROSOFT_CLIENT_ID_HINT: &str = "It needs a Microsoft client ID: set client_id under \
-     [oauth.microsoft] in config.toml (Preferences opens it). docs/OAUTH-SETUP.md shows how to \
-     register one.";
+pub(crate) fn microsoft_client_id_hint() -> String {
+    tr!("setup-microsoft-client-id-hint")
+}
 
 /// The note under the manual step's "Incoming mail" while POP3 is chosen (M8): where its mail
 /// goes, and that the server keeps it unless `accounts.toml` says otherwise.
-pub(crate) const POP3_NOTE: &str = "Sealwax downloads new mail to folders on this computer and \
-     leaves it on the server. To delete it there after some days, set delete_after_days in \
-     accounts.toml.";
+pub(crate) fn pop3_note() -> String {
+    tr!("setup-pop3-note")
+}
 
 /// The toast after an account signed in again.
 pub(crate) fn signed_in_again(name: &str) -> String {
-    format!("{name} is signed in again")
+    tr!("setup-signed-in-again", name = name)
 }
 
 /// Why a password typed again (ML-048) was refused and what to do next. Only the password can
@@ -338,61 +280,43 @@ pub(crate) fn password_again_failure(error: &LoginError, context: &Context) -> N
         Protocol::Imap | Protocol::Pop3 => context.incoming,
         Protocol::Smtp => context.smtp,
     };
-    let (host, port) = (&endpoint.host, endpoint.port);
+    let (host, port) = (endpoint.host.as_str(), endpoint.port.to_string());
     let server = server(error.protocol);
-    let provider = context.provider.unwrap_or("This provider");
     match error.failure {
         LoginFailure::WrongPassword => match context.app_password {
             Some(link) => Notice::problem(
-                "Wrong password",
-                format!(
-                    "{server} didn't accept it. {provider} needs an app password here, not your \
-                     account password."
+                tr!("setup-wrong-password-title"),
+                tr!(
+                    "setup-wrong-password-app-password",
+                    server = server,
+                    provider = provider_or_this(context.provider)
                 ),
             )
             .with_link(Some(link)),
             None => Notice::problem(
-                "Wrong password",
-                format!(
-                    "{server} didn't accept it. Check it and try again; if you changed it at \
-                     your provider, type the new one."
-                ),
+                tr!("setup-wrong-password-title"),
+                tr!("setup-wrong-password", server = server),
             ),
         },
         LoginFailure::OAuthRequired => Notice::problem(
-            "Only a browser sign-in works here",
-            format!(
-                "{server} no longer takes passwords from mail apps. Sealwax offers browser \
-                 sign-in for Microsoft accounts only."
-            ),
+            tr!("setup-oauth-only-title"),
+            tr!("setup-oauth-only-again", server = server),
         ),
         LoginFailure::NoTls => Notice::problem(
-            "No secure connection",
-            format!(
-                "{host} offered no secure connection on port {port}, and Sealwax never sends a \
-                 password without one. Check your network, then try again."
-            ),
+            tr!("setup-no-tls-title"),
+            tr!("setup-again-no-tls", host = host, port = port),
         ),
         LoginFailure::Certificate => Notice::problem(
-            "The server's certificate isn't trusted",
-            format!(
-                "{host} showed a certificate Sealwax can't verify. A network that inspects \
-                 secure connections can cause this: try another network, then try again."
-            ),
+            tr!("setup-cert-title"),
+            tr!("setup-again-cert", host = host),
         ),
         LoginFailure::Unreachable => Notice::problem(
-            "Couldn't reach the server",
-            format!(
-                "Nothing answers at {host} on port {port}. Check that you're online, then try \
-                 again."
-            ),
+            tr!("setup-unreachable-title"),
+            tr!("setup-again-unreachable", host = host, port = port),
         ),
         LoginFailure::Other => Notice::problem(
-            "The password wasn't saved",
-            format!(
-                "{server} or the keyring reported a problem Sealwax doesn't recognise. Try \
-                 again, or try later."
-            ),
+            tr!("setup-password-not-saved-title"),
+            tr!("setup-password-not-saved", server = server),
         ),
         LoginFailure::AppPasswordRequired
         | LoginFailure::ImapDisabled
@@ -407,7 +331,7 @@ pub(crate) fn password_again_failure(error: &LoginError, context: &Context) -> N
 
 /// The toast after a password typed again worked.
 pub(crate) fn password_accepted(name: &str) -> String {
-    format!("Password accepted for {name}")
+    tr!("setup-password-accepted", name = name)
 }
 
 /// What detection's dead ends say; `None` for settings that were found.
@@ -418,20 +342,17 @@ pub(crate) fn detection(detection: &Detection, domain: &str) -> Option<Notice> {
             provider,
             reason: UnsupportedReason::NoImap,
         } => Notice::problem(
-            format!("{provider} doesn't work with mail apps"),
-            format!(
-                "{provider} offers no IMAP, so no mail app can connect to it. Use {provider}'s \
-                 own app for this address."
-            ),
+            tr!("setup-unsupported-title", provider = provider.as_str()),
+            tr!("setup-unsupported", provider = provider.as_str()),
         ),
         Detection::NoMail => Notice::problem(
-            format!("{domain} receives no mail"),
-            "The domain says it doesn't receive mail. Check the address for typos.",
+            tr!("setup-no-mail-title", domain = domain),
+            tr!("setup-no-mail"),
         ),
         Detection::NotFound => Notice {
             tone: Tone::Info,
-            title: format!("No settings found for {domain}"),
-            body: "Copy them from your provider's help pages.".to_owned(),
+            title: tr!("setup-not-found-title", domain = domain),
+            body: tr!("setup-not-found"),
             link: None,
         },
     })
@@ -439,55 +360,48 @@ pub(crate) fn detection(detection: &Detection, domain: &str) -> Option<Notice> {
 
 /// The engine isn't attached (or stopped).
 pub(crate) fn not_connected() -> Notice {
-    Notice::problem(
-        "Not connected to the mail engine",
-        "This build of Sealwax has no mail engine attached yet, so it can't look up or check an \
-         account.",
-    )
+    Notice::problem(tr!("setup-no-engine-title"), tr!("setup-no-engine"))
 }
 
 /// Why saving a checked account failed.
+/// Why saving or removing an account failed, as a phrase after "Couldn't remove …: ".
+pub(crate) fn account_error_reason(error: &AccountError) -> String {
+    match error {
+        AccountError::Keyring => tr!("setup-account-why-keyring"),
+        AccountError::SettingsFile => tr!("setup-account-why-settings-file"),
+        AccountError::Store => tr!("setup-account-why-store"),
+        AccountError::Exists => tr!("setup-account-why-exists"),
+        AccountError::Missing => tr!("setup-account-why-missing"),
+        AccountError::SignInExpired => tr!("setup-account-why-sign-in-expired"),
+    }
+}
+
 pub(crate) fn account_error(error: &AccountError) -> Notice {
     match error {
-        AccountError::Keyring => Notice::problem(
-            "Couldn't save the password",
-            "The keyring refused it. Make sure a Secret Service such as gnome-keyring is \
-             running, then try again.",
-        ),
-        AccountError::SettingsFile => Notice::problem(
-            "Couldn't save the account",
-            "Sealwax couldn't write accounts.toml. Check that its settings folder is writable, \
-             then try again.",
-        ),
-        AccountError::Store => Notice::problem(
-            "Couldn't save the account",
-            "The local mail store failed. Try again; if it keeps failing, the log has the \
-             details.",
-        ),
-        AccountError::Exists => Notice::problem(
-            "This account is already set up",
-            "An account with this address is already in Sealwax.",
-        ),
-        AccountError::Missing => Notice::problem(
-            "Couldn't save the account",
-            "Something went wrong on the way. Try again.",
-        ),
-        AccountError::SignInExpired => Notice::problem(
-            "The sign-in expired",
-            "Sign in with Microsoft again, then add the account.",
-        ),
+        AccountError::Keyring => Notice::problem(tr!("setup-keyring-title"), tr!("setup-keyring")),
+        AccountError::SettingsFile => {
+            Notice::problem(tr!("setup-save-failed-title"), tr!("setup-settings-file"))
+        }
+        AccountError::Store => Notice::problem(tr!("setup-save-failed-title"), tr!("setup-store")),
+        AccountError::Exists => Notice::problem(tr!("setup-exists-title"), tr!("setup-exists")),
+        AccountError::Missing => {
+            Notice::problem(tr!("setup-save-failed-title"), tr!("setup-save-missing"))
+        }
+        AccountError::SignInExpired => {
+            Notice::problem(tr!("setup-expired-title"), tr!("setup-expired"))
+        }
     }
 }
 
 /// A source in the list the assistant shows while it looks.
 pub(crate) fn source(source: DetectSource, domain: &str) -> String {
     match source {
-        DetectSource::Preset => "Built-in providers".to_owned(),
-        DetectSource::Autoconfig => format!("{domain} autoconfig"),
-        DetectSource::Ispdb => "Mozilla's provider list".to_owned(),
-        DetectSource::Mx => "DNS (MX)".to_owned(),
-        DetectSource::Srv => "DNS (SRV)".to_owned(),
-        DetectSource::Probe => "Common server names".to_owned(),
+        DetectSource::Preset => tr!("setup-source-preset"),
+        DetectSource::Autoconfig => tr!("setup-source-autoconfig", domain = domain),
+        DetectSource::Ispdb => tr!("setup-source-ispdb"),
+        DetectSource::Mx => tr!("setup-source-mx"),
+        DetectSource::Srv => tr!("setup-source-srv"),
+        DetectSource::Probe => tr!("setup-source-probe"),
     }
 }
 
@@ -509,9 +423,9 @@ pub(crate) fn endpoint(protocol: Protocol, endpoint: &Endpoint) -> String {
 /// The found settings card: the provider, both servers and the username's form.
 pub(crate) fn found(settings: &DetectedSettings, domain: &str) -> [String; 4] {
     let username = match settings.username {
-        UsernameForm::Address => "Username: your full address",
-        UsernameForm::LocalPart => "Username: the part before the @",
-        UsernameForm::Other => "Username: the one your provider gave you",
+        UsernameForm::Address => tr!("setup-username-address"),
+        UsernameForm::LocalPart => tr!("setup-username-local-part"),
+        UsernameForm::Other => tr!("setup-username-other"),
     };
     [
         settings
@@ -520,7 +434,7 @@ pub(crate) fn found(settings: &DetectedSettings, domain: &str) -> [String; 4] {
             .unwrap_or_else(|| domain.to_owned()),
         endpoint(Protocol::Imap, &settings.imap),
         endpoint(Protocol::Smtp, &settings.smtp),
-        username.to_owned(),
+        username,
     ]
 }
 
@@ -528,54 +442,54 @@ pub(crate) fn found(settings: &DetectedSettings, domain: &str) -> [String; 4] {
 /// confirm before sending the password).
 pub(crate) fn confirm_note(settings: &DetectedSettings) -> String {
     match &settings.provider {
-        Some(provider) => format!(
-            "Found through {provider}, which handles this domain's mail. Check the username \
-             before you sign in."
-        ),
-        None => "Found through the domain's mail host. Check the username before you sign in."
-            .to_owned(),
+        Some(provider) => tr!("setup-confirm-note-provider", provider = provider.as_str()),
+        None => tr!("setup-confirm-note"),
     }
 }
 
 /// The password hint for a provider that wants an app password.
 pub(crate) fn app_password_hint(provider: Option<&str>) -> String {
-    format!(
-        "{} needs an app password, not your account password.",
-        provider.unwrap_or("This provider")
+    tr!(
+        "setup-app-password-hint",
+        provider = provider_or_this(provider)
     )
 }
 
 /// The password label and hint for a provider reached through its Bridge on this computer
 /// (Proton Mail, issue #9).
-pub(crate) const BRIDGE_PASSWORD: &str = "Bridge password";
+pub(crate) fn bridge_password() -> String {
+    tr!("setup-bridge-password")
+}
 
 pub(crate) fn bridge_password_hint(provider: Option<&str>) -> String {
-    let provider = provider.unwrap_or("The provider");
-    format!(
-        "Start {provider} Bridge on this computer, then type the password it shows for this \
-         address, not your {provider} password."
+    tr!(
+        "setup-bridge-hint",
+        provider = provider.map_or_else(|| tr!("setup-the-provider"), str::to_owned)
     )
 }
 
 /// The trust step (issue #9): a server on this computer whose certificate the system doesn't
 /// trust, such as Proton Mail Bridge's.
-pub(crate) const CERTIFICATE_TITLE: &str = "Trust this server's certificate?";
-pub(crate) const TRUST: &str = "Trust and Sign In";
-pub(crate) const DONT_TRUST: &str = "Don't Trust";
+pub(crate) fn certificate_title() -> String {
+    tr!("setup-certificate-title")
+}
+
+pub(crate) fn trust() -> String {
+    tr!("setup-trust")
+}
+
+pub(crate) fn dont_trust() -> String {
+    tr!("setup-dont-trust")
+}
 
 pub(crate) fn certificate_body(protocol: Protocol, endpoint: &Endpoint) -> String {
-    let server = match protocol {
-        Protocol::Imap => "incoming mail server (IMAP)",
-        Protocol::Pop3 => "incoming mail server (POP3)",
-        Protocol::Smtp => "outgoing mail server (SMTP)",
-    };
-    format!(
-        "The {server} at {host}, port {port}, runs on this computer, and your system doesn't \
-         trust its certificate. Programs such as Proton Mail Bridge make their own. Trust it if \
-         you run one here: Sealwax will accept this certificate from this server and no other.",
-        host = endpoint.host,
-        port = endpoint.port,
-    )
+    let host = endpoint.host.as_str();
+    let port = endpoint.port.to_string();
+    match protocol {
+        Protocol::Imap => tr!("setup-certificate-imap", host = host, port = port),
+        Protocol::Pop3 => tr!("setup-certificate-pop3", host = host, port = port),
+        Protocol::Smtp => tr!("setup-certificate-smtp", host = host, port = port),
+    }
 }
 
 /// The fingerprint in two lines of 16 bytes, as `openssl x509 -fingerprint -sha256` prints it
@@ -587,9 +501,9 @@ pub(crate) fn fingerprint_lines(pin: &CertificatePin) -> String {
 
 /// The hint for a provider whose IMAP must be turned on first.
 pub(crate) fn enable_imap_hint(provider: Option<&str>) -> String {
-    format!(
-        "Turn on IMAP in {}'s settings first.",
-        provider.unwrap_or("your provider")
+    tr!(
+        "setup-enable-imap-hint",
+        provider = provider_or_yours(provider)
     )
 }
 
@@ -778,7 +692,7 @@ mod tests {
             "The incoming mail server (IMAP) reported a problem Sealwax doesn't recognise. \
              Check the settings below, or try again later."
         );
-        assert!(POP3_NOTE.contains("leaves it on the server"));
+        assert!(pop3_note().contains("leaves it on the server"));
     }
 
     #[test]

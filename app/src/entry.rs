@@ -2,7 +2,7 @@
 //! second instance (`current_exe()`) is a whole Sealwax too.
 
 use crate::application::{self, AppConfig};
-use crate::{activation, cli, config, webview};
+use crate::{activation, cli, config, language, webview};
 use gtk4::glib;
 use std::time::Instant;
 
@@ -39,6 +39,14 @@ pub fn main() -> glib::ExitCode {
     if parsed.unread {
         return print_unread();
     }
+    // Self-tests run in English unless a script asks for another language (ADR-033).
+    #[cfg(feature = "test-hooks")]
+    if let Some(script) = &parsed.self_test {
+        crate::selftest::pin_language(script);
+    }
+    // Before the first thread and before GTK reads `LANGUAGE`.
+    let language = language::start();
+    tracing::debug!(language = language.tag(), "language");
     let exit_after = match config::exit_after_from_env() {
         Ok(exit_after) => exit_after,
         Err(message) => {
