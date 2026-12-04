@@ -7,6 +7,7 @@ use rcgen::{
     KeyUsagePurpose,
 };
 use rustls::ServerConfig;
+use rustls::crypto::CryptoProvider;
 use rustls_pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
@@ -20,6 +21,11 @@ pub(crate) struct TestCa {
 }
 
 pub(crate) fn test_ca() -> TestCa {
+    test_ca_with(super::provider())
+}
+
+/// As `test_ca`, with a server that uses `provider` (say, without post-quantum key exchange).
+pub(crate) fn test_ca_with(provider: Arc<CryptoProvider>) -> TestCa {
     let mut params = CertificateParams::new(Vec::<String>::new()).unwrap();
     params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
     params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
@@ -29,7 +35,7 @@ pub(crate) fn test_ca() -> TestCa {
         CertificateParams::new(vec!["localhost".to_owned(), "127.0.0.1".to_owned()]).unwrap();
     params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
     let cert = params.signed_by(&key, &ca).unwrap();
-    let server = server_config(cert.der().to_vec(), &key);
+    let server = server_config_with(provider, cert.der().to_vec(), &key);
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ca.pem");
     std::fs::write(&path, ca.pem()).unwrap();
@@ -74,8 +80,16 @@ pub(crate) fn self_signed() -> SelfSigned {
 }
 
 fn server_config(der: Vec<u8>, key: &KeyPair) -> Arc<ServerConfig> {
+    server_config_with(super::provider(), der, key)
+}
+
+fn server_config_with(
+    provider: Arc<CryptoProvider>,
+    der: Vec<u8>,
+    key: &KeyPair,
+) -> Arc<ServerConfig> {
     Arc::new(
-        ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        ServerConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .unwrap()
             .with_no_client_auth()

@@ -195,13 +195,12 @@ impl Proxy {
             .unwrap()
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
-        let server =
-            ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-                .with_safe_default_protocol_versions()
-                .unwrap()
-                .with_no_client_auth()
-                .with_single_cert(chain, PrivateKeyDer::from_pem_file(&key).unwrap())
-                .unwrap();
+        let server = ServerConfig::builder_with_provider(sealwax_engine::net::provider())
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(chain, PrivateKeyDer::from_pem_file(&key).unwrap())
+            .unwrap();
         let client: Arc<ClientConfig> = sealwax_engine::net::Trust::Roots(ca.to_owned())
             .client_config()
             .unwrap();

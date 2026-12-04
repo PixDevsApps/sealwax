@@ -17,7 +17,8 @@ optdepends=(
 )
 makedepends=('rust' 'cargo' 'pkgconf')
 # The release profile carries no debug info, so a -debug package would be empty. makepkg's LTO
-# flags would compile ring's C code to GCC LTO bytecode, which Rust's linker (rust-lld) can't read.
+# flags would compile aws-lc-sys's C code (ring's until 1.6.6) to GCC LTO bytecode, which Rust's
+# linker (rust-lld) can't read.
 options=('!debug' '!lto')
 source=("sealwax-${pkgver}.tar.gz" 'THIRD-PARTY-LICENSES.txt')
 sha256sums=('@SHA256@' '@LICENSES_SHA256@')

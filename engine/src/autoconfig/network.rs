@@ -284,10 +284,9 @@ fn resolver(options: &DetectOptions) -> Result<TokioResolver, NetError> {
     builder.build().map_err(|e| NetError(e.to_string()))
 }
 
-/// rustls with ring and the platform's certificate verifier (SECURITY.md, Transport).
+/// rustls with Sealwax's provider and the platform's certificate verifier (SECURITY.md, Transport).
 pub fn tls_config() -> Result<ClientConfig, NetError> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    Ok(ClientConfig::builder_with_provider(provider)
+    Ok(ClientConfig::builder_with_provider(crate::net::provider())
         .with_safe_default_protocol_versions()
         .map_err(|e| NetError(e.to_string()))?
         .with_platform_verifier()
