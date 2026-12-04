@@ -9,6 +9,8 @@ pub enum Language {
     English,
     /// Norwegian Bokmål, kept complete by the maintainer (ADR-033).
     NorwegianBokmal,
+    /// Simplified Chinese.
+    SimplifiedChinese,
     /// English, accented and lengthened, inside brackets (`[Ŝéàľŵàẋ ~~]`): for finding words
     /// that don't come from a catalog and labels too narrow for longer translations. Never
     /// offered in the app; `language = "pseudo"` in `config.toml` turns it on.
@@ -17,10 +19,19 @@ pub enum Language {
 
 impl Language {
     /// The languages the Language dialog offers, in its order.
-    pub const LISTED: [Self; 2] = [Self::English, Self::NorwegianBokmal];
+    pub const LISTED: [Self; 3] = [
+        Self::English,
+        Self::NorwegianBokmal,
+        Self::SimplifiedChinese,
+    ];
 
     /// Every language, the pseudo-locale too.
-    pub const ALL: [Self; 3] = [Self::English, Self::NorwegianBokmal, Self::Pseudo];
+    pub const ALL: [Self; 4] = [
+        Self::English,
+        Self::NorwegianBokmal,
+        Self::SimplifiedChinese,
+        Self::Pseudo,
+    ];
 
     /// The tag `config.toml` writes: a BCP 47 language tag, as Fluent and the catalogs' file
     /// names use it.
@@ -28,6 +39,7 @@ impl Language {
         match self {
             Self::English => "en",
             Self::NorwegianBokmal => "nb",
+            Self::SimplifiedChinese => "zh-CN",
             Self::Pseudo => "pseudo",
         }
     }
@@ -37,6 +49,7 @@ impl Language {
         match self {
             Self::English => "English",
             Self::NorwegianBokmal => "Norsk bokmål",
+            Self::SimplifiedChinese => "简体中文",
             Self::Pseudo => "[Ƥšéûðö]",
         }
     }
@@ -47,6 +60,7 @@ impl Language {
         match self {
             Self::English | Self::Pseudo => "en",
             Self::NorwegianBokmal => "nb_NO:nb:no_NO:no",
+            Self::SimplifiedChinese => "zh_CN:zh",
         }
     }
 
@@ -68,10 +82,21 @@ impl Language {
         if name == "C" || name == "POSIX" {
             return Some(Self::English);
         }
-        let primary = name.split(['_', '-']).next().unwrap_or_default();
+        let mut subtags = name.split(['_', '-']);
+        let primary = subtags.next().unwrap_or_default();
         // "no" is Norwegian before Bokmål and Nynorsk had codes of their own; it was Bokmål.
         if primary.eq_ignore_ascii_case("no") {
             return Some(Self::NorwegianBokmal);
+        }
+        // Chinese defaults to Simplified when neither a script nor a region is specified.
+        if primary.eq_ignore_ascii_case("zh")
+            && subtags.next().is_none_or(|subtag| {
+                ["Hans", "CN", "SG"]
+                    .into_iter()
+                    .any(|simplified| subtag.eq_ignore_ascii_case(simplified))
+            })
+        {
+            return Some(Self::SimplifiedChinese);
         }
         Self::LISTED
             .into_iter()
@@ -213,6 +238,24 @@ mod tests {
         assert_eq!(Language::from_locale(""), None);
         // The pseudo-locale is only ever chosen by its tag.
         assert_eq!(Language::from_locale("pseudo"), None);
+    }
+
+    #[test]
+    fn chinese_locales_respect_the_requested_script() {
+        for locale in ["zh", "zh_CN.UTF-8", "zh-Hans-CN", "zh_SG.UTF-8"] {
+            assert_eq!(
+                Language::from_locale(locale),
+                Some(Language::SimplifiedChinese),
+                "{locale}"
+            );
+        }
+        for locale in ["zh-Hant", "zh-TW", "zh_HK.UTF-8"] {
+            assert_eq!(Language::from_locale(locale), None, "{locale}");
+        }
+        assert_eq!(
+            env("zh-Hant:zh_CN:en", "", "", "en_US.UTF-8").language(),
+            Language::SimplifiedChinese
+        );
     }
 
     #[test]
