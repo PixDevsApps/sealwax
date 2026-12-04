@@ -2,6 +2,12 @@
 
 Each release, newest first, in plain words. [INSTALL.md](INSTALL.md) says how to install, update and uninstall Sealwax.
 
+## 1.6.8 — 2026-12-04
+
+Sealwax speaks Simplified Chinese.
+
+- **Simplified Chinese** ([PR #56](https://github.com/PixDevsApps/sealwax/pull/56), thanks @Infinifar, who translated all of it): choose **简体中文** in **Language…**, or leave it on **System** with a Simplified Chinese desktop (`zh_CN`, `zh_SG`, or plain `zh`). Traditional Chinese locales (`zh_TW`, `zh_HK`) stay in English for now. In `config.toml` it's `language = "zh-CN"`.
+
 ## 1.6.7 — 2026-12-04
 
 Sealwax speaks your language: English or Norwegian Bokmål, with more welcome. Older mail loads in a grouped list, and connections to your mail servers use post-quantum encryption where the server offers it.

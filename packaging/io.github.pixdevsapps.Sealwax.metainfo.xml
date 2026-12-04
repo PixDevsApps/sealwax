@@ -104,6 +104,12 @@
   </screenshots>
 
   <releases>
+    <release version="1.6.8" date="2026-12-04" type="stable">
+      <url type="details">https://github.com/PixDevsApps/sealwax/releases/tag/v1.6.8</url>
+      <description>
+        <p>Sealwax now speaks Simplified Chinese, translated by a contributor: choose it in Language… in the main menu, or let Sealwax follow a Simplified Chinese desktop.</p>
+      </description>
+    </release>
     <release version="1.6.7" date="2026-12-04" type="stable">
       <url type="details">https://github.com/PixDevsApps/sealwax/releases/tag/v1.6.7</url>
       <description>
