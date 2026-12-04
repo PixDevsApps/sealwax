@@ -10,6 +10,8 @@ Sealwax to the drawn sets: its wax seal with the @, in each set's own style.
 | Papercraft | [`papercraft/io.github.pixdevsapps.Sealwax.svg.tpl`](papercraft/io.github.pixdevsapps.Sealwax.svg.tpl): flat pieces with a hard shadow, the seal in the theme's main colour, a pale @ |
 | Arcade | [`arcade/io.github.pixdevsapps.Sealwax.svg.tpl`](arcade/io.github.pixdevsapps.Sealwax.svg.tpl): the same seal in 16 by 16 pixels |
 
+![Sealwax's Papercraft (top) and Arcade (bottom) icons under Tokyo Night, Catppuccin Latte, Gruvbox, Rosé Pine, Matte Black and Retro 82](preview.png)
+
 Under *Original*, or outside Omarchy, Sealwax keeps its own red seal.
 
 ## Install
