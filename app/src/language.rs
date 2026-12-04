@@ -165,7 +165,8 @@ mod tests {
             choices(LanguageChoice::System),
             [
                 LanguageChoice::System,
-                LanguageChoice::Fixed(Language::English)
+                LanguageChoice::Fixed(Language::English),
+                LanguageChoice::Fixed(Language::NorwegianBokmal)
             ]
         );
         // A choice only the file can make is shown as it is, last.

@@ -4,7 +4,7 @@ Each release, newest first, in plain words. [INSTALL.md](INSTALL.md) says how to
 
 ## Not released yet
 
-- **Choose Sealwax's language** ([issue #52](https://github.com/PixDevsApps/sealwax/issues/52)): **Language…** in the main menu chooses the language of Sealwax's menus and messages, or **System** to follow your desktop's language (on Omarchy, what `omarchy language` sets); it's saved as `language` under `[appearance]` in `config.toml` and used from Sealwax's next start. Sealwax is in English for now: all of its own words and its dates come from a translation catalog, ready for other languages, and translations are welcome ([CONTRIBUTING.md](CONTRIBUTING.md#translating)).
+- **Choose Sealwax's language** ([issue #52](https://github.com/PixDevsApps/sealwax/issues/52)): **Language…** in the main menu chooses the language of Sealwax's menus and messages, or **System** to follow your desktop's language (on Omarchy, what `omarchy language` sets); it's saved as `language` under `[appearance]` in `config.toml` and used from Sealwax's next start. Sealwax speaks English and, as a first draft, Norwegian Bokmål: all of its own words and its dates come from a translation catalog, and translations into other languages are welcome ([CONTRIBUTING.md](CONTRIBUTING.md#translating)).
 - **The sidebar's footer** wraps to a second line instead of cutting its words short, and **the reader's date** is never cut short (a long sender name is, first).
 
 ## 1.6.6 — 2026-12-03

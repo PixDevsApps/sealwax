@@ -7,6 +7,8 @@
 pub enum Language {
     #[default]
     English,
+    /// Norwegian Bokmål (a draft for review, ADR-033).
+    NorwegianBokmal,
     /// English, accented and lengthened, inside brackets (`[Ŝéàľŵàẋ ~~]`): for finding words
     /// that don't come from a catalog and labels too narrow for longer translations. Never
     /// offered in the app; `language = "pseudo"` in `config.toml` turns it on.
@@ -15,16 +17,17 @@ pub enum Language {
 
 impl Language {
     /// The languages the Language dialog offers, in its order.
-    pub const LISTED: [Self; 1] = [Self::English];
+    pub const LISTED: [Self; 2] = [Self::English, Self::NorwegianBokmal];
 
     /// Every language, the pseudo-locale too.
-    pub const ALL: [Self; 2] = [Self::English, Self::Pseudo];
+    pub const ALL: [Self; 3] = [Self::English, Self::NorwegianBokmal, Self::Pseudo];
 
     /// The tag `config.toml` writes: a BCP 47 language tag, as Fluent and the catalogs' file
     /// names use it.
     pub const fn tag(self) -> &'static str {
         match self {
             Self::English => "en",
+            Self::NorwegianBokmal => "nb",
             Self::Pseudo => "pseudo",
         }
     }
@@ -33,6 +36,7 @@ impl Language {
     pub const fn native_name(self) -> &'static str {
         match self {
             Self::English => "English",
+            Self::NorwegianBokmal => "Norsk bokmål",
             Self::Pseudo => "[Ƥšéûðö]",
         }
     }
@@ -42,6 +46,7 @@ impl Language {
     pub const fn gettext_list(self) -> &'static str {
         match self {
             Self::English | Self::Pseudo => "en",
+            Self::NorwegianBokmal => "nb_NO:nb:no_NO:no",
         }
     }
 
@@ -64,6 +69,10 @@ impl Language {
             return Some(Self::English);
         }
         let primary = name.split(['_', '-']).next().unwrap_or_default();
+        // "no" is Norwegian before Bokmål and Nynorsk had codes of their own; it was Bokmål.
+        if primary.eq_ignore_ascii_case("no") {
+            return Some(Self::NorwegianBokmal);
+        }
         Self::LISTED
             .into_iter()
             .find(|language| same_tag(language.tag(), name) || same_tag(language.tag(), primary))
@@ -192,6 +201,15 @@ mod tests {
         assert_eq!(Language::from_locale("C.UTF-8"), Some(Language::English));
         assert_eq!(Language::from_locale("POSIX"), Some(Language::English));
         assert_eq!(Language::from_locale("de_DE.UTF-8"), None);
+        assert_eq!(
+            Language::from_locale("nb_NO.UTF-8"),
+            Some(Language::NorwegianBokmal)
+        );
+        assert_eq!(
+            Language::from_locale("no_NO"),
+            Some(Language::NorwegianBokmal)
+        );
+        assert_eq!(Language::from_locale("nn_NO.UTF-8"), None);
         assert_eq!(Language::from_locale(""), None);
         // The pseudo-locale is only ever chosen by its tag.
         assert_eq!(Language::from_locale("pseudo"), None);
@@ -208,6 +226,14 @@ mod tests {
             Language::English
         );
         assert_eq!(env("de:en", "C", "", "").language(), Language::English);
+        assert_eq!(
+            env("de:nb:en", "", "", "en_US.UTF-8").language(),
+            Language::NorwegianBokmal
+        );
+        assert_eq!(
+            env("", "", "", "nb_NO.UTF-8").language(),
+            Language::NorwegianBokmal
+        );
         // LC_ALL before LC_MESSAGES before LANG; an empty one is skipped.
         assert_eq!(
             env("", "", "en_GB.UTF-8", "de_DE.UTF-8").language(),

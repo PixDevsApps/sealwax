@@ -21,11 +21,15 @@ pub type Args<'a> = FluentArgs<'a>;
 /// The English catalog, the source of every other one.
 pub const ENGLISH: &str = include_str!("../i18n/en.ftl");
 
+/// Norwegian Bokmål: a draft for review (ADR-033).
+pub const NORWEGIAN_BOKMAL: &str = include_str!("../i18n/nb.ftl");
+
 /// The catalog's source for `language`; the pseudo-locale is English, rewritten as it is
 /// formatted.
 pub const fn source(language: Language) -> &'static str {
     match language {
         Language::English | Language::Pseudo => ENGLISH,
+        Language::NorwegianBokmal => NORWEGIAN_BOKMAL,
     }
 }
 
@@ -133,8 +137,10 @@ impl Catalog {
 fn catalog(language: Language) -> &'static Catalog {
     static ENGLISH_CATALOG: OnceLock<Catalog> = OnceLock::new();
     static PSEUDO_CATALOG: OnceLock<Catalog> = OnceLock::new();
+    static NORWEGIAN_BOKMAL_CATALOG: OnceLock<Catalog> = OnceLock::new();
     let cell = match language {
         Language::English => &ENGLISH_CATALOG,
+        Language::NorwegianBokmal => &NORWEGIAN_BOKMAL_CATALOG,
         Language::Pseudo => &PSEUDO_CATALOG,
     };
     cell.get_or_init(|| Catalog::new(language))

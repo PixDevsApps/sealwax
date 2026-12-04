@@ -1163,8 +1163,12 @@ mod tests {
             LanguageChoice::Fixed(Language::Pseudo)
         );
         assert_eq!(
+            language("[appearance]\nlanguage = \"nb\"\n"),
+            LanguageChoice::Fixed(Language::NorwegianBokmal)
+        );
+        assert_eq!(
             errors("[appearance]\nlanguage = \"xx\"\n"),
-            ["line 2, column 12: language is \"system\" or \"en\", not \"xx\""]
+            ["line 2, column 12: language is \"system\", \"en\" or \"nb\", not \"xx\""]
         );
         assert_eq!(
             errors("language = \"en\"\n"),
