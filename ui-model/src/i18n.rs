@@ -24,6 +24,9 @@ pub const ENGLISH: &str = include_str!("../i18n/en.ftl");
 /// Norwegian Bokmål (ADR-033).
 pub const NORWEGIAN_BOKMAL: &str = include_str!("../i18n/nb.ftl");
 
+/// Simplified Chinese.
+pub const SIMPLIFIED_CHINESE: &str = include_str!("../i18n/zh-CN.ftl");
+
 /// The catalogs the maintainer keeps complete: the catalog tests fail when English has a
 /// message one of them lacks, so a new word can't fall back to English unnoticed. Other
 /// catalogs may leave messages out (English shows for them).
@@ -35,6 +38,7 @@ pub const fn source(language: Language) -> &'static str {
     match language {
         Language::English | Language::Pseudo => ENGLISH,
         Language::NorwegianBokmal => NORWEGIAN_BOKMAL,
+        Language::SimplifiedChinese => SIMPLIFIED_CHINESE,
     }
 }
 
@@ -143,9 +147,11 @@ fn catalog(language: Language) -> &'static Catalog {
     static ENGLISH_CATALOG: OnceLock<Catalog> = OnceLock::new();
     static PSEUDO_CATALOG: OnceLock<Catalog> = OnceLock::new();
     static NORWEGIAN_BOKMAL_CATALOG: OnceLock<Catalog> = OnceLock::new();
+    static SIMPLIFIED_CHINESE_CATALOG: OnceLock<Catalog> = OnceLock::new();
     let cell = match language {
         Language::English => &ENGLISH_CATALOG,
         Language::NorwegianBokmal => &NORWEGIAN_BOKMAL_CATALOG,
+        Language::SimplifiedChinese => &SIMPLIFIED_CHINESE_CATALOG,
         Language::Pseudo => &PSEUDO_CATALOG,
     };
     cell.get_or_init(|| Catalog::new(language))

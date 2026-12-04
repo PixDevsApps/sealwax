@@ -601,7 +601,7 @@ Sealwax follows your **live Omarchy theme**. Its colours come from the current t
 
 ## Language
 
-Sealwax's menus, buttons, messages and dates follow your desktop's language when Sealwax has it, and are in English otherwise. Sealwax speaks English and Norwegian Bokmål (`nb`); more languages are on the way.
+Sealwax's menus, buttons, messages and dates follow your desktop's language when Sealwax has it, and are in English otherwise. Sealwax speaks English, Norwegian Bokmål (`nb`) and Simplified Chinese (`zh-CN`).
 
 - **Choosing one:** **Language…** in the main menu (or the palette) lists **System**, with the language your desktop gives Sealwax now, and every language Sealwax has. Choose one and **Save**: Sealwax writes it into `config.toml` as `language` under `[appearance]`, keeping the rest of the file, and uses it **from its next start** (Quit with Ctrl+Q and start it again; closing the window isn't enough while Sealwax runs in the background).
 - **System** follows `LANGUAGE`, `LC_ALL`, `LC_MESSAGES` and `LANG`, as other programs do; on Omarchy, `omarchy language` sets them. A language Sealwax doesn't have yet gives English.
@@ -625,7 +625,7 @@ Sealwax has no settings window: its settings are three plain files in `~/.config
 | | `chrome_font` | `"omarchy"` | `"omarchy"` (the Omarchy font) or `"sans"` |
 | | `reading_font` | `"sans"` | `"sans"` or `"mono"` |
 | | `dark_styled_mail` | `false` | `true`: mail with a design of its own shows in dark colours under a dark theme ([above](#theme-fonts-and-corners)) |
-| | `language` | `"system"` | `"system"` (your desktop's language), `"en"` or `"nb"`: the language of Sealwax's menus and messages ([below](#language)), from Sealwax's next start |
+| | `language` | `"system"` | `"system"` follows the desktop. Choose `"en"`, `"nb"` or `"zh-CN"` to set the [language](#language) from the next start. |
 | `[oauth.microsoft]` | `client_id` | the build's, if any | The Microsoft client ID for Sign in with Microsoft ([above](#outlookcom-hotmail-and-microsoft-365-sign-in-with-microsoft)) |
 | `[storage]` | `cache_size` | `"2 GiB"` | Disk space for downloaded messages: a size such as `"2 GiB"` or `"500 MB"` (at least 100 MiB), or `"unlimited"`. When it is full, the messages opened longest ago keep only their headers and preview, and download again when opened. POP3 mail and drafts are never removed this way |
 | | `prefetch_days` | `14` | Inbox mail from this many days downloads in the background, so it opens without waiting; 0 to 365, 0 turns it off |
