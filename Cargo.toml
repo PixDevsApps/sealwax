@@ -44,7 +44,7 @@ clap = { version = "4.6", default-features = false, features = ["std", "help", "
 encoding_rs = "0.8.35"
 async-imap = { version = "=0.12.0", default-features = false, features = ["runtime-tokio"] }
 futures-util = "0.3.34"
-rustls = { version = "0.23.45", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "0.23.47", default-features = false, features = ["ring", "std", "tls12"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
 rustls-platform-verifier = "0.7.1"
 rustls-pki-types = { version = "1.15", features = ["std"] }
