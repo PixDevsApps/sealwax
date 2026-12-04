@@ -396,8 +396,16 @@ fn fits(boundary: &str, parts: &[&[u8]]) -> bool {
         })
 }
 
+/// The line ends gpg's armoured output uses (lone LF) become CRLF, as the rest of the message
+/// uses, and the end gets one if it doesn't have it.
 fn with_line_end(bytes: &[u8]) -> Vec<u8> {
-    let mut out = bytes.to_vec();
+    let mut out = Vec::with_capacity(bytes.len() + 1);
+    for (i, &byte) in bytes.iter().enumerate() {
+        if byte == b'\n' && (i == 0 || bytes[i - 1] != b'\r') {
+            out.push(b'\r');
+        }
+        out.push(byte);
+    }
     if !out.ends_with(b"\r\n") {
         out.extend_from_slice(b"\r\n");
     }
