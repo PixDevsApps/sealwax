@@ -4,6 +4,7 @@
 //! can instead be trusted with one pinned certificate (`pinned`; issue #9, Proton Mail Bridge).
 
 use futures_util::stream::{FuturesUnordered, StreamExt};
+use rustls::crypto::CryptoProvider;
 use rustls::{ClientConfig, RootCertStore};
 use rustls_pki_types::pem::PemObject;
 use rustls_pki_types::{CertificateDer, ServerName};
@@ -56,8 +57,33 @@ pub enum TrustError {
     Tls(#[from] rustls::Error),
 }
 
-fn provider() -> Arc<rustls::crypto::CryptoProvider> {
-    Arc::new(rustls::crypto::ring::default_provider())
+/// The one TLS crypto provider every connection uses (ADR-034): aws-lc-rs with rustls's default
+/// groups and suites, the hybrid post-quantum key exchange X25519MLKEM768 first. Its X25519 half
+/// goes in the same hello, so a server without the hybrid answers with X25519 in the same round
+/// trip. rustls 0.23.48 put P-384 before X25519; Sealwax keeps X25519 next, as 1.6.6 had it,
+/// since servers that take the first of the client's groups would otherwise ask again for P-384
+/// (one more round trip; GMX and IONOS do, measured 2026-12-04).
+pub fn provider() -> Arc<CryptoProvider> {
+    use rustls::crypto::aws_lc_rs::{default_provider, kx_group};
+    let mut provider = default_provider();
+    provider.kx_groups = vec![
+        kx_group::X25519MLKEM768,
+        kx_group::X25519,
+        kx_group::SECP384R1,
+        kx_group::SECP256R1,
+    ];
+    Arc::new(provider)
+}
+
+/// Makes `provider()` the process's default. lettre's STARTTLS builds its own rustls
+/// configuration from the default when one is installed (and from aws-lc-rs's own order when
+/// not), so this runs before lettre's first; every other configuration names `provider()`.
+pub(crate) fn install_default_provider() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        // Err only when a default is already installed; nothing else in Sealwax installs one.
+        let _ = CryptoProvider::install_default((*provider()).clone());
+    });
 }
 
 impl Trust {
@@ -243,6 +269,93 @@ pub(crate) async fn tls(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_provider_prefers_post_quantum_key_exchange() {
+        use rustls::NamedGroup;
+        let names = |provider: &CryptoProvider| -> Vec<NamedGroup> {
+            provider.kx_groups.iter().map(|g| g.name()).collect()
+        };
+        let groups = names(&provider());
+        assert_eq!(
+            groups,
+            [
+                NamedGroup::X25519MLKEM768,
+                NamedGroup::X25519,
+                NamedGroup::secp384r1,
+                NamedGroup::secp256r1
+            ]
+        );
+        // The same groups as rustls's default, in Sealwax's order.
+        let mut ours = groups.clone();
+        let mut upstream = names(&rustls::crypto::aws_lc_rs::default_provider());
+        ours.sort_by_key(|g| u16::from(*g));
+        upstream.sort_by_key(|g| u16::from(*g));
+        assert_eq!(ours, upstream);
+        // lettre's STARTTLS takes the process default.
+        install_default_provider();
+        let default = CryptoProvider::get_default().unwrap();
+        assert_eq!(names(default), groups);
+    }
+
+    /// Handshakes with an in-process server: `server` picks the server's key exchange groups.
+    async fn handshake(server: Arc<rustls::crypto::CryptoProvider>) -> rustls::ClientConnection {
+        let ca = testing::test_ca_with(server);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let acceptor = tokio_rustls::TlsAcceptor::from(ca.server.clone());
+        let served = tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            acceptor.accept(tcp).await.unwrap();
+        });
+        let tcp = TcpStream::connect(address).await.unwrap();
+        let name = ServerName::try_from("127.0.0.1").unwrap();
+        let tls = TlsConnector::from(ca.trust.client_config().unwrap())
+            .connect(name, tcp)
+            .await
+            .unwrap();
+        served.await.unwrap();
+        tls.into_inner().1
+    }
+
+    #[tokio::test]
+    async fn a_server_with_post_quantum_key_exchange_gets_it() {
+        let client = handshake(provider()).await;
+        let group = client.negotiated_key_exchange_group().unwrap().name();
+        assert_eq!(group, rustls::NamedGroup::X25519MLKEM768);
+        assert_eq!(client.handshake_kind(), Some(rustls::HandshakeKind::Full));
+    }
+
+    /// The server's provider with only `groups`, as a server without post-quantum key exchange.
+    fn server_with(groups: &[rustls::NamedGroup]) -> Arc<rustls::crypto::CryptoProvider> {
+        let mut server = (*provider()).clone();
+        server
+            .kx_groups
+            .retain(|group| groups.contains(&group.name()));
+        Arc::new(server)
+    }
+
+    #[tokio::test]
+    async fn a_server_without_it_takes_x25519_in_the_same_round_trip() {
+        use rustls::NamedGroup;
+        let client = handshake(server_with(&[NamedGroup::X25519, NamedGroup::secp256r1])).await;
+        let group = client.negotiated_key_exchange_group().unwrap().name();
+        assert_eq!(group, NamedGroup::X25519);
+        // No HelloRetryRequest: the X25519 share went beside the hybrid one.
+        assert_eq!(client.handshake_kind(), Some(rustls::HandshakeKind::Full));
+    }
+
+    #[tokio::test]
+    async fn a_server_with_p256_only_still_connects() {
+        use rustls::NamedGroup;
+        let client = handshake(server_with(&[NamedGroup::secp256r1])).await;
+        let group = client.negotiated_key_exchange_group().unwrap().name();
+        assert_eq!(group, NamedGroup::secp256r1);
+        assert_eq!(
+            client.handshake_kind(),
+            Some(rustls::HandshakeKind::FullWithHelloRetryRequest)
+        );
+    }
 
     #[test]
     fn the_platform_verifier_builds() {

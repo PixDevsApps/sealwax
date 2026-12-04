@@ -248,6 +248,7 @@ pub(crate) async fn quit(mut conn: AsyncSmtpConnection) {
 /// not the certificate, which [`open`] compares with the pin before anything but EHLO is sent:
 /// lettre takes no rustls verifier of Sealwax's.
 fn tls_parameters(endpoint: &Endpoint, trust: &Trust) -> Result<TlsParameters, LoginFailure> {
+    crate::net::install_default_provider();
     let builder = TlsParameters::builder(endpoint.host.clone());
     if endpoint.pinned().is_some() {
         return builder

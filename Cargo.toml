@@ -44,8 +44,8 @@ clap = { version = "4.6", default-features = false, features = ["std", "help", "
 encoding_rs = "0.8.35"
 async-imap = { version = "=0.12.0", default-features = false, features = ["runtime-tokio"] }
 futures-util = "0.3.34"
-rustls = { version = "0.23.47", default-features = false, features = ["ring", "std", "tls12"] }
-tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
+rustls = { version = "0.23.48", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
 rustls-platform-verifier = "0.7.1"
 rustls-pki-types = { version = "1.15", features = ["std"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "http2"] }
@@ -58,14 +58,14 @@ html5ever = "0.39"
 mail-builder = { version = "~1.0.0", default-features = false }
 oo7 = "0.6"
 zeroize = "1"
-lettre = { version = "0.11.24", default-features = false, features = ["smtp-transport", "tokio1-rustls", "rustls-platform-verifier", "ring"] }
+lettre = { version = "0.11.24", default-features = false, features = ["smtp-transport", "tokio1-rustls", "rustls-platform-verifier", "aws-lc-rs"] }
 socket2 = "0.6.5"
 base64 = "0.22.1"
 url = "2.5.8"
 fluent-bundle = "0.16.0"
 fluent-syntax = "0.12.0"
 unic-langid = "0.9.6"
-rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "pem", "ring"] }
+rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
 
 # The lint policy (ADR-025): each crate opts in with `[lints] workspace = true`; `tools/ci.sh` runs
 # Clippy with `-D warnings`, so a warning here fails CI. `clippy::unwrap_used` is set in each

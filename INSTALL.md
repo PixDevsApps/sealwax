@@ -171,7 +171,7 @@ makepkg --cleanbuild --force --nodeps -si     # Rust from rustup's own installer
 
 - **Sign in with Microsoft** needs a Microsoft client ID. `tools/package-source.py` builds one in: `SEALWAX_MICROSOFT_CLIENT_ID` if you export it, else your `~/.config/sealwax/config.toml`'s `client_id`; it says which, and `--no-client-id` builds none. Without one, add it after installing ([OAUTH-SETUP.md](docs/OAUTH-SETUP.md)). The release packages carry the project's ID.
 - **Why `--nodeps` with rustup's installer:** Rust installed by rustup's own script isn't a pacman package, so makepkg's check of the build dependencies fails. `--nodeps` skips only makepkg's checks; pacman still checks the runtime dependencies when it installs the package.
-- **Why the PKGBUILD turns off LTO** (`options=('!debug' '!lto')`): with Arch's default LTO flags, makepkg compiles the C code inside the `ring` crate to GCC's LTO bytecode, which Rust's linker can't read, and the final link fails. Sealwax's release build still uses Rust's own thin LTO. `!debug` because the release build carries no debug information.
+- **Why the PKGBUILD turns off LTO** (`options=('!debug' '!lto')`): with Arch's default LTO flags, makepkg compiles the C code inside the TLS crate (`aws-lc-sys`; `ring` until 1.6.6) to GCC's LTO bytecode, which Rust's linker can't read, and the final link fails. Sealwax's release build still uses Rust's own thin LTO. `!debug` because the release build carries no debug information.
 - **No paths of your machine:** the PKGBUILD maps the build folder and Cargo's folder in your home to fixed names (`/usr/src/sealwax`, `/usr/src/cargo`), so the binary carries no path of yours.
 
 **What the package installs:**

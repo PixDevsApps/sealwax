@@ -1,0 +1,7 @@
+# Settings for every Cargo build of this repository, the package's and the Flatpak's included.
+
+[env]
+# aws-lc-sys (rustls's crypto provider, ADR-034) links an AWS-LC it finds installed on the build
+# machine instead of its own. Always build its own: every build then has the same TLS code, and
+# the binary needs no library the package doesn't declare.
+AWS_LC_SYS_USE_SYSTEM = "0"
