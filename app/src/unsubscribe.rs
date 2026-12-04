@@ -53,25 +53,25 @@ pub(crate) fn connect_reader(state: &Rc<AppState>, reader: &crate::reader::Reade
 }
 
 /// Whether Unsubscribe applies to the selected messages, or why not.
-pub(crate) fn applies(state: &AppState) -> Result<(), &'static str> {
-    let list = state.list().ok_or("Select a message")?;
+pub(crate) fn applies(state: &AppState) -> Result<(), String> {
+    let list = state.list().ok_or_else(|| tr!("unsubscribe-why-select"))?;
     if list.selected_conversation().is_some() {
         return match (list.group_targets(), list.group_subscription()) {
             (_, Some(_)) => Ok(()),
-            (Some(_), None) => Err("This conversation has no unsubscribe link"),
-            (None, None) => Err("The conversation's mail hasn't loaded"),
+            (Some(_), None) => Err(tr!("unsubscribe-why-conversation-no-link")),
+            (None, None) => Err(tr!("unsubscribe-why-conversation-not-loaded")),
         };
     }
     if list.selected_group().is_some() {
         return match (list.group_targets(), list.group_subscription()) {
             (_, Some(_)) => Ok(()),
-            (Some(_), None) => Err("This sender's mail has no unsubscribe link"),
-            (None, None) => Err("The sender's mail hasn't loaded"),
+            (Some(_), None) => Err(tr!("unsubscribe-why-sender-no-link")),
+            (None, None) => Err(tr!("unsubscribe-why-sender-not-loaded")),
         };
     }
     let positions = list.selected_positions();
     if positions.is_empty() {
-        return Err("Select a message");
+        return Err(tr!("unsubscribe-why-select"));
     }
     let mut loaded = false;
     for position in positions {
@@ -82,9 +82,9 @@ pub(crate) fn applies(state: &AppState) -> Result<(), &'static str> {
         }
     }
     Err(if loaded {
-        "The selected messages have no unsubscribe link"
+        tr!("unsubscribe-why-selected-no-link")
     } else {
-        "Some selected messages haven't loaded"
+        tr!("unsubscribe-why-selected-not-loaded")
     })
 }
 
@@ -165,26 +165,28 @@ impl Row {
         let host = |uri: &str| {
             links::target(uri)
                 .map(|target| links::display_host(&target.host))
-                .unwrap_or_else(|| "the sender".to_owned())
+                .unwrap_or_else(|| tr!("unsubscribe-host-fallback"))
         };
         match self.methods.best() {
-            Some(Method::OneClick) => format!(
-                "One click: Sealwax tells {}",
-                host(self.methods.one_click.as_deref().unwrap_or_default())
+            Some(Method::OneClick) => tr!(
+                "unsubscribe-how-one-click",
+                host = host(self.methods.one_click.as_deref().unwrap_or_default())
             ),
-            Some(Method::Mail) => format!(
-                "By email to {}",
-                self.methods
+            Some(Method::Mail) => tr!(
+                "unsubscribe-how-mail",
+                address = self
+                    .methods
                     .mailto
                     .as_ref()
                     .and_then(|mailto| mailto.to.first())
-                    .map_or("the list", String::as_str)
+                    .cloned()
+                    .unwrap_or_else(|| tr!("unsubscribe-list-fallback"))
             ),
-            Some(Method::Web) => format!(
-                "On {}'s page, in your browser",
-                host(self.methods.web.as_deref().unwrap_or_default())
+            Some(Method::Web) => tr!(
+                "unsubscribe-how-web",
+                host = host(self.methods.web.as_deref().unwrap_or_default())
             ),
-            None => "No way to unsubscribe that Sealwax can use".to_owned(),
+            None => tr!("unsubscribe-how-none"),
         }
     }
 
@@ -206,17 +208,16 @@ fn open(state: &Rc<AppState>, targets: Vec<UnsubscribeTarget>, offer: Option<Gro
         })
         .collect();
     let heading = match rows.as_slice() {
-        [row] => format!("Unsubscribe from {}?", row.name()),
-        rows => format!("Unsubscribe from {} senders?", rows.len()),
+        [row] => tr!("unsubscribe-heading-one", name = row.name()),
+        rows => tr!("unsubscribe-heading-many", count = rows.len()),
     };
     let body = if offer
         .as_ref()
         .is_some_and(|offer| !offer.actions.is_empty())
     {
-        "Sealwax contacts the sender only when you choose Unsubscribe."
+        tr!("unsubscribe-body-offer")
     } else {
-        "Sealwax contacts each sender only when you choose Unsubscribe. \
-         Mail you already have stays where it is."
+        tr!("unsubscribe-body")
     };
     let dialog = adw::AlertDialog::builder()
         .heading(heading)
@@ -225,8 +226,8 @@ fn open(state: &Rc<AppState>, targets: Vec<UnsubscribeTarget>, offer: Option<Gro
         .default_response("unsubscribe")
         .build();
     dialog.set_widget_name(DIALOG);
-    dialog.add_response("cancel", "Cancel");
-    dialog.add_response("unsubscribe", "Unsubscribe");
+    dialog.add_response("cancel", &tr!("dialog-cancel"));
+    dialog.add_response("unsubscribe", &tr!("unsubscribe-confirm"));
     dialog.set_response_appearance("unsubscribe", adw::ResponseAppearance::Suggested);
     let in_app = rows.iter().any(Row::in_app);
     dialog.set_response_enabled("unsubscribe", in_app);
@@ -240,9 +241,12 @@ fn open(state: &Rc<AppState>, targets: Vec<UnsubscribeTarget>, offer: Option<Gro
         let mut subtitle = row.how();
         if let Some((_, at)) = row.target.unsubscribed
             && let Ok(when) = glib::DateTime::from_unix_local(at)
-            && let Ok(day) = when.format("%e %B %Y")
         {
-            subtitle = format!("Unsubscribed on {}. {subtitle}", day.trim());
+            subtitle = tr!(
+                "unsubscribe-row-done",
+                day = crate::dates::long_date(&when),
+                how = subtitle.as_str()
+            );
         }
         let item = adw::ActionRow::builder()
             .title(glib::markup_escape_text(&row.name()))
@@ -252,7 +256,7 @@ fn open(state: &Rc<AppState>, targets: Vec<UnsubscribeTarget>, offer: Option<Gro
             && let Some(uri) = row.methods.web.clone()
         {
             let button = gtk::Button::builder()
-                .label("Open Page")
+                .label(tr!("unsubscribe-open-page"))
                 .valign(gtk::Align::Center)
                 .build();
             button.set_widget_name(&format!("unsubscribe-open-{index}"));
@@ -305,16 +309,14 @@ fn then_row(
     offer: &GroupOffer,
     in_app: bool,
 ) -> (adw::ComboRow, Vec<ActionId>) {
-    let choices: Vec<&str> = std::iter::once("Keep")
+    let choices: Vec<String> = std::iter::once(tr!("unsubscribe-then-keep"))
         .chain(offer.actions.iter().map(|id| match id {
-            ActionId::Archive => "Archive",
-            _ => "Delete",
+            ActionId::Archive => tr!("unsubscribe-then-archive"),
+            _ => tr!("unsubscribe-then-delete"),
         }))
         .collect();
-    let title = match offer.count {
-        1 => "Their message here".to_owned(),
-        count => format!("Their {count} messages here"),
-    };
+    let choices: Vec<&str> = choices.iter().map(String::as_str).collect();
+    let title = tr!("unsubscribe-then-title", count = offer.count);
     let row = adw::ComboRow::builder()
         .title(title)
         .model(&gtk::StringList::new(&choices))
@@ -382,12 +384,10 @@ fn run(state: &Rc<AppState>, rows: Rc<Vec<Row>>) {
         }
         if let Some(state) = weak.upgrade() {
             let text = match (done, failed) {
-                (1, 0) => "Unsubscribed".to_owned(),
-                (done, 0) => format!("Unsubscribed from {done} senders"),
-                (0, _) => "Not unsubscribed: it didn't go through. Try again later.".to_owned(),
-                (done, failed) => format!(
-                    "Unsubscribed from {done}; {failed} didn't go through. Try those again later."
-                ),
+                (1, 0) => tr!("unsubscribe-toast-one"),
+                (done, 0) => tr!("unsubscribe-toast-many", count = done),
+                (0, _) => tr!("unsubscribe-toast-failed"),
+                (done, failed) => tr!("unsubscribe-toast-some", done = done, failed = failed),
             };
             state.show_toast(&adw::Toast::new(&text), false);
         }

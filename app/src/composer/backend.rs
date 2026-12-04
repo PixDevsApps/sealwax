@@ -96,7 +96,7 @@ pub(crate) trait Backend {
     /// an error says why it can't be used.
     fn html_signature(&self, path: String, domain: String) -> Local<Result<HtmlSignature, String>> {
         let _ = (path, domain);
-        Box::pin(async { Err("HTML signatures need the mail store".to_owned()) })
+        Box::pin(async { Err(tr!("composer-signature-needs-store")) })
     }
 }
 

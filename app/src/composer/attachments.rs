@@ -304,7 +304,7 @@ impl Tray {
             gtk::Label::builder()
                 .label(match size {
                     Some(size) => glib::format_size(size).to_string(),
-                    None => "Adding…".to_owned(),
+                    None => tr!("composer-attachment-adding"),
                 })
                 .xalign(0.0)
                 .build(),
@@ -319,12 +319,15 @@ impl Tray {
         let remove = classed(
             gtk::Button::builder()
                 .icon_name("window-close-symbolic")
-                .tooltip_text("Remove attachment")
+                .tooltip_text(tr!("composer-attachment-remove"))
                 .valign(gtk::Align::Center)
                 .build(),
             &["sw-icon-button", "sw-composer-attachment-remove"],
         );
-        remove.update_property(&[gtk::accessible::Property::Label(&format!("Remove {name}"))]);
+        remove.update_property(&[gtk::accessible::Property::Label(&tr!(
+            "composer-attachment-remove-named",
+            name = name
+        ))]);
         let weak = Rc::downgrade(self);
         remove.connect_clicked(move |_| {
             if let Some(tray) = weak.upgrade() {

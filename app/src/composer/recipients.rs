@@ -113,8 +113,9 @@ pub(crate) struct RecipientField {
 }
 
 impl RecipientField {
-    /// `label` ("To"), `name` the widget names' prefix (`composer-to`).
-    pub(crate) fn new(label: &str, name: &str) -> Rc<Self> {
+    /// `label` ("To"), `accessible` its entry's name for screen readers ("To recipients"),
+    /// `name` the widget names' prefix (`composer-to`).
+    pub(crate) fn new(label: &str, accessible: &str, name: &str) -> Rc<Self> {
         let caption = classed(
             gtk::Label::builder()
                 .label(label)
@@ -135,9 +136,7 @@ impl RecipientField {
             ),
             &format!("{name}-entry"),
         );
-        entry.update_property(&[gtk::accessible::Property::Label(&format!(
-            "{label} recipients"
-        ))]);
+        entry.update_property(&[gtk::accessible::Property::Label(accessible)]);
         let wrap = adw::WrapBox::builder()
             .child_spacing(4)
             .line_spacing(4)
@@ -648,7 +647,7 @@ fn chip(address: &Address, valid: bool, name: &str) -> gtk::Box {
         classed(
             gtk::Button::builder()
                 .icon_name("window-close-symbolic")
-                .tooltip_text(format!("Remove {shown}"))
+                .tooltip_text(tr!("composer-chip-remove", name = shown.as_str()))
                 .valign(gtk::Align::Center)
                 // A Tab stop, so any chip can go from the keyboard (Backspace removes only the
                 // last); a click leaves the focus in the entry.
@@ -658,7 +657,10 @@ fn chip(address: &Address, valid: bool, name: &str) -> gtk::Box {
         ),
         &format!("{name}-remove"),
     );
-    remove.update_property(&[gtk::accessible::Property::Label(&format!("Remove {shown}"))]);
+    remove.update_property(&[gtk::accessible::Property::Label(&tr!(
+        "composer-chip-remove",
+        name = shown.as_str()
+    ))]);
     let chip = named(
         classed(
             gtk::Box::builder()
@@ -680,7 +682,7 @@ fn chip(address: &Address, valid: bool, name: &str) -> gtk::Box {
     chip.set_tooltip_text(Some(&if valid {
         full
     } else {
-        format!("{full}: not a valid address")
+        tr!("composer-chip-invalid", address = full.as_str())
     }));
     chip.append(&avatar);
     chip.append(&label);
@@ -712,13 +714,13 @@ fn suggestion_row(suggestion: &Suggestion, query: &str) -> gtk::Box {
             .build(),
         &["sw-composer-suggestion-name"],
     );
-    let messages = match suggestion.messages {
-        1 => "1 message".to_owned(),
-        count => format!("{count} messages"),
-    };
     let detail = classed(
         gtk::Label::builder()
-            .label(format!("{} · {messages}", address.email))
+            .label(tr!(
+                "composer-suggestion-detail",
+                address = address.email.as_str(),
+                count = suggestion.messages
+            ))
             .xalign(0.0)
             .ellipsize(gtk::pango::EllipsizeMode::End)
             .build(),

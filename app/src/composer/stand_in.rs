@@ -121,7 +121,7 @@ impl StandIn {
             message_id: message_id(&from.email),
             ..Draft::default()
         };
-        let mut title = "New message".to_owned();
+        let mut title = tr!("composer-new-message");
         let id = match request {
             ComposeRequest::New { .. } => self.next_id(),
             ComposeRequest::Mailto(mailto) => {
@@ -141,11 +141,10 @@ impl StandIn {
             }
             ComposeRequest::Reply { message, kind } => {
                 title = match kind {
-                    ReplyKind::Reply => "Reply",
-                    ReplyKind::ReplyAll => "Reply all",
-                    ReplyKind::Forward => "Forward",
-                }
-                .to_owned();
+                    ReplyKind::Reply => tr!("composer-title-reply"),
+                    ReplyKind::ReplyAll => tr!("composer-title-reply-all"),
+                    ReplyKind::Forward => tr!("composer-title-forward"),
+                };
                 stand_in_reply(&mut draft, message, kind, "");
                 self.next_id()
             }
@@ -155,22 +154,21 @@ impl StandIn {
                 kind,
             } => {
                 title = match kind {
-                    ReplyKind::ReplyAll => "Reply all",
-                    _ => "Reply",
-                }
-                .to_owned();
+                    ReplyKind::ReplyAll => tr!("composer-title-reply-all"),
+                    _ => tr!("composer-title-reply"),
+                };
                 stand_in_reply(&mut draft, message, kind, &text);
                 self.next_id()
             }
             ComposeRequest::Draft(id) => {
-                title = "Draft".to_owned();
+                title = tr!("composer-title-draft");
                 if let Some(stored) = self.draft(id) {
                     draft = stored;
                 }
                 id
             }
             ComposeRequest::ForwardAsAttachment(messages) => {
-                title = "Forward".to_owned();
+                title = tr!("composer-title-forward");
                 draft.subject = sealwax_domain::compose::reply::forward_subjects(
                     "The quarterly figures",
                     messages.len(),
@@ -178,7 +176,7 @@ impl StandIn {
                 self.next_id()
             }
             ComposeRequest::ServerDraft(_) => {
-                title = "Draft".to_owned();
+                title = tr!("composer-title-draft");
                 draft.subject = "Notes for Thursday".to_owned();
                 draft.html =
                     "<div>A draft written elsewhere (a stand-in until phase B).</div>".to_owned();
@@ -192,7 +190,7 @@ impl StandIn {
 impl Backend for StandIn {
     fn prepare(&self, request: ComposeRequest) -> Local<Result<Prepared, String>> {
         let Some(state) = self.state.upgrade() else {
-            return Box::pin(async { Err("Sealwax is quitting".to_owned()) });
+            return Box::pin(async { Err(tr!("composer-error-quitting")) });
         };
         let mailbox = state.mailbox();
         let ready = mailbox.wait_ready();
@@ -211,13 +209,13 @@ impl Backend for StandIn {
         Box::pin(async move {
             ready.await;
             let Some(state) = me.upgrade() else {
-                return Err("Sealwax is quitting".to_owned());
+                return Err(tr!("composer-error-quitting"));
             };
             let accounts = state.mailbox().accounts();
             let account = wanted
                 .and_then(|id| accounts.iter().find(|account| account.id == id))
                 .or_else(|| accounts.first())
-                .ok_or_else(|| "There's no account to send from. Add one first.".to_owned())?;
+                .ok_or_else(|| tr!("composer-error-no-account"))?;
             let mut senders = vec![Sender {
                 account: account.id,
                 label: account.name.clone(),

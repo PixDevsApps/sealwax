@@ -188,9 +188,21 @@ fn pseudo_text(text: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
-/// A pseudo-locale message: in brackets, about a third longer, as many translations are.
+/// A pseudo-locale message: in brackets, about a third longer, as many translations are. A
+/// message inside it (a variable holding another message, already lengthened) doesn't count
+/// again, so nesting doesn't lengthen a line more than a translation would.
 fn pseudo_wrap(text: &str) -> String {
-    let padding = (text.chars().count() * 3 / 10).max(1);
+    let mut depth = 0_usize;
+    let mut own = 0;
+    for c in text.chars() {
+        match c {
+            '[' => depth += 1,
+            ']' => depth = depth.saturating_sub(1),
+            _ if depth == 0 => own += 1,
+            _ => {}
+        }
+    }
+    let padding = (own * 3 / 10).max(1);
     format!("[{text} {}]", "~".repeat(padding))
 }
 

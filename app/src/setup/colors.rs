@@ -13,9 +13,6 @@ use sealwax_domain::account::AccountColor;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-/// What a screen reader and the tooltip call the swatch without a colour.
-const NONE_TITLE: &str = "No colour";
-
 pub(super) struct ColorChoice {
     pub(super) root: gtk::Box,
     swatches: Vec<(Option<AccountColor>, gtk::Button)>,
@@ -26,8 +23,19 @@ pub(super) struct ColorChoice {
     on_enter: RefCell<Option<Rc<dyn Fn()>>>,
 }
 
-fn title(color: Option<AccountColor>) -> &'static str {
-    color.map_or(NONE_TITLE, AccountColor::title)
+/// What a screen reader and the tooltip call a swatch; "No colour" for the one without a colour.
+fn title(color: Option<AccountColor>) -> String {
+    match color {
+        None => tr!("setup-color-none"),
+        Some(AccountColor::Rose) => tr!("setup-color-rose"),
+        Some(AccountColor::Clay) => tr!("setup-color-clay"),
+        Some(AccountColor::Olive) => tr!("setup-color-olive"),
+        Some(AccountColor::Sage) => tr!("setup-color-sage"),
+        Some(AccountColor::Teal) => tr!("setup-color-teal"),
+        Some(AccountColor::Slate) => tr!("setup-color-slate"),
+        Some(AccountColor::Iris) => tr!("setup-color-iris"),
+        Some(AccountColor::Mauve) => tr!("setup-color-mauve"),
+    }
 }
 
 fn swatch(prefix: &str, color: Option<AccountColor>) -> gtk::Button {
@@ -55,7 +63,7 @@ fn swatch(prefix: &str, color: Option<AccountColor>) -> gtk::Button {
         Some(color) => button.add_css_class(&format!("sw-account-{}", color.name())),
         None => button.add_css_class("sw-setup-swatch-none"),
     }
-    button.update_property(&[gtk::accessible::Property::Label(title(color))]);
+    button.update_property(&[gtk::accessible::Property::Label(&title(color))]);
     button
 }
 
@@ -192,6 +200,6 @@ impl ColorChoice {
                 button.grab_focus();
             }
         }
-        self.shown.set_label(title(color));
+        self.shown.set_label(&title(color));
     }
 }

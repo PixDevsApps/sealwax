@@ -90,26 +90,6 @@ pub enum NameProblem {
     Hidden,
 }
 
-impl NameProblem {
-    /// What the dialog says.
-    pub fn message(self) -> String {
-        match self {
-            NameProblem::Empty => "Type a name for the folder.".to_owned(),
-            NameProblem::Delimiter(delimiter) => format!(
-                "A folder name can't contain “{delimiter}”: it separates folders on this account."
-            ),
-            NameProblem::Wildcard => "A folder name can't contain “*” or “%”.".to_owned(),
-            NameProblem::Control => "A folder name can't contain a line break.".to_owned(),
-            NameProblem::Taken => "There is a folder with this name here already.".to_owned(),
-            NameProblem::Hidden => {
-                "Sealwax hides folders with this name: other mail programs keep their own \
-                 things in them."
-                    .to_owned()
-            }
-        }
-    }
-}
-
 /// Where a typed name would go.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Placement<'a> {
@@ -274,15 +254,5 @@ mod tests {
             Ok("Sync Issues".into())
         );
         assert_eq!(*seen.borrow(), ["sync issues", "Kunder/Sync Issues"]);
-        for problem in [
-            NameProblem::Empty,
-            NameProblem::Delimiter('.'),
-            NameProblem::Wildcard,
-            NameProblem::Control,
-            NameProblem::Taken,
-            NameProblem::Hidden,
-        ] {
-            assert!(problem.message().ends_with('.'), "{problem:?}");
-        }
     }
 }

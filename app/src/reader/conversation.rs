@@ -91,20 +91,17 @@ pub(super) fn reveal(fold: Range<usize>) -> Range<usize> {
 
 /// "1 earlier message", "138 earlier messages".
 pub(super) fn fold_text(count: usize) -> String {
-    if count == 1 {
-        "1 earlier message".to_owned()
-    } else {
-        format!("{count} earlier messages")
-    }
+    tr!("reader-fold", count = count)
+}
+
+/// What a screen reader says for the fold: "3 earlier messages, folded; show them".
+pub(super) fn fold_label(count: usize) -> String {
+    tr!("reader-fold-label", count = count)
 }
 
 /// "Conversation, 12 messages", for screen readers.
 pub(super) fn size_text(count: usize) -> String {
-    if count == 1 {
-        "1 message".to_owned()
-    } else {
-        format!("{count} messages")
-    }
+    tr!("reader-conversation-size", count = count)
 }
 
 /// An expanded HTML body: its frame on the page, the box that keeps its height, and the view it
@@ -318,9 +315,10 @@ impl Page {
 /// The page's top: the subject as the conversation's heading (the selected message's subject).
 pub(super) fn heading(subject: &str) -> gtk::Label {
     let subject = subject.trim();
+    let no_subject = tr!("reader-no-subject");
     let heading = gtk::Label::builder()
         .label(if subject.is_empty() {
-            "(No subject)"
+            no_subject.as_str()
         } else {
             subject
         })
@@ -416,8 +414,11 @@ pub(super) fn fill_row(row: &gtk::Button, summary: &MessageSummary, now: i64) {
 
 /// What a screen reader says for a collapsed row: the sender, the time, unread, collapsed.
 pub(super) fn row_label(sender: &str, time: &str, unread: bool) -> String {
-    let unread = if unread { ", unread" } else { "" };
-    format!("{sender}, {time}{unread}, collapsed")
+    if unread {
+        tr!("reader-row-label-unread", sender = sender, time = time)
+    } else {
+        tr!("reader-row-label", sender = sender, time = time)
+    }
 }
 
 /// The row that stands for folded messages.
@@ -441,10 +442,7 @@ pub(super) fn fold_row(count: usize) -> gtk::Button {
         .css_classes(["flat", "sw-reader-fold"])
         .build();
     row.set_widget_name("reader-fold");
-    row.update_property(&[gtk::accessible::Property::Label(&format!(
-        "{}, folded; show them",
-        fold_text(count)
-    ))]);
+    row.update_property(&[gtk::accessible::Property::Label(&fold_label(count))]);
     row
 }
 

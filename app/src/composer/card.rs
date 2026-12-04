@@ -82,14 +82,19 @@ const FORMAT_GROUPS: [&[(ActionId, &[&str])]; 2] = [
     ],
 ];
 
-/// The paragraph styles: WebKit's FormatBlock tag and the menu's name.
-pub(crate) const STYLES: [(&str, &str); 5] = [
-    ("p", "Paragraph"),
-    ("h1", "Heading 1"),
-    ("h2", "Heading 2"),
-    ("h3", "Heading 3"),
-    ("pre", "Preformatted"),
-];
+/// The paragraph styles: WebKit's FormatBlock tags, in the menu's order.
+pub(crate) const STYLES: [&str; 5] = ["p", "h1", "h2", "h3", "pre"];
+
+/// The menu's name for a paragraph style: Paragraph for a tag that isn't one of [`STYLES`].
+fn style_name(tag: &str) -> String {
+    match tag {
+        "h1" => tr!("composer-style-heading-1"),
+        "h2" => tr!("composer-style-heading-2"),
+        "h3" => tr!("composer-style-heading-3"),
+        "pre" => tr!("composer-style-preformatted"),
+        _ => tr!("composer-style-paragraph"),
+    }
+}
 
 /// Whether a composer runs `id`: the Keyboard Shortcuts dialog lists its commands as built
 /// though the main window's action set doesn't run them.
@@ -298,7 +303,7 @@ impl Composer {
             root,
             dock: dock.downgrade(),
             state: Cell::new(CardState::Open),
-            request_title: RefCell::new("New message".to_owned()),
+            request_title: RefCell::new(tr!("composer-new-message")),
             return_focus: RefCell::new(return_focus),
             focus_on_ready: Cell::new(focus),
             html_signature_due: Cell::new(false),
@@ -585,13 +590,18 @@ fn build(editor: &Editor, keymap: &Keymap) -> (gtk::Box, Widgets) {
     // The header: the title, the From chip, Attach and Discard, then Minimize, Expand and Close.
     let title = named(
         classed(
-            gtk::Label::builder().label("New message").build(),
+            gtk::Label::builder()
+                .label(tr!("composer-new-message"))
+                .build(),
             &["sw-composer-title"],
         ),
         "composer-title",
     );
     let dot = classed(gtk::Label::new(Some("·")), &["sw-composer-dot"]);
-    let from_caption = classed(gtk::Label::new(Some("From")), &["sw-composer-from-caption"]);
+    let from_caption = classed(
+        gtk::Label::new(Some(&tr!("composer-from"))),
+        &["sw-composer-from-caption"],
+    );
     let from_label = classed(
         gtk::Label::builder()
             .ellipsize(gtk::pango::EllipsizeMode::End)
@@ -612,7 +622,7 @@ fn build(editor: &Editor, keymap: &Keymap) -> (gtk::Box, Widgets) {
             .build(),
         &["sw-composer-from-list"],
     );
-    from_list.update_property(&[gtk::accessible::Property::Label("Senders")]);
+    from_list.update_property(&[gtk::accessible::Property::Label(&tr!("composer-senders"))]);
     let from = named(
         classed(
             gtk::MenuButton::builder()
@@ -623,7 +633,7 @@ fn build(editor: &Editor, keymap: &Keymap) -> (gtk::Box, Widgets) {
                         .has_arrow(false)
                         .build(),
                 )
-                .tooltip_text("Send from")
+                .tooltip_text(tr!("composer-send-from"))
                 .valign(gtk::Align::Center)
                 .sensitive(false)
                 .build(),
@@ -631,7 +641,7 @@ fn build(editor: &Editor, keymap: &Keymap) -> (gtk::Box, Widgets) {
         ),
         "composer-from",
     );
-    from.update_property(&[gtk::accessible::Property::Label("Send from")]);
+    from.update_property(&[gtk::accessible::Property::Label(&tr!("composer-send-from"))]);
     let attach = named(
         icon_button(
             &["mail-attachment-symbolic", "paperclip-symbolic"],
@@ -677,22 +687,22 @@ fn build(editor: &Editor, keymap: &Keymap) -> (gtk::Box, Widgets) {
     let minimize = named(
         icon_button(
             &["window-minimize-symbolic", "go-down-symbolic"],
-            "Minimize",
+            &tr!("composer-minimize"),
         ),
         "composer-minimize",
     );
     let expand = named(
-        icon_button(&["view-fullscreen-symbolic"], "Expand"),
+        icon_button(&["view-fullscreen-symbolic"], &tr!("composer-expand")),
         "composer-expand",
     );
     let close = named(
-        icon_button(&["window-close-symbolic"], "Save and close"),
+        icon_button(&["window-close-symbolic"], &tr!("composer-save-and-close")),
         "composer-close",
     );
     close.set_tooltip_text(Some(&crate::reader::tooltip(
         keymap,
         ActionId::CloseComposer,
-        "Save and close",
+        &tr!("composer-save-and-close"),
         None,
     )));
     let header_end = gtk::Box::builder()
@@ -726,13 +736,25 @@ fn build(editor: &Editor, keymap: &Keymap) -> (gtk::Box, Widgets) {
     ];
 
     // The fields.
-    let to = RecipientField::new("To", "composer-to");
-    let cc = RecipientField::new("Cc", "composer-cc");
-    let bcc = RecipientField::new("Bcc", "composer-bcc");
+    let to = RecipientField::new(
+        &tr!("composer-field-to"),
+        &tr!("composer-field-to-recipients"),
+        "composer-to",
+    );
+    let cc = RecipientField::new(
+        &tr!("composer-field-cc"),
+        &tr!("composer-field-cc-recipients"),
+        "composer-cc",
+    );
+    let bcc = RecipientField::new(
+        &tr!("composer-field-bcc"),
+        &tr!("composer-field-bcc-recipients"),
+        "composer-bcc",
+    );
     let cc_button = named(
         classed(
             gtk::Button::builder()
-                .label("Cc · Bcc")
+                .label(tr!("composer-cc-bcc"))
                 .tooltip_text(ActionId::ShowCcBcc.title())
                 .valign(gtk::Align::Center)
                 .build(),
@@ -751,7 +773,7 @@ fn build(editor: &Editor, keymap: &Keymap) -> (gtk::Box, Widgets) {
         ),
         "composer-subject",
     );
-    subject.update_property(&[gtk::accessible::Property::Label("Subject")]);
+    subject.update_property(&[gtk::accessible::Property::Label(&tr!("composer-subject"))]);
     let subject_row = classed(
         gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
@@ -760,7 +782,7 @@ fn build(editor: &Editor, keymap: &Keymap) -> (gtk::Box, Widgets) {
     );
     subject_row.append(&classed(
         gtk::Label::builder()
-            .label("Subject")
+            .label(tr!("composer-subject"))
             .xalign(0.0)
             .width_request(LABEL_WIDTH)
             .build(),
@@ -779,7 +801,7 @@ fn build(editor: &Editor, keymap: &Keymap) -> (gtk::Box, Widgets) {
     fields.append(&subject_row);
 
     // The toolbar.
-    let style_label = gtk::Label::new(Some("Paragraph"));
+    let style_label = gtk::Label::new(Some(&tr!("composer-style-paragraph")));
     let style_box = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
         .spacing(6)
@@ -796,10 +818,10 @@ fn build(editor: &Editor, keymap: &Keymap) -> (gtk::Box, Widgets) {
             .build(),
         &["menu", "sw-composer-styles"],
     );
-    for (tag, name) in STYLES {
+    for tag in STYLES {
         let button = named(
             classed(
-                gtk::Button::builder().label(name).build(),
+                gtk::Button::builder().label(style_name(tag)).build(),
                 &["flat", "sw-composer-style"],
             ),
             &format!("composer-style-{tag}"),
@@ -816,13 +838,13 @@ fn build(editor: &Editor, keymap: &Keymap) -> (gtk::Box, Widgets) {
             gtk::MenuButton::builder()
                 .child(&style_box)
                 .popover(&style_popover)
-                .tooltip_text("Paragraph style")
+                .tooltip_text(tr!("composer-paragraph-style"))
                 .build(),
             &["sw-composer-style-button"],
         ),
         "composer-style",
     );
-    style.update_property(&[gtk::accessible::Property::Label("Paragraph style")]);
+    style.update_property(&[gtk::accessible::Property::Label(&tr!("composer-paragraph-style"))]);
     let toolbar = classed(
         gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
@@ -856,7 +878,7 @@ fn build(editor: &Editor, keymap: &Keymap) -> (gtk::Box, Widgets) {
         .orientation(gtk::Orientation::Horizontal)
         .spacing(6)
         .build();
-    undo_box.append(&gtk::Label::new(Some("Undo")));
+    undo_box.append(&gtk::Label::new(Some(&tr!("composer-undo"))));
     undo_box.append(&classed(
         gtk::Label::new(Some(&key_text(keymap, ActionId::ComposerUndo))),
         &["sw-composer-key-hint"],
@@ -943,7 +965,7 @@ fn build(editor: &Editor, keymap: &Keymap) -> (gtk::Box, Widgets) {
         .spacing(8)
         .build();
     send_box.append(&classed(
-        gtk::Label::new(Some("Send")),
+        gtk::Label::new(Some(&tr!("composer-send"))),
         &["sw-composer-send-label"],
     ));
     send_box.append(&classed(
@@ -966,7 +988,7 @@ fn build(editor: &Editor, keymap: &Keymap) -> (gtk::Box, Widgets) {
         ),
         "composer-send",
     );
-    send.update_property(&[gtk::accessible::Property::Label("Send")]);
+    send.update_property(&[gtk::accessible::Property::Label(&tr!("composer-send"))]);
     send.set_action_name(Some(&ActionId::Send.detailed_name()));
     let footer = classed(
         gtk::Box::builder()
@@ -1263,21 +1285,21 @@ impl Inner {
         for tool in &self.widgets.header_tools {
             tool.set_visible(!minimized);
         }
-        let (icons, label): (&[&str], &str) = if minimized {
-            (&["go-up-symbolic"], "Restore")
+        let (icons, label): (&[&str], String) = if minimized {
+            (&["go-up-symbolic"], tr!("composer-restore"))
         } else {
             (
                 &["window-minimize-symbolic", "go-down-symbolic"],
-                "Minimize",
+                tr!("composer-minimize"),
             )
         };
-        set_icon(&self.widgets.minimize, icons, label);
-        let (icons, label): (&[&str], &str) = if state == CardState::Expanded {
-            (&["view-restore-symbolic"], "Shrink")
+        set_icon(&self.widgets.minimize, icons, &label);
+        let (icons, label): (&[&str], String) = if state == CardState::Expanded {
+            (&["view-restore-symbolic"], tr!("composer-shrink"))
         } else {
-            (&["view-fullscreen-symbolic"], "Expand")
+            (&["view-fullscreen-symbolic"], tr!("composer-expand"))
         };
-        set_icon(&self.widgets.expand, icons, label);
+        set_icon(&self.widgets.expand, icons, &label);
         for (class, on) in [
             ("sw-composer-minimized", minimized),
             ("sw-composer-expanded", state == CardState::Expanded),
@@ -1343,7 +1365,7 @@ impl Inner {
             ComposeRequest::Reply { .. }
             | ComposeRequest::QuickReply { .. }
             | ComposeRequest::ServerDraft(_) => {
-                self.widgets.loading.set_label("Getting the message…");
+                self.widgets.loading.set_label(&tr!("composer-getting-message"));
             }
             ComposeRequest::New { .. } => self.fresh.set(true),
             _ => {}
@@ -1356,16 +1378,11 @@ impl Inner {
                 return;
             }
             (Ok(_), None) => {
-                self.show_problem(
-                    "The composer can't open safely: its content filter didn't compile.",
-                );
+                self.show_problem(&tr!("composer-unsafe-filter"));
                 return;
             }
             (Ok(_), Some(_)) if !crate::webview::web_views_allowed().await => {
-                self.show_problem(
-                    "The composer can't open safely: in this Flatpak WebKit can't keep it in a \
-                     sandbox of its own.",
-                );
+                self.show_problem(&tr!("composer-unsafe-sandbox"));
                 return;
             }
             (Ok(prepared), Some(filter)) => {
@@ -1476,7 +1493,7 @@ impl Inner {
             let tooltip = if available {
                 id.title()
             } else {
-                crate::pgp::unavailable().to_owned()
+                crate::pgp::unavailable()
             };
             button.set_tooltip_text(Some(&tooltip));
         }
@@ -1624,19 +1641,15 @@ impl Inner {
             buttons.push((button, candidate.fingerprint.clone()));
         }
         let dialog = adw::AlertDialog::builder()
-            .heading(format!("Which key for {address}?"))
-            .body(
-                "Your GnuPG keyring has more than one key for this address, and hasn't \
-                 verified any of them. Check the fingerprint with the recipient before you \
-                 choose.",
-            )
+            .heading(tr!("composer-pick-key-heading", address = address))
+            .body(tr!("composer-pick-key-body"))
             .extra_child(&list)
             .default_response("use")
             .close_response("cancel")
             .build();
         dialog.set_widget_name("composer-pick-key-dialog");
-        dialog.add_response("cancel", "Cancel");
-        dialog.add_response("use", "Use This Key");
+        dialog.add_response("cancel", &tr!("dialog-cancel"));
+        dialog.add_response("use", &tr!("composer-pick-key-use"));
         dialog.set_response_appearance("use", adw::ResponseAppearance::Suggested);
         let window = self.window();
         let answer = dialog.choose_future(window.as_ref()).await;
@@ -1653,7 +1666,7 @@ impl Inner {
     /// Attaches the user's public key (Attach My Public Key).
     async fn attach_public_key(self: Rc<Self>) {
         let Some(blobs) = self.backend.blobs() else {
-            self.toast("Your key can't be attached until the mail store is open");
+            self.toast(&tr!("composer-key-store-closed"));
             return;
         };
         let Some(from) = self.collect_fields().map(|draft| draft.from.email) else {
@@ -1674,7 +1687,7 @@ impl Inner {
             attachments::add_bytes(blobs, name.clone(), "application/pgp-keys".to_owned(), key),
             move |name, _| {
                 if let Some(inner) = weak.upgrade() {
-                    inner.toast(&format!("Couldn't attach {name}"));
+                    inner.toast(&tr!("composer-attach-failed", name = name));
                 }
             },
         );
@@ -1801,14 +1814,12 @@ impl Inner {
                     inner.changed();
                 }
                 Err(why) => {
-                    let plain = if sender.signature.is_some() {
-                        "the plain one is used"
+                    let text = if sender.signature.is_some() {
+                        tr!("composer-signature-failed-plain", why = why)
                     } else {
-                        "the message has none"
+                        tr!("composer-signature-failed-none", why = why)
                     };
-                    inner.toast(&format!(
-                        "The HTML signature can't be used: {why}; {plain}"
-                    ));
+                    inner.toast(&text);
                 }
             }
         });
@@ -1840,7 +1851,7 @@ impl Inner {
                 data,
             } => {
                 let Some(blobs) = self.backend.blobs() else {
-                    self.toast("Attachments can't be added until the mail store is open");
+                    self.toast(&tr!("composer-attachments-store-closed"));
                     return;
                 };
                 let weak = Rc::downgrade(self);
@@ -1849,7 +1860,7 @@ impl Inner {
                     attachments::add_base64(blobs, name, mime_type, data),
                     move |name, _| {
                         if let Some(inner) = weak.upgrade() {
-                            inner.toast(&format!("Couldn't attach {name}"));
+                            inner.toast(&tr!("composer-attach-failed", name = name));
                         }
                     },
                 );
@@ -1866,7 +1877,7 @@ impl Inner {
             EditorEvent::Problem(problem) => tracing::info!("composer: {problem}"),
             EditorEvent::Crashed => {
                 self.loaded.set(false);
-                self.toast("The editor stopped; the draft as last saved is kept");
+                self.toast(&tr!("composer-editor-stopped"));
             }
         }
     }
@@ -1929,11 +1940,9 @@ impl Inner {
                 button.remove_css_class("sw-pressed");
             }
         }
-        let name = STYLES
-            .iter()
-            .find(|(tag, _)| *tag == state.block)
-            .map_or("Paragraph", |(_, name)| name);
-        self.widgets.style_label.set_label(name);
+        self.widgets
+            .style_label
+            .set_label(&style_name(&state.block));
     }
 
     fn run(self: &Rc<Self>, id: ActionId) {
@@ -2004,7 +2013,7 @@ impl Inner {
     }
 
     fn set_style(&self, tag: &str) {
-        if STYLES.iter().any(|(known, _)| *known == tag) {
+        if STYLES.contains(&tag) {
             self.editor.command_with("FormatBlock", tag);
             self.editor.view().grab_focus();
         }
@@ -2090,12 +2099,14 @@ impl Inner {
                     .and_then(|now| now.format("%H:%M"))
                     .map(|time| time.to_string())
                     .unwrap_or_default();
-                self.widgets.saved.set_label(&format!("Draft saved {time}"));
+                self.widgets
+                    .saved
+                    .set_label(&tr!("composer-draft-saved", time = time));
                 self.widgets.saved.set_visible(true);
             }
             Err(problem) => {
                 tracing::warn!("composer: the draft could not be saved: {problem}");
-                self.widgets.saved.set_label("Draft not saved");
+                self.widgets.saved.set_label(&tr!("composer-draft-not-saved"));
                 self.widgets.saved.set_visible(true);
             }
         }
@@ -2173,7 +2184,7 @@ impl Inner {
 
     fn store_image(self: &Rc<Self>, token: String, mime_type: String, data: String, name: String) {
         let Some(blobs) = self.backend.blobs() else {
-            self.toast("Images can't be added until the mail store is open");
+            self.toast(&tr!("composer-images-store-closed"));
             return;
         };
         if !self.adopting.borrow_mut().insert(token.clone()) {
@@ -2207,7 +2218,7 @@ impl Inner {
                     inner.update_size();
                     inner.changed();
                 }
-                _ => inner.toast("Couldn't add the image"),
+                _ => inner.toast(&tr!("composer-image-failed")),
             }
         });
     }
@@ -2217,7 +2228,7 @@ impl Inner {
             Some(paths) => paths,
             None => {
                 let dialog = gtk::FileDialog::builder()
-                    .title("Attach Files")
+                    .title(tr!("composer-attach-files"))
                     .modal(true)
                     .build();
                 let window = self.window();
@@ -2238,7 +2249,7 @@ impl Inner {
             return;
         }
         let Some(blobs) = self.backend.blobs() else {
-            self.toast("Attachments can't be added until the mail store is open");
+            self.toast(&tr!("composer-attachments-store-closed"));
             return;
         };
         for path in paths {
@@ -2252,7 +2263,7 @@ impl Inner {
                 attachments::add_path(blobs.clone(), path),
                 move |name, _| {
                     if let Some(inner) = weak.upgrade() {
-                        inner.toast(&format!("Couldn't attach {name}"));
+                        inner.toast(&tr!("composer-attach-failed", name = name));
                     }
                 },
             );
@@ -2279,7 +2290,7 @@ impl Inner {
             return;
         }
         let Some(blobs) = self.backend.blobs() else {
-            self.toast("Images can't be added until the mail store is open");
+            self.toast(&tr!("composer-images-store-closed"));
             return;
         };
         for path in paths {
@@ -2310,7 +2321,7 @@ impl Inner {
                         ));
                         inner.update_size();
                     }
-                    Err(_) => inner.toast("Couldn't add the image"),
+                    Err(_) => inner.toast(&tr!("composer-image-failed")),
                 }
             });
         }
@@ -2322,11 +2333,10 @@ impl Inner {
         let over = self.limit.get().filter(|limit| size > *limit);
         match over {
             Some(limit) => {
-                self.widgets.warning.set_label(&format!(
-                    "Too large to send: {} with attachments; this account's server takes at \
-                     most {}",
-                    glib::format_size(size),
-                    glib::format_size(limit)
+                self.widgets.warning.set_label(&tr!(
+                    "composer-too-large-warning",
+                    size = glib::format_size(size).to_string(),
+                    limit = glib::format_size(limit).to_string()
                 ));
                 self.widgets.warning.set_visible(true);
             }
@@ -2365,35 +2375,32 @@ impl Inner {
             field.commit();
         }
         if fields.iter().any(|field| field.invalid() > 0) {
-            self.toast("Fix or remove the address marked in red first");
+            self.toast(&tr!("composer-fix-address"));
             return;
         }
         if fields.iter().all(|field| field.addresses().is_empty()) {
-            self.toast("Add a recipient first");
+            self.toast(&tr!("composer-add-recipient"));
             self.widgets.to.entry().grab_focus();
             return;
         }
         if self.widgets.tray.busy() > 0 {
-            self.toast("Wait until the attachments are added");
+            self.toast(&tr!("composer-wait-attachments"));
             return;
         }
         let Some(draft) = self.collect().await else {
             return;
         };
         if !sealwax_domain::address::is_sendable(&draft.from.email) {
-            self.toast(
-                "Not sent: Sealwax can't send from this From address yet (before the @ it may hold \
-                 only English letters, digits and symbols such as . _ + -)",
-            );
+            self.toast(&tr!("composer-from-unsendable"));
             return;
         }
         let size = mime::estimate(&draft);
         if let Some(limit) = self.limit.get().filter(|limit| size > *limit) {
             self.update_size();
-            self.toast(&format!(
-                "Not sent: {} is more than this account's server takes ({})",
-                glib::format_size(size),
-                glib::format_size(limit)
+            self.toast(&tr!(
+                "composer-not-sent-too-large",
+                size = glib::format_size(size).to_string(),
+                limit = glib::format_size(limit).to_string()
             ));
             return;
         }
@@ -2438,13 +2445,14 @@ impl Inner {
             && self.widgets.tray.parts().is_empty();
         if !empty {
             let dialog = adw::AlertDialog::builder()
-                .heading("Discard this draft?")
-                .body("The message and its attachments are deleted.")
+                .heading(tr!("composer-discard-heading"))
+                .body(tr!("composer-discard-body"))
                 .default_response("cancel")
                 .close_response("cancel")
                 .build();
             dialog.set_widget_name("composer-discard-dialog");
-            dialog.add_responses(&[("cancel", "Cancel"), ("discard", "Discard")]);
+            dialog.add_response("cancel", &tr!("dialog-cancel"));
+            dialog.add_response("discard", &tr!("composer-discard-confirm"));
             dialog.set_response_appearance("discard", adw::ResponseAppearance::Destructive);
             let answer = dialog.choose_future(Some(&self.root)).await;
             if answer != "discard" {
@@ -2454,7 +2462,7 @@ impl Inner {
         self.cancel_timer();
         if let Err(problem) = self.backend.discard(id).await {
             tracing::warn!("composer: the draft could not be discarded: {problem}");
-            self.toast("The draft couldn't be discarded");
+            self.toast(&tr!("composer-discard-failed"));
             return;
         }
         self.ending.set(Ending::Discarded);
@@ -2468,24 +2476,24 @@ impl Inner {
             .placeholder_text("https://example.org/")
             .activates_default(true)
             .build();
-        entry.update_property(&[gtk::accessible::Property::Label("Link address")]);
+        entry.update_property(&[gtk::accessible::Property::Label(&tr!("composer-link-address"))]);
         let dialog = adw::AlertDialog::builder()
             .heading(if current.is_empty() {
-                "Insert Link"
+                tr!("composer-link-insert")
             } else {
-                "Edit Link"
+                tr!("composer-link-edit")
             })
-            .body("A web address (http or https) or an email address (mailto:).")
+            .body(tr!("composer-link-body"))
             .extra_child(&entry)
             .default_response("apply")
             .close_response("cancel")
             .build();
         dialog.set_widget_name("composer-link-dialog");
-        dialog.add_response("cancel", "Cancel");
+        dialog.add_response("cancel", &tr!("dialog-cancel"));
         if !current.is_empty() {
-            dialog.add_response("remove", "Remove Link");
+            dialog.add_response("remove", &tr!("composer-link-remove"));
         }
-        dialog.add_response("apply", "Apply");
+        dialog.add_response("apply", &tr!("composer-link-apply"));
         dialog.set_response_appearance("apply", adw::ResponseAppearance::Suggested);
         let valid = |text: &str| link_target(text).is_some();
         dialog.set_response_enabled("apply", valid(&current));

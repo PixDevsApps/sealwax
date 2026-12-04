@@ -14,7 +14,8 @@ use gtk4::prelude::*;
 use sealwax_domain::model::MessageId;
 use std::rc::Rc;
 
-/// What the bar says.
+/// What the bar says, in English, for the checks (the bar comes from the catalog).
+#[cfg(feature = "test-hooks")]
 pub const ATTACHED: &str = "Attached message";
 
 /// Whether an attachment of type `mime_type` opens in the reader.
@@ -44,7 +45,7 @@ impl Inner {
             return false;
         };
         let Some(id) = self.memory.open(from, raw, detail, name) else {
-            files::toast(self, "That message is nested too deep to open here.");
+            files::toast(self, &tr!("reader-attached-too-deep"));
             return true;
         };
         tracing::debug!("reader: showing an attached message");
@@ -77,12 +78,12 @@ impl Inner {
             .css_classes(["sw-banner", "sw-reader-banner", "sw-reader-attached"])
             .build();
         root.set_widget_name("reader-attached-bar");
-        root.update_property(&[gtk::accessible::Property::Label(ATTACHED)]);
+        root.update_property(&[gtk::accessible::Property::Label(&tr!("reader-attached-label"))]);
         let image = icon(&["mail-attachment-symbolic", "mail-message-new-symbolic"]);
         image.add_css_class("sw-accent");
         root.append(&image);
         let text = gtk::Label::builder()
-            .label(format!("{ATTACHED} · {name}"))
+            .label(tr!("reader-attached-bar", name = name))
             .xalign(0.0)
             .wrap(true)
             .hexpand(true)
@@ -90,9 +91,9 @@ impl Inner {
         text.set_widget_name("reader-attached-name");
         root.append(&text);
         let back = gtk::Button::builder()
-            .label("Back")
+            .label(tr!("reader-attached-back"))
             .valign(gtk::Align::Center)
-            .tooltip_text("Back to the message it's attached to")
+            .tooltip_text(tr!("reader-attached-back-tooltip"))
             .css_classes(["sw-control"])
             .build();
         back.set_widget_name("reader-attached-back");

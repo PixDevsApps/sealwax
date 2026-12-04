@@ -66,7 +66,7 @@ pub(crate) fn install(state: &Rc<AppState>, list: &MessageList) {
 struct Entry {
     id: ActionId,
     title: String,
-    why_not: Option<&'static str>,
+    why_not: Option<String>,
 }
 
 /// The menu's sections for the messages selected now.
@@ -187,7 +187,7 @@ fn show(state: &Rc<AppState>, view: &gtk::ListView, at: gdk::Rectangle) {
         ),
         "message-menu",
     );
-    popover.update_property(&[gtk::accessible::Property::Label("Message menu")]);
+    popover.update_property(&[gtk::accessible::Property::Label(&tr!("message-menu-label"))]);
     for (index, section) in sections(state, &targets).into_iter().enumerate() {
         if index > 0 {
             content.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
@@ -227,7 +227,7 @@ fn show(state: &Rc<AppState>, view: &gtk::ListView, at: gdk::Rectangle) {
                 button.update_property(&[gtk::accessible::Property::KeyShortcuts(key)]);
             }
             if !enabled {
-                button.set_tooltip_text(entry.why_not);
+                button.set_tooltip_text(entry.why_not.as_deref());
             }
             let (id, window) = (entry.id, window.clone());
             button.connect_clicked(glib::clone!(

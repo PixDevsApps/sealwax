@@ -372,7 +372,7 @@ pub(super) fn check(harness: &Harness, assertion: &str, args: &[String]) -> Step
                 .iter()
                 .find(|shown| shown.name == account.name)
                 .ok_or_else(|| format!("the sidebar doesn't show {}", args[0]))?;
-            let titles: Vec<&str> = shown
+            let titles: Vec<String> = shown
                 .role_folders()
                 .into_iter()
                 .chain(&shown.more)
@@ -410,7 +410,7 @@ pub(super) fn check(harness: &Harness, assertion: &str, args: &[String]) -> Step
                     ));
                 }
             };
-            equal("account status", status, wanted)
+            equal("account status", status.as_str(), wanted)
         }
         "assert-setup" => {
             let wanted = args[1].as_str();

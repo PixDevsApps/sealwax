@@ -54,7 +54,7 @@ pub(crate) fn count(
                 .iter()
                 .any(|known| address::same(known, &account.name))
             {
-                format!("Account {}", index + 1)
+                tr!("mailbox-account-number", number = index + 1)
             } else {
                 account.name.clone()
             };

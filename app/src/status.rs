@@ -119,8 +119,8 @@ pub(crate) fn certificate_details(window: &Window, again: &Again, retry: impl Fn
         .default_response("retry")
         .build();
     dialog.set_widget_name("certificate-details");
-    dialog.add_response("close", "Close");
-    dialog.add_response("retry", "Retry");
+    dialog.add_response("close", &tr!("status-details-close"));
+    dialog.add_response("retry", &tr!("status-details-retry"));
     dialog.set_response_appearance("retry", adw::ResponseAppearance::Suggested);
     dialog.connect_response(None, move |_, response| {
         if response == "retry" {
@@ -131,49 +131,42 @@ pub(crate) fn certificate_details(window: &Window, again: &Again, retry: impl Fn
 }
 
 fn details_text(again: &Again) -> (String, String) {
-    let server = |what: &str, endpoint: &Endpoint| {
-        format!(
-            "{what}: {}, port {}, {}",
-            endpoint.host,
-            endpoint.port,
-            security_name(endpoint.security)
+    let server = |what: String, endpoint: &Endpoint| {
+        tr!(
+            "status-server-line",
+            what = what,
+            host = endpoint.host.as_str(),
+            port = endpoint.port.to_string(),
+            security = security_name(endpoint.security)
         )
     };
-    let heading = format!("Why Sealwax stopped connecting to {}", again.name);
+    let heading = tr!("status-details-heading", name = again.name.as_str());
     let pinned = [&again.incoming, &again.smtp]
         .into_iter()
         .find(|endpoint| endpoint.pinned().is_some());
+    let imap = server(incoming_name(again.receive), &again.incoming);
+    let smtp = server(tr!("status-server-smtp"), &again.smtp);
     let body = match pinned {
-        Some(endpoint) => format!(
-            "Sealwax checks a server's certificate before it signs in, and {host} no longer \
-             shows the certificate you trusted for it. {host} is on this computer: the program \
-             that serves it, such as Proton Mail Bridge, may have made a new one, for instance \
-             after it was reinstalled. Sealwax never signs in to a server it can't verify.\n\n\
-             To trust the new certificate, put its SHA-256 fingerprint in the server's \
-             certificate line in accounts.toml (the user guide shows how), then Retry.\n\n\
-             {imap}\n{smtp}",
-            host = endpoint.host,
-            imap = server(incoming_name(again.receive), &again.incoming),
-            smtp = server("Outgoing mail (SMTP)", &again.smtp),
+        Some(endpoint) => tr!(
+            "status-details-pinned",
+            host = endpoint.host.as_str(),
+            imap = imap,
+            smtp = smtp
         ),
-        None => format!(
-            "Sealwax checks a server's certificate before it signs in, and {host}'s no longer \
-         verifies. It may have changed or expired, or a network that inspects secure \
-         connections, as some workplace, school and hotel networks do, may stand in between. \
-         Sealwax never signs in to a server it can't verify.\n\nTry another network, then Retry. If it keeps happening, ask your provider \
-         about its certificate.\n\n{imap}\n{smtp}",
-            host = again.incoming.host,
-            imap = server(incoming_name(again.receive), &again.incoming),
-            smtp = server("Outgoing mail (SMTP)", &again.smtp),
+        None => tr!(
+            "status-details-unverified",
+            host = again.incoming.host.as_str(),
+            imap = imap,
+            smtp = smtp
         ),
     };
     (heading, body)
 }
 
-fn incoming_name(receive: Receive) -> &'static str {
+fn incoming_name(receive: Receive) -> String {
     match receive {
-        Receive::Imap => "Incoming mail (IMAP)",
-        Receive::Pop3(_) => "Incoming mail (POP3)",
+        Receive::Imap => tr!("status-server-imap"),
+        Receive::Pop3(_) => tr!("status-server-pop3"),
     }
 }
 

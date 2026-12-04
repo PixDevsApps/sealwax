@@ -60,15 +60,15 @@ pub(super) enum Failure {
 
 impl Failure {
     /// Why, in plain words, after "Couldn't open it: " and the like.
-    pub(super) fn reason(self) -> &'static str {
+    pub(super) fn reason(self) -> String {
         match self {
-            Failure::Download(BodyError::Offline) => "the mail server can't be reached",
-            Failure::Download(BodyError::NeedsSignIn) => "the account needs you to sign in again",
-            Failure::Download(BodyError::Gone) => "the message is no longer on the server",
-            Failure::Download(BodyError::Store) => "it couldn't be read on this computer",
-            Failure::Download(BodyError::Other) => "it couldn't be downloaded",
-            Failure::NotDownloaded => "the message hasn't been downloaded yet",
-            Failure::Unreadable => "it couldn't be read from the message",
+            Failure::Download(BodyError::Offline) => tr!("reader-reason-offline"),
+            Failure::Download(BodyError::NeedsSignIn) => tr!("reader-reason-sign-in"),
+            Failure::Download(BodyError::Gone) => tr!("reader-reason-gone"),
+            Failure::Download(BodyError::Store) => tr!("reader-reason-store"),
+            Failure::Download(BodyError::Other) => tr!("reader-reason-download"),
+            Failure::NotDownloaded => tr!("reader-reason-not-downloaded"),
+            Failure::Unreadable => tr!("reader-reason-unreadable"),
         }
     }
 }

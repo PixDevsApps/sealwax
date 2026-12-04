@@ -142,15 +142,14 @@ pub(crate) fn plan_for(
 /// The name a folder goes by in messages: its role's, else its own.
 pub(crate) fn folder_title(folder: &Folder) -> String {
     match folder.role {
-        FolderRole::Inbox => "Inbox",
-        FolderRole::Drafts => "Drafts",
-        FolderRole::Sent => "Sent",
-        FolderRole::Archive => "Archive",
-        FolderRole::Junk => "Junk",
-        FolderRole::Trash => "Trash",
-        FolderRole::All | FolderRole::Other => return folder.name.clone(),
+        FolderRole::Inbox => tr!("folder-role-inbox"),
+        FolderRole::Drafts => tr!("folder-role-drafts"),
+        FolderRole::Sent => tr!("folder-role-sent"),
+        FolderRole::Archive => tr!("folder-role-archive"),
+        FolderRole::Junk => tr!("folder-role-junk"),
+        FolderRole::Trash => tr!("folder-role-trash"),
+        FolderRole::All | FolderRole::Other => folder.name.clone(),
     }
-    .to_owned()
 }
 
 /// Whether and how a command applies to the selected messages, for its sensitivity, its
@@ -160,7 +159,7 @@ pub(crate) struct Availability {
     /// Messages the command applies to.
     pub applies: usize,
     /// Why it applies to none, for the tooltip.
-    pub reason: Option<&'static str>,
+    pub reason: Option<String>,
     /// The command's title here: Move to Junk is Not Junk in a Junk folder.
     pub title: String,
 }
@@ -200,7 +199,7 @@ pub(crate) fn availability(id: ActionId, targets: &[Target], folders: &[Folder])
         ActionId::Star => tr!("triage-star"),
         other => other.title(),
     };
-    let none = |reason| Availability {
+    let none = |reason: String| Availability {
         applies: 0,
         reason: Some(reason),
         title: title(),
@@ -220,7 +219,7 @@ pub(crate) fn availability(id: ActionId, targets: &[Target], folders: &[Folder])
         ActionId::MarkRead => {
             let unread = targets.iter().filter(|t| !t.flags.is_seen()).count();
             return match unread {
-                0 => none("already read"),
+                0 => none(tr!("triage-why-already-read")),
                 applies => Availability {
                     applies,
                     reason: None,
@@ -231,7 +230,7 @@ pub(crate) fn availability(id: ActionId, targets: &[Target], folders: &[Folder])
         ActionId::MarkUnread => {
             let read = targets.iter().filter(|t| t.flags.is_seen()).count();
             return match read {
-                0 => none("already unread"),
+                0 => none(tr!("triage-why-already-unread")),
                 applies => Availability {
                     applies,
                     reason: None,
@@ -241,7 +240,7 @@ pub(crate) fn availability(id: ActionId, targets: &[Target], folders: &[Folder])
         }
         ActionId::MoveTo => {
             return match move_choices(targets, folders) {
-                Ok(choices) if choices.is_empty() => none("the account has no other folder"),
+                Ok(choices) if choices.is_empty() => none(tr!("triage-why-no-other-folder")),
                 Ok(_) => Availability {
                     applies: targets.len(),
                     reason: None,
@@ -250,7 +249,7 @@ pub(crate) fn availability(id: ActionId, targets: &[Target], folders: &[Folder])
                 Err(reason) => none(reason),
             };
         }
-        _ => return none("not a mail action"),
+        _ => return none(tr!("triage-why-not-mail-action")),
     };
     let mut applies = 0;
     let mut first = None;
@@ -273,22 +272,17 @@ pub(crate) fn availability(id: ActionId, targets: &[Target], folders: &[Folder])
     }
 }
 
-fn reason_for(
-    action: Triage,
-    why: Unavailable,
-    folder: FolderId,
-    folders: &[Folder],
-) -> &'static str {
+fn reason_for(action: Triage, why: Unavailable, folder: FolderId, folders: &[Folder]) -> String {
     let in_junk = folders
         .iter()
         .any(|candidate| candidate.id == folder && candidate.role == FolderRole::Junk);
     match (action, why) {
-        (Triage::Archive, Unavailable::AlreadyThere) => "already archived",
-        (Triage::Archive, Unavailable::NoTarget) => "the account has no Archive folder",
-        (Triage::Junk, Unavailable::NoTarget) if in_junk => "the account has no Inbox",
-        (Triage::Junk, Unavailable::NoTarget) => "the account has no Junk folder",
-        (_, Unavailable::AlreadyThere) => "already there",
-        (_, Unavailable::NoTarget) => "the account has no folder for it",
+        (Triage::Archive, Unavailable::AlreadyThere) => tr!("triage-why-already-archived"),
+        (Triage::Archive, Unavailable::NoTarget) => tr!("triage-why-no-archive"),
+        (Triage::Junk, Unavailable::NoTarget) if in_junk => tr!("triage-why-no-inbox"),
+        (Triage::Junk, Unavailable::NoTarget) => tr!("triage-why-no-junk"),
+        (_, Unavailable::AlreadyThere) => tr!("triage-why-already-there"),
+        (_, Unavailable::NoTarget) => tr!("triage-why-no-folder-for-it"),
     }
 }
 
@@ -301,19 +295,16 @@ pub(crate) fn star_action(targets: &[Target]) -> Triage {
 /// The folders Move to… offers for `targets`: their account's folders that take messages,
 /// except the one they are all in; role folders first in the sidebar's order, then the others
 /// by name. 1.0 doesn't move between accounts.
-pub(crate) fn move_choices(
-    targets: &[Target],
-    folders: &[Folder],
-) -> Result<Vec<Folder>, &'static str> {
+pub(crate) fn move_choices(targets: &[Target], folders: &[Folder]) -> Result<Vec<Folder>, String> {
     let accounts: BTreeSet<AccountId> = targets
         .iter()
         .filter_map(|target| folders.iter().find(|folder| folder.id == target.folder))
         .map(|folder| folder.account)
         .collect();
     let account = match accounts.len() {
-        0 => return Err("the messages' folders are gone"),
+        0 => return Err(tr!("triage-why-folders-gone")),
         1 => *accounts.first().expect("one account"),
-        _ => return Err("the messages are in more than one account"),
+        _ => return Err(tr!("triage-why-several-accounts")),
     };
     let sources: BTreeSet<FolderId> = targets.iter().map(|target| target.folder).collect();
     let current = (sources.len() == 1).then(|| *sources.first().expect("one folder"));
@@ -348,14 +339,7 @@ pub(crate) fn sort_for_picker(folders: &mut [Folder]) {
 }
 
 fn messages(count: u32) -> String {
-    match count {
-        1 => "1 message".to_owned(),
-        count => format!("{count} messages"),
-    }
-}
-
-fn were(count: u32) -> &'static str {
-    if count == 1 { "was" } else { "were" }
+    tr!("triage-messages", count = count)
 }
 
 /// What a queued action did on the messages given, in the toast's words.
@@ -381,35 +365,35 @@ fn done_text_of(
 ) -> String {
     let n = match whole {
         Whole::Messages => messages(queued.applied),
-        Whole::Conversation => format!("{} of the conversation", messages(queued.applied)),
+        Whole::Conversation => tr!("triage-conversation-messages", count = queued.applied),
     };
     let to = |id: FolderId| folder_name(id, folders);
     let all_expunge = !plans.is_empty() && plans.iter().all(|plan| *plan == Plan::Expunge);
     let text = match action {
-        Triage::Read(true) => format!("Marked {n} as read"),
-        Triage::Read(false) => format!("Marked {n} as unread"),
-        Triage::Star(true) => format!("Starred {n}"),
-        Triage::Star(false) => format!("Unstarred {n}"),
-        Triage::Archive => format!("Archived {n}"),
-        Triage::Delete if all_expunge => format!("Deleted {n} for good"),
+        Triage::Read(true) => tr!("triage-done-read", n = n),
+        Triage::Read(false) => tr!("triage-done-unread", n = n),
+        Triage::Star(true) => tr!("triage-done-star", n = n),
+        Triage::Star(false) => tr!("triage-done-unstar", n = n),
+        Triage::Archive => tr!("triage-done-archive", n = n),
+        Triage::Delete if all_expunge => tr!("triage-done-delete-for-good", n = n),
         Triage::Delete => match plans.first() {
             Some(Plan::Move { to: trash, .. }) if plans.iter().all(|plan| plan == &plans[0]) => {
-                format!("Moved {n} to the {}", to(*trash))
+                tr!("triage-done-delete-moved", n = n, folder = to(*trash))
             }
-            _ => format!("Deleted {n}"),
+            _ => tr!("triage-done-delete", n = n),
         },
         Triage::Junk => match plans.first() {
             Some(Plan::Move { add, .. })
                 if add.contains(Flags::NOT_JUNK) && plans.iter().all(|plan| plan == &plans[0]) =>
             {
-                format!("Moved {n} to the Inbox as not junk")
+                tr!("triage-done-not-junk", n = n)
             }
-            _ => format!("Moved {n} to Junk"),
+            _ => tr!("triage-done-junk", n = n),
         },
-        Triage::MoveTo(folder) => format!("Moved {n} to {}", to(folder)),
+        Triage::MoveTo(folder) => tr!("triage-done-move", n = n, folder = to(folder)),
     };
     match left_summary(action, queued, folders) {
-        Some(left) => format!("{text}. {left}"),
+        Some(left) => tr!("triage-done-and-left", text = text, left = left),
         None => text,
     }
 }
@@ -419,7 +403,7 @@ fn folder_name(id: FolderId, folders: &[Folder]) -> String {
         .iter()
         .find(|folder| folder.id == id)
         .map(folder_title)
-        .unwrap_or_else(|| "another folder".to_owned())
+        .unwrap_or_else(|| tr!("triage-another-folder"))
 }
 
 /// What an action left alone, and why, in the toast's words; `None` when it left nothing.
@@ -429,30 +413,35 @@ pub(crate) fn left_summary(action: Triage, queued: &Queued, folders: &[Folder]) 
         .iter()
         .filter(|(_, count)| *count > 0)
         .map(|&(why, count)| {
-            let (n, was) = (messages(count), were(count));
-            let it_was = if count == 1 { "it was" } else { "they were" };
-            let text = match (why, action) {
+            let n = messages(count);
+            match (why, action) {
                 (NotApplied::AlreadyThere, Triage::Archive) => {
-                    format!("{n} {was} already archived")
+                    tr!("triage-left-already-archived", n = n, count = count)
                 }
-                (NotApplied::AlreadyThere, Triage::Junk) => format!("{n} {was} already in Junk"),
-                (NotApplied::AlreadyThere, Triage::MoveTo(folder)) => {
-                    format!("{n} {was} already in {}", folder_name(folder, folders))
+                (NotApplied::AlreadyThere, Triage::Junk) => {
+                    tr!("triage-left-already-junk", n = n, count = count)
                 }
+                (NotApplied::AlreadyThere, Triage::MoveTo(folder)) => tr!(
+                    "triage-left-already-in",
+                    n = n,
+                    count = count,
+                    folder = folder_name(folder, folders)
+                ),
                 (NotApplied::NoTarget, Triage::Archive) => {
-                    format!("{n} {was} left where {it_was}: no Archive folder")
+                    tr!("triage-left-no-archive", n = n, count = count)
                 }
                 (NotApplied::NoTarget, Triage::Junk) => {
-                    format!("{n} {was} left where {it_was}: no Junk folder")
+                    tr!("triage-left-no-junk", n = n, count = count)
                 }
-                (NotApplied::NoTarget, Triage::MoveTo(folder)) => format!(
-                    "{n} {was} left where {it_was}: {} takes no messages",
-                    folder_name(folder, folders)
+                (NotApplied::NoTarget, Triage::MoveTo(folder)) => tr!(
+                    "triage-left-no-messages-folder",
+                    n = n,
+                    count = count,
+                    folder = folder_name(folder, folders)
                 ),
-                (NotApplied::Gone, _) => format!("{n} {was} already gone"),
-                _ => format!("{n} {was} left as {it_was}"),
-            };
-            capitalised(&text)
+                (NotApplied::Gone, _) => tr!("triage-left-gone", n = n, count = count),
+                _ => tr!("triage-left-as-was", n = n, count = count),
+            }
         })
         .collect();
     (!parts.is_empty()).then(|| parts.join(". "))
@@ -461,8 +450,8 @@ pub(crate) fn left_summary(action: Triage, queued: &Queued, folders: &[Folder]) 
 /// Marking a folder read, in the toast's words.
 pub(crate) fn folder_read_text(queued: u32, name: &str) -> String {
     match queued {
-        0 => format!("Nothing in {name} was unread"),
-        count => format!("Marked {} in {name} as read", messages(count)),
+        0 => tr!("triage-folder-nothing-unread", name = name),
+        count => tr!("triage-folder-read", n = messages(count), name = name),
     }
 }
 
@@ -470,10 +459,11 @@ pub(crate) fn folder_read_text(queued: u32, name: &str) -> String {
 /// Trash of its own, and the command deletes one account's, never several.
 pub(crate) fn emptied_text(account: &str, count: u32) -> String {
     match count {
-        0 => format!("{account}'s Trash is already empty"),
-        count => format!(
-            "Emptied {account}'s Trash — {} deleted for good",
-            messages(count)
+        0 => tr!("triage-trash-empty", account = account),
+        count => tr!(
+            "triage-trash-emptied",
+            account = account,
+            n = messages(count)
         ),
     }
 }
@@ -487,38 +477,21 @@ pub(crate) fn undone_text(undone: &Undone) -> String {
         .map(|&(why, count)| {
             let n = messages(count);
             match why {
-                Lost::Deleted => format!(
-                    "{n} {} deleted for good and can't be brought back",
-                    were(count)
-                ),
-                Lost::Unknown => format!("{n} couldn't be found to bring back"),
-                Lost::ReadBelow => format!("{n} further back on the server stay read"),
-                Lost::ExpungeBelow => {
-                    format!("{n} further back on the server stay deleted for good")
-                }
+                Lost::Deleted => tr!("triage-lost-deleted", n = n, count = count),
+                Lost::Unknown => tr!("triage-lost-unknown", n = n),
+                Lost::ReadBelow => tr!("triage-lost-read-below", n = n),
+                Lost::ExpungeBelow => tr!("triage-lost-expunge-below", n = n),
             }
         })
         .collect();
     if lost.is_empty() {
-        return "Undone".to_owned();
+        return tr!("triage-undone");
     }
-    let text = lost
-        .iter()
-        .map(|part| capitalised(part))
-        .collect::<Vec<_>>()
-        .join(". ");
+    let text = lost.join(". ");
     if undone.restored + undone.reverted > 0 {
-        format!("Undone. {text}")
+        tr!("triage-undone-and-lost", text = text)
     } else {
         text
-    }
-}
-
-fn capitalised(text: &str) -> String {
-    let mut chars = text.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
     }
 }
 
@@ -527,26 +500,50 @@ fn capitalised(text: &str) -> String {
 /// there are several.
 pub(crate) fn refused_text(change: Refused, count: u32, account: Option<&str>) -> String {
     let n = messages(count);
-    let (they, were) = if count == 1 {
-        ("it's", "it was")
-    } else {
-        ("they're", "they were")
-    };
-    let text = match change {
-        Refused::Flags => format!("the server didn't change {n}; {they} back as {were}"),
-        Refused::Move => format!("the server didn't move {n}; {they} back where {were}"),
-        Refused::Expunge => format!("the server didn't delete {n}; {they} back"),
-        Refused::FolderRead => {
-            format!("the server didn't mark {n} as read; {they} back as {were}")
-        }
-        Refused::Copy => format!("the server didn't copy {n} where a rule asked"),
-        Refused::EmptyTrash => {
-            format!("the server didn't delete {n} further back in the Trash; {they} still there")
-        }
-    };
-    match account {
-        Some(name) => format!("{name}: {text}"),
-        None => capitalised(&text),
+    let named = if account.is_some() { "yes" } else { "no" };
+    let account = account.unwrap_or_default();
+    match change {
+        Refused::Flags => tr!(
+            "triage-refused-flags",
+            n = n,
+            count = count,
+            named = named,
+            account = account
+        ),
+        Refused::Move => tr!(
+            "triage-refused-move",
+            n = n,
+            count = count,
+            named = named,
+            account = account
+        ),
+        Refused::Expunge => tr!(
+            "triage-refused-expunge",
+            n = n,
+            count = count,
+            named = named,
+            account = account
+        ),
+        Refused::FolderRead => tr!(
+            "triage-refused-folder-read",
+            n = n,
+            count = count,
+            named = named,
+            account = account
+        ),
+        Refused::Copy => tr!(
+            "triage-refused-copy",
+            n = n,
+            named = named,
+            account = account
+        ),
+        Refused::EmptyTrash => tr!(
+            "triage-refused-empty-trash",
+            n = n,
+            count = count,
+            named = named,
+            account = account
+        ),
     }
 }
 
@@ -753,7 +750,11 @@ impl Controller {
             let Some(mut notice) = this.finish(outcome).await else {
                 return;
             };
-            notice.text = format!("{}. {lead}", notice.text);
+            notice.text = tr!(
+                "triage-notice-lead",
+                text = notice.text.as_str(),
+                lead = lead
+            );
             if let Some(batch) = notice.undo {
                 this.inner.also.replace(Some((batch, undo)));
             }
@@ -852,9 +853,7 @@ impl Controller {
             Ok(queued) => queued,
             Err(error) => {
                 tracing::warn!("a mail action wasn't queued: {error}");
-                return notable.then(|| {
-                    Notice::plain("The change couldn't be saved in the mail store".into())
-                });
+                return notable.then(|| Notice::plain(tr!("triage-store-failed")));
             }
         };
         self.wake(&queued.accounts);
@@ -863,7 +862,7 @@ impl Controller {
         }
         if queued.applied == 0 {
             let text = left_summary(action, &queued, &folders)
-                .unwrap_or_else(|| "Nothing to change".to_owned());
+                .unwrap_or_else(|| tr!("triage-nothing-to-change"));
             return Some(Notice::plain(text));
         }
         // No batch: nothing changed, and the last action stays as it was.
@@ -921,9 +920,7 @@ impl Controller {
             this.answered();
             this.wake(&accounts.into_iter().collect::<Vec<_>>());
             if failed {
-                this.notify(&Notice::plain(
-                    "The change couldn't be saved in the mail store".into(),
-                ));
+                this.notify(&Notice::plain(tr!("triage-store-failed")));
                 return;
             }
             // Several Inboxes are several batches; Undo takes back the last one alone, so the
@@ -959,9 +956,7 @@ impl Controller {
                 Err(error) => {
                     tracing::warn!("a Trash wasn't emptied: {error}");
                     this.answered();
-                    this.notify(&Notice::plain(
-                        "The change couldn't be saved in the mail store".into(),
-                    ));
+                    this.notify(&Notice::plain(tr!("triage-store-failed")));
                     return;
                 }
             };
@@ -1017,7 +1012,7 @@ impl Controller {
                 }
                 Err(error) => {
                     tracing::warn!("an undo wasn't queued: {error}");
-                    tell(&Notice::plain("The change couldn't be undone".into()));
+                    tell(&Notice::plain(tr!("triage-undo-failed")));
                 }
             }
         });
@@ -1213,16 +1208,22 @@ mod tests {
         assert!(availability(ActionId::Archive, &inbox, &all).enabled());
         assert!(availability(ActionId::Archive, &labels, &all).enabled());
         assert_eq!(
-            availability(ActionId::Archive, &archived, &all).reason,
+            availability(ActionId::Archive, &archived, &all)
+                .reason
+                .as_deref(),
             Some("already archived")
         );
         let no_archive = vec![folder(1, 1, FolderRole::Inbox, "INBOX")];
         assert_eq!(
-            availability(ActionId::Archive, &inbox, &no_archive).reason,
+            availability(ActionId::Archive, &inbox, &no_archive)
+                .reason
+                .as_deref(),
             Some("the account has no Archive folder")
         );
         assert_eq!(
-            availability(ActionId::Junk, &labels, &all).reason,
+            availability(ActionId::Junk, &labels, &all)
+                .reason
+                .as_deref(),
             Some("the account has no Junk folder")
         );
         let junk = [target(4, 3, Flags::NONE)];
@@ -1233,11 +1234,15 @@ mod tests {
         );
         assert!(availability(ActionId::Delete, &archived, &all).enabled());
         assert_eq!(
-            availability(ActionId::MarkRead, &archived, &all).reason,
+            availability(ActionId::MarkRead, &archived, &all)
+                .reason
+                .as_deref(),
             Some("already read")
         );
         assert_eq!(
-            availability(ActionId::MarkUnread, &inbox, &all).reason,
+            availability(ActionId::MarkUnread, &inbox, &all)
+                .reason
+                .as_deref(),
             Some("already unread")
         );
         let mixed = [target(1, 1, Flags::NONE), target(2, 2, Flags::SEEN)];
@@ -1261,7 +1266,7 @@ mod tests {
     #[test]
     fn move_to_offers_the_accounts_other_folders_that_take_messages() {
         let all = folders();
-        let names = |targets: &[Target]| -> Result<Vec<String>, &'static str> {
+        let names = |targets: &[Target]| -> Result<Vec<String>, String> {
             move_choices(targets, &all).map(|choices| choices.iter().map(folder_title).collect())
         };
         assert_eq!(
@@ -1278,10 +1283,12 @@ mod tests {
         let across = [target(1, 1, Flags::NONE), target(3, 11, Flags::NONE)];
         assert_eq!(
             names(&across),
-            Err("the messages are in more than one account")
+            Err("the messages are in more than one account".to_owned())
         );
         assert_eq!(
-            availability(ActionId::MoveTo, &across, &all).reason,
+            availability(ActionId::MoveTo, &across, &all)
+                .reason
+                .as_deref(),
             Some("the messages are in more than one account")
         );
     }

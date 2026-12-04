@@ -25,8 +25,6 @@ pub(crate) const COMMAND: &str = "update-command";
 /// The button that copies the command.
 pub(crate) const COPY: &str = "update-copy";
 
-pub(crate) const CHECKING: &str = "Checking for updates…";
-
 thread_local! {
     static OPEN: Cell<bool> = const { Cell::new(false) };
 }
@@ -54,57 +52,53 @@ pub(crate) fn answer(
         Ok(latest) => latest,
         Err(error) => {
             return Answer {
-                heading: "Couldn't check for updates".to_owned(),
-                body: failure(error).to_owned(),
+                heading: tr!("updates-failed-title"),
+                body: failure(error),
                 command: None,
             };
         }
     };
     match updates::compare(running, latest) {
         Outcome::Latest => Answer {
-            heading: "You have the latest version".to_owned(),
-            body: format!("Sealwax {running} is the newest release."),
+            heading: tr!("updates-latest-title"),
+            body: tr!("updates-latest-body", running = running.to_string()),
             command: None,
         },
         Outcome::Ahead(latest) => Answer {
-            heading: "You have the latest version".to_owned(),
-            body: format!("This Sealwax, {running}, is newer than the latest release, {latest}."),
+            heading: tr!("updates-latest-title"),
+            body: tr!(
+                "updates-ahead-body",
+                running = running.to_string(),
+                latest = latest.to_string()
+            ),
             command: None,
         },
         Outcome::Newer(latest) => {
-            let quit = match keymap.shown(ActionId::Quit).first() {
-                Some(key) => format!("press {} in Sealwax", key.display()),
-                None => "choose Quit in Sealwax's menu".to_owned(),
+            let body = match keymap.shown(ActionId::Quit).first() {
+                Some(key) => tr!(
+                    "updates-available-body-key",
+                    running = running.to_string(),
+                    key = key.display()
+                ),
+                None => tr!("updates-available-body-menu", running = running.to_string()),
             };
             Answer {
-                heading: format!("Sealwax {latest} is available"),
-                body: format!(
-                    "You have {running}. To update, copy this command, paste it into a terminal \
-                     and press Enter; it asks for your computer's password. Then {quit} and \
-                     start Sealwax again. Your mail, accounts and settings stay as they are."
-                ),
+                heading: tr!("updates-available-title", latest = latest.to_string()),
+                body,
                 command: Some(updates::update_command(latest)),
             }
         }
     }
 }
 
-fn failure(error: UpdateError) -> &'static str {
+fn failure(error: UpdateError) -> String {
     match error {
-        UpdateError::Offline => {
-            "GitHub, where Sealwax's releases are, couldn't be reached. Check your internet \
-             connection and try again."
-        }
-        UpdateError::Timeout => "GitHub didn't answer in time. Try again later.",
-        UpdateError::Certificate => {
-            "The connection to GitHub couldn't be verified, so its answer wasn't used. A network \
-             that intercepts secure connections can cause this."
-        }
-        UpdateError::Busy => {
-            "GitHub is limiting requests from your network right now. Try again in an hour."
-        }
-        UpdateError::NoRelease => "GitHub has no Sealwax release to compare with.",
-        UpdateError::Unreadable => "GitHub's answer couldn't be read. Try again later.",
+        UpdateError::Offline => tr!("updates-offline"),
+        UpdateError::Timeout => tr!("updates-timeout"),
+        UpdateError::Certificate => tr!("updates-certificate"),
+        UpdateError::Busy => tr!("updates-busy"),
+        UpdateError::NoRelease => tr!("updates-no-release"),
+        UpdateError::Unreadable => tr!("updates-unreadable"),
     }
 }
 
@@ -151,13 +145,13 @@ fn check(state: &AppState, window: &Window) {
         }
     });
     let dialog = adw::AlertDialog::builder()
-        .heading(CHECKING)
-        .body("Asking GitHub for the latest release of Sealwax.")
+        .heading(tr!("updates-checking"))
+        .body(tr!("updates-asking"))
         .close_response("close")
         .default_response("close")
         .build();
     dialog.set_widget_name(DIALOG);
-    dialog.add_response("close", "Cancel");
+    dialog.add_response("close", &tr!("dialog-cancel"));
     dialog.set_extra_child(Some(&adw::Spinner::new()));
     let closed = Rc::new(Cell::new(false));
     dialog.connect_closed({
@@ -190,7 +184,7 @@ fn check(state: &AppState, window: &Window) {
         let answer = answer(running(), result, &keymap);
         dialog.set_heading(Some(&answer.heading));
         dialog.set_body(&answer.body);
-        dialog.set_response_label("close", "Close");
+        dialog.set_response_label("close", &tr!("updates-close"));
         match &answer.command {
             Some(command) => dialog.set_extra_child(Some(&command_box(command))),
             None => dialog.set_extra_child(gtk::Widget::NONE),
@@ -218,7 +212,7 @@ fn command_box(command: &str) -> gtk::Box {
     attributes.insert(gtk::pango::AttrInt::new_insert_hyphens(false));
     label.set_attributes(Some(&attributes));
     let copy = gtk::Button::builder()
-        .label("Copy Command")
+        .label(tr!("updates-copy"))
         .halign(gtk::Align::Center)
         .css_classes(["pill"])
         .build();
@@ -226,8 +220,8 @@ fn command_box(command: &str) -> gtk::Box {
     let text = command.to_owned();
     copy.connect_clicked(move |button| {
         button.clipboard().set_text(&text);
-        button.set_label("Copied");
-        accessibility::announce(button, "The update command is copied");
+        button.set_label(&tr!("updates-copied"));
+        accessibility::announce(button, &tr!("updates-command-copied"));
     });
     let column = gtk::Box::new(gtk::Orientation::Vertical, 12);
     column.append(&label);

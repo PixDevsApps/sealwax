@@ -14,12 +14,12 @@ use gtk4::prelude::*;
 use sealwax_domain::pgp::Verdict;
 use sealwax_domain::reading::{Encryption, SignatureKind};
 
-/// How every notice in place of an encrypted body starts.
+/// How every notice in place of an encrypted body starts, in English, for the checks (the
+/// notices come from the catalog: `protection-*`).
+#[cfg(any(test, feature = "test-hooks"))]
 pub const ENCRYPTED: &str = "This message is encrypted.";
-/// In place of an S/MIME message whose content is inside its signature.
-pub(super) const SIGNED_OPAQUE: &str =
-    "This message is signed in a way Sealwax can't open yet, so its text can't be shown.";
-/// The quiet line on a signed message that isn't checked.
+/// The quiet line on a signed message that isn't checked, in English, for the checks.
+#[cfg(any(test, feature = "test-hooks"))]
 pub const SIGNED: &str = "Signed · not checked";
 
 /// A body that can't be shown.
@@ -53,24 +53,14 @@ pub(super) enum Signature {
 /// What the notice says (printing uses it too).
 pub(super) fn text(unreadable: Unreadable) -> String {
     match unreadable {
-        Unreadable::Encrypted(Encryption::Smime) => {
-            format!("{ENCRYPTED} Sealwax can't read S/MIME encrypted mail yet.")
+        Unreadable::Encrypted(Encryption::Smime) => tr!("protection-encrypted-smime"),
+        Unreadable::Encrypted(_) if sealwax_infrastructure::sandbox::is_flatpak() => {
+            tr!("protection-encrypted-flatpak")
         }
-        Unreadable::Encrypted(_) if sealwax_infrastructure::sandbox::is_flatpak() => format!(
-            "{ENCRYPTED} In the Flatpak, Sealwax can't reach your GnuPG keyring to decrypt it; \
-             the Arch package can."
-        ),
-        Unreadable::Encrypted(_) => {
-            format!("{ENCRYPTED} Install GnuPG to read it: Sealwax decrypts with your keyring.")
-        }
-        Unreadable::NoSecretKey => format!(
-            "{ENCRYPTED} None of the secret keys in your GnuPG keyring can open it."
-        ),
-        Unreadable::DecryptFailed => format!(
-            "{ENCRYPTED} GnuPG couldn't decrypt it: the passphrase was cancelled, or the \
-             message is damaged."
-        ),
-        Unreadable::SignedOpaque => SIGNED_OPAQUE.to_owned(),
+        Unreadable::Encrypted(_) => tr!("protection-encrypted-no-gnupg"),
+        Unreadable::NoSecretKey => tr!("protection-encrypted-no-key"),
+        Unreadable::DecryptFailed => tr!("protection-encrypted-failed"),
+        Unreadable::SignedOpaque => tr!("protection-signed-opaque"),
     }
 }
 
@@ -101,79 +91,73 @@ pub(super) fn notice(unreadable: Unreadable) -> gtk::Box {
 
 /// The line, its tooltip, and whether it warns.
 fn signature_text(signature: &Signature) -> (String, String, bool) {
-    let keyring = "Check the key's fingerprint with the sender, then certify it in GnuPG.";
     match signature {
         Signature::NotChecked {
             kind: SignatureKind::Smime | SignatureKind::SmimeOpaque,
             ..
         } => (
-            SIGNED.to_owned(),
-            "Sealwax can't check S/MIME signatures yet".to_owned(),
+            tr!("protection-signed-not-checked"),
+            tr!("protection-signed-smime-tooltip"),
             false,
         ),
         Signature::NotChecked { gnupg: false, .. } => (
-            SIGNED.to_owned(),
+            tr!("protection-signed-not-checked"),
             if sealwax_infrastructure::sandbox::is_flatpak() {
-                "In the Flatpak, Sealwax can't reach your GnuPG keyring".to_owned()
+                tr!("protection-signed-flatpak-tooltip")
             } else {
-                "Install GnuPG to check PGP signatures".to_owned()
+                tr!("protection-signed-no-gnupg-tooltip")
             },
             false,
         ),
         Signature::NotChecked { gnupg: true, .. } => (
-            SIGNED.to_owned(),
-            "Only part of this message is signed, so the signature isn't checked".to_owned(),
+            tr!("protection-signed-not-checked"),
+            tr!("protection-signed-partial-tooltip"),
             false,
         ),
         Signature::Checked(verdict) => match verdict {
             Verdict::Checked { signer } => (
-                format!("Signed by {signer} · checked"),
-                "The signature is good, and your GnuPG keyring vouches for the key and for \
-                 the sender's address on it"
-                    .to_owned(),
+                tr!("protection-signed-checked", signer = signer.as_str()),
+                tr!("protection-signed-checked-tooltip"),
                 false,
             ),
             Verdict::KeyNotVerified { signer } => (
-                format!("Signed by {signer} · key not verified"),
-                format!(
-                    "The signature is good, but your GnuPG keyring doesn't vouch for the key, \
-                     or for the sender's address on it. {keyring}"
-                ),
+                tr!("protection-signed-unverified", signer = signer.as_str()),
+                tr!("protection-signed-unverified-tooltip"),
                 false,
             ),
             Verdict::OtherSigner { signer } => (
-                format!("Signed by {signer}, not by the sender"),
-                "The signature is good, but the key isn't the sender's address".to_owned(),
+                tr!("protection-signed-other", signer = signer.as_str()),
+                tr!("protection-signed-other-tooltip"),
                 true,
             ),
             Verdict::KeyDistrusted { signer } => (
-                format!("Signed by {signer} · a key you don't trust"),
-                "Your GnuPG keyring says not to trust this key".to_owned(),
+                tr!("protection-signed-distrusted", signer = signer.as_str()),
+                tr!("protection-signed-distrusted-tooltip"),
                 true,
             ),
             Verdict::Bad => (
-                "The signature doesn't match: the message may have been changed".to_owned(),
-                "GnuPG says the content isn't what was signed".to_owned(),
+                tr!("protection-signed-bad"),
+                tr!("protection-signed-bad-tooltip"),
                 true,
             ),
             Verdict::Expired { signer } => (
-                format!("Signed by {signer} · expired"),
-                "The key or the signature has expired".to_owned(),
+                tr!("protection-signed-expired", signer = signer.as_str()),
+                tr!("protection-signed-expired-tooltip"),
                 false,
             ),
             Verdict::Revoked { signer } => (
-                format!("Signed by {signer} · the key is revoked"),
-                "The key's owner has revoked it: don't rely on this signature".to_owned(),
+                tr!("protection-signed-revoked", signer = signer.as_str()),
+                tr!("protection-signed-revoked-tooltip"),
                 true,
             ),
             Verdict::MissingKey { key } => (
-                "Signed · the key isn't in your keyring".to_owned(),
-                format!("Import key {key} into GnuPG to check the signature"),
+                tr!("protection-signed-missing-key"),
+                tr!("protection-signed-missing-key-tooltip", key = key.as_str()),
                 false,
             ),
             Verdict::Error => (
-                "Signed · couldn't be checked".to_owned(),
-                "GnuPG couldn't check this signature".to_owned(),
+                tr!("protection-signed-error"),
+                tr!("protection-signed-error-tooltip"),
                 false,
             ),
         },
@@ -203,21 +187,24 @@ pub(super) fn signature_note(signature: &Signature) -> gtk::Box {
         .wrap(true)
         .build();
     row.append(&label);
-    row.update_property(&[gtk::accessible::Property::Label(&format!(
-        "{text}. {tooltip}."
+    row.update_property(&[gtk::accessible::Property::Label(&tr!(
+        "protection-note-label",
+        text = text.as_str(),
+        tooltip = tooltip.as_str()
     ))]);
     row
 }
 
-/// The line on a message shown decrypted.
+/// The line on a message shown decrypted, in English, for the checks.
+#[cfg(any(test, feature = "test-hooks"))]
 pub const DECRYPTED: &str = "Encrypted · decrypted with your key";
 
 pub(super) fn decrypted_note() -> gtk::Box {
-    let tooltip = "The decrypted text stays in memory: it isn't saved, searched or quoted in \
-                   replies";
+    let decrypted = tr!("protection-decrypted");
+    let tooltip = tr!("protection-decrypted-tooltip");
     let row = gtk::Box::builder()
         .spacing(6)
-        .tooltip_text(tooltip)
+        .tooltip_text(&tooltip)
         .css_classes(["sw-small", "sw-secondary", "sw-reader-signed"])
         .build();
     row.set_widget_name("reader-decrypted");
@@ -226,36 +213,43 @@ pub(super) fn decrypted_note() -> gtk::Box {
         "security-high-symbolic",
         "dialog-password-symbolic",
     ]));
-    row.append(&gtk::Label::new(Some(DECRYPTED)));
-    row.update_property(&[gtk::accessible::Property::Label(&format!(
-        "{DECRYPTED}. {tooltip}."
+    row.append(&gtk::Label::new(Some(&decrypted)));
+    row.update_property(&[gtk::accessible::Property::Label(&tr!(
+        "protection-note-label",
+        text = decrypted.as_str(),
+        tooltip = tooltip.as_str()
     ))]);
     row
 }
 
 /// What the line under a signed or decrypted text says when text around it isn't shown.
-pub(super) fn left_out_text(left_out: LeftOut) -> &'static str {
+pub(super) fn left_out_text(left_out: LeftOut) -> String {
     match left_out {
-        LeftOut::Unsigned => "Text outside the signed part isn't shown",
-        LeftOut::Unencrypted => "Text outside the encrypted part isn't shown",
+        LeftOut::Unsigned => tr!("protection-left-out-unsigned"),
+        LeftOut::Unencrypted => tr!("protection-left-out-unencrypted"),
     }
 }
 
 pub(super) fn left_out_note(left_out: LeftOut) -> gtk::Box {
     let text = left_out_text(left_out);
-    let tooltip = "Anyone can add words around a signed or encrypted text. Show Original \
-                   shows the whole message";
+    let tooltip = tr!("protection-left-out-tooltip");
     let row = gtk::Box::builder()
         .spacing(6)
-        .tooltip_text(tooltip)
+        .tooltip_text(&tooltip)
         .css_classes(["sw-small", "sw-secondary", "sw-reader-signed"])
         .build();
     row.set_widget_name("reader-left-out");
     row.append(&icon(&["dialog-information-symbolic"]));
-    let label = gtk::Label::builder().label(text).xalign(0.0).wrap(true).build();
+    let label = gtk::Label::builder()
+        .label(&text)
+        .xalign(0.0)
+        .wrap(true)
+        .build();
     row.append(&label);
-    row.update_property(&[gtk::accessible::Property::Label(&format!(
-        "{text}. {tooltip}."
+    row.update_property(&[gtk::accessible::Property::Label(&tr!(
+        "protection-note-label",
+        text = text.as_str(),
+        tooltip = tooltip.as_str()
     ))]);
     row
 }
@@ -285,6 +279,12 @@ mod tests {
             signature_text(&Signature::Checked(Verdict::Bad)).2,
             "a bad signature warns"
         );
+    }
+
+    #[test]
+    fn the_checks_words_are_the_catalogs() {
+        assert_eq!(tr!("protection-signed-not-checked"), SIGNED);
+        assert_eq!(tr!("protection-decrypted"), DECRYPTED);
     }
 
     #[test]

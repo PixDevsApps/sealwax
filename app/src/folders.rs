@@ -70,19 +70,19 @@ impl Context {
     }
 
     /// Whether `id` applies to the folder `folder`, or why not.
-    pub(crate) fn applies(&self, id: ActionId, folder: FolderId) -> Result<(), &'static str> {
-        let folder = self.folder(folder).ok_or("The folder is gone")?;
+    pub(crate) fn applies(&self, id: ActionId, folder: FolderId) -> Result<(), String> {
+        let folder = self.folder(folder).ok_or_else(|| tr!("folder-why-gone"))?;
         match id {
             ActionId::NewFolder if !folder.inferiors || folder.delimiter.is_none() => {
-                Err("This folder can't have subfolders")
+                Err(tr!("folder-why-no-subfolders"))
             }
             ActionId::RenameFolder | ActionId::DeleteFolder if has_role(folder) => {
-                Err("Special folders keep their names and places")
+                Err(tr!("folder-why-special"))
             }
             ActionId::RenameFolder | ActionId::DeleteFolder
                 if self.subtree(folder).into_iter().any(has_role) =>
             {
-                Err("It holds a special folder")
+                Err(tr!("folder-why-holds-special"))
             }
             _ => Ok(()),
         }
@@ -225,10 +225,10 @@ fn folder_of_key(state: &AppState, key: &str) -> Option<Folder> {
 }
 
 /// Whether `id` applies to the folder `key` names, or why not.
-pub(crate) fn applies(state: &AppState, id: ActionId, key: &str) -> Result<(), &'static str> {
-    let folder = folder_of_key(state, key).ok_or("Not a folder")?;
+pub(crate) fn applies(state: &AppState, id: ActionId, key: &str) -> Result<(), String> {
+    let folder = folder_of_key(state, key).ok_or_else(|| tr!("folder-why-not-folder"))?;
     context(state, folder.account)
-        .ok_or("The account is gone")?
+        .ok_or_else(|| tr!("folder-why-no-account"))?
         .applies(id, folder.id)
 }
 
@@ -283,10 +283,7 @@ fn shown_name(folder: &Folder) -> String {
 }
 
 fn offline_text(context: &Context) -> String {
-    format!(
-        "{} is offline. Its folders can change once it is connected again.",
-        context.account_name
-    )
+    tr!("folder-offline", name = context.account_name.as_str())
 }
 
 /// The name dialog: New Folder, New Subfolder or Rename Folder.
@@ -300,9 +297,12 @@ fn ask_name(
     let state = Rc::downgrade(state);
     let (heading, response, label, current, name) = match ask {
         Ask::New(None) => (
-            format!("New Folder in {}", context.account_name),
+            tr!(
+                "folder-new-heading",
+                account = context.account_name.as_str()
+            ),
             "create",
-            "Create",
+            tr!("folder-create"),
             None,
             "new-folder",
         ),
@@ -311,9 +311,9 @@ fn ask_name(
                 return;
             };
             (
-                format!("New Subfolder in “{}”", shown_name(parent)),
+                tr!("folder-new-sub-heading", name = shown_name(parent)),
                 "create",
-                "Create",
+                tr!("folder-create"),
                 None,
                 "new-folder",
             )
@@ -323,9 +323,9 @@ fn ask_name(
                 return;
             };
             (
-                format!("Rename “{}”", shown_name(folder)),
+                tr!("folder-rename-heading", name = shown_name(folder)),
                 "rename",
-                "Rename",
+                tr!("folder-rename"),
                 Some(shown_name(folder)),
                 "rename-folder",
             )
@@ -340,15 +340,15 @@ fn ask_name(
     if context.offline {
         dialog.set_body(&offline_text(&context));
     }
-    dialog.add_response("cancel", "Cancel");
-    dialog.add_response(response, label);
+    dialog.add_response("cancel", &tr!("dialog-cancel"));
+    dialog.add_response(response, &label);
     dialog.set_response_appearance(response, adw::ResponseAppearance::Suggested);
     dialog.set_response_enabled(response, false);
 
     let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
     content.add_css_class("sw-folder-dialog");
     let caption = gtk::Label::builder()
-        .label("Folder name")
+        .label(tr!("folder-name"))
         .xalign(0.0)
         .css_classes(["sw-setup-label"])
         .build();
@@ -359,7 +359,7 @@ fn ask_name(
         .css_classes(["sw-setup-entry"])
         .build();
     entry.set_widget_name("folder-name");
-    entry.update_property(&[gtk::accessible::Property::Label("Folder name")]);
+    entry.update_property(&[gtk::accessible::Property::Label(&tr!("folder-name"))]);
     caption.set_mnemonic_widget(Some(&entry));
     // Why the name can't be used, as the setup assistant says it: a warning sign and the words.
     let problem = gtk::Label::builder()
@@ -423,7 +423,7 @@ fn ask_name(
                 }
             };
             let message = match &result {
-                Err(Some(problem)) if touched.get() => Some(problem.message()),
+                Err(Some(problem)) if touched.get() => Some(name_problem(*problem)),
                 _ => None,
             };
             problem_line.set_visible(message.is_some());
@@ -466,34 +466,43 @@ fn ask_name(
         };
         let context = &shown_context;
         let mut renamed = None;
-        let (change, done, failed) = match ask {
-            Ask::New(parent) => (
-                FolderChange::Create {
-                    parent,
-                    name: name.clone(),
-                },
-                format!("Created “{name}”"),
-                format!("Couldn't create “{name}”"),
-            ),
-            Ask::Rename(folder) => {
-                let old = context.folder(folder).map(shown_name).unwrap_or_default();
-                // The rules that file into it follow it once the rename is done (ADR-020).
-                if let Some(folder) = context.folder(folder) {
-                    let delimiter = folder.delimiter;
-                    let new =
-                        folders::child(folders::parent(&folder.name, delimiter), delimiter, &name);
-                    renamed = Some((context.account, folder.name.clone(), new, delimiter));
-                }
-                (
-                    FolderChange::Rename {
-                        folder,
+        let (change, done, failed): (FolderChange, String, Box<dyn Fn(String) -> String>) =
+            match ask {
+                Ask::New(parent) => (
+                    FolderChange::Create {
+                        parent,
                         name: name.clone(),
                     },
-                    format!("Renamed “{old}” to “{name}”"),
-                    format!("Couldn't rename “{old}”"),
-                )
-            }
-        };
+                    tr!("folder-created", name = name.as_str()),
+                    Box::new({
+                        let name = name.clone();
+                        move |why| tr!("folder-create-failed", name = name.as_str(), why = why)
+                    }),
+                ),
+                Ask::Rename(folder) => {
+                    let old = context.folder(folder).map(shown_name).unwrap_or_default();
+                    // The rules that file into it follow it once the rename is done (ADR-020).
+                    if let Some(folder) = context.folder(folder) {
+                        let delimiter = folder.delimiter;
+                        let new = folders::child(
+                            folders::parent(&folder.name, delimiter),
+                            delimiter,
+                            &name,
+                        );
+                        renamed = Some((context.account, folder.name.clone(), new, delimiter));
+                    }
+                    (
+                        FolderChange::Rename {
+                            folder,
+                            name: name.clone(),
+                        },
+                        tr!("folder-renamed", old = old.as_str(), name = name.as_str()),
+                        Box::new(move |why| {
+                            tr!("folder-rename-failed", old = old.as_str(), why = why)
+                        }),
+                    )
+                }
+            };
         let after: Option<Rc<dyn Fn()>> = renamed.map(|(account, old, new, delimiter)| {
             let state = state.clone();
             Rc::new(move || {
@@ -526,7 +535,7 @@ fn confirm_delete(window: &Window, engine: &EngineLink, context: Context, folder
     let subfolders = subtree.len().saturating_sub(1);
     let messages: u32 = subtree.iter().map(|folder| folder.total).sum();
     let dialog = adw::AlertDialog::builder()
-        .heading(format!("Delete “{name}” and everything in it?"))
+        .heading(tr!("folder-delete-heading", name = name.as_str()))
         .body(if context.offline {
             offline_text(&context)
         } else {
@@ -536,8 +545,8 @@ fn confirm_delete(window: &Window, engine: &EngineLink, context: Context, folder
         .default_response("cancel")
         .build();
     dialog.set_widget_name("delete-folder");
-    dialog.add_response("cancel", "Cancel");
-    dialog.add_response("delete", "Delete");
+    dialog.add_response("cancel", &tr!("dialog-cancel"));
+    dialog.add_response("delete", &tr!("folder-delete"));
     dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
     dialog.set_response_enabled("delete", !context.offline);
     let engine = engine.clone();
@@ -553,8 +562,11 @@ fn confirm_delete(window: &Window, engine: &EngineLink, context: Context, folder
             &toasts,
             account,
             FolderChange::Delete { folder },
-            format!("Deleted “{name}”"),
-            format!("Couldn't delete “{name}”"),
+            tr!("folder-deleted", name = name.as_str()),
+            Box::new({
+                let name = name.clone();
+                move |why| tr!("folder-delete-failed", name = name.as_str(), why = why)
+            }),
             None,
         );
     });
@@ -564,43 +576,64 @@ fn confirm_delete(window: &Window, engine: &EngineLink, context: Context, folder
 /// What a delete takes: "The server deletes “Kunder”, its 2 subfolders and the 14 messages in
 /// them, for good."
 fn delete_text(name: &str, subfolders: usize, messages: u32, local: bool) -> String {
-    let (who, place) = if local {
-        ("Sealwax deletes", " from this computer")
-    } else {
-        ("The server deletes", "")
-    };
-    let under = match subfolders {
-        0 => String::new(),
-        1 => "its subfolder".to_owned(),
-        count => format!("its {count} subfolders"),
-    };
-    let held = match messages {
-        1 => "the message".to_owned(),
-        count => format!("the {count} messages"),
-    };
-    let within = if subfolders == 0 { "it" } else { "them" };
+    let place = if local { "local" } else { "server" };
+    let under = tr!("folder-its-subfolders", count = subfolders);
+    let held = tr!("folder-the-messages", count = messages);
     match (subfolders, messages) {
-        (0, 0) => format!("{who} “{name}”{place} for good. It holds no messages."),
-        (_, 0) => format!("{who} “{name}” and {under}{place} for good. They hold no messages."),
-        (0, _) => format!("{who} “{name}” and {held} in {within}{place}, for good."),
-        _ => format!("{who} “{name}”, {under} and {held} in {within}{place}, for good."),
+        (0, 0) => tr!("folder-delete-empty", place = place, name = name),
+        (_, 0) => tr!(
+            "folder-delete-subfolders",
+            place = place,
+            name = name,
+            under = under
+        ),
+        (0, _) => tr!(
+            "folder-delete-messages",
+            place = place,
+            name = name,
+            held = held
+        ),
+        _ => tr!(
+            "folder-delete-all",
+            place = place,
+            name = name,
+            under = under,
+            held = held
+        ),
+    }
+}
+
+/// What the name dialog says about a name it can't take.
+fn name_problem(problem: NameProblem) -> String {
+    match problem {
+        NameProblem::Empty => tr!("folder-name-empty"),
+        NameProblem::Delimiter(delimiter) => {
+            tr!("folder-name-delimiter", delimiter = delimiter.to_string())
+        }
+        NameProblem::Wildcard => tr!("folder-name-wildcard"),
+        NameProblem::Control => tr!("folder-name-control"),
+        NameProblem::Taken => tr!("folder-name-taken"),
+        NameProblem::Hidden => tr!("folder-name-hidden"),
     }
 }
 
 /// Why a change didn't happen, for its toast.
 fn why(error: &FolderError) -> String {
     match error {
-        FolderError::Offline => "the account is offline".to_owned(),
-        FolderError::Name(problem) => {
-            let message = problem.message();
-            let message = message.trim_end_matches('.');
-            let mut chars = message.chars();
-            chars.next().map_or_else(String::new, |first| {
-                first.to_lowercase().chain(chars).collect()
-            })
-        }
-        FolderError::NotAllowed => "this folder can't change that way".to_owned(),
-        FolderError::Missing => "the folder is gone".to_owned(),
+        FolderError::Offline => tr!("folder-why-offline"),
+        FolderError::Name(problem) => match *problem {
+            NameProblem::Empty => tr!("folder-why-name-empty"),
+            NameProblem::Delimiter(delimiter) => tr!(
+                "folder-why-name-delimiter",
+                delimiter = delimiter.to_string()
+            ),
+            NameProblem::Wildcard => tr!("folder-why-name-wildcard"),
+            NameProblem::Control => tr!("folder-why-name-control"),
+            NameProblem::Taken => tr!("folder-why-name-taken"),
+            NameProblem::Hidden => tr!("folder-why-name-hidden"),
+        },
+        FolderError::NotAllowed => tr!("folder-why-not-allowed"),
+        FolderError::Missing => tr!("folder-why-missing"),
         FolderError::Refused(text) => {
             let text: String = text
                 .as_str()
@@ -608,12 +641,10 @@ fn why(error: &FolderError) -> String {
                 .filter(|ch| !ch.is_control())
                 .take(SERVER_TEXT)
                 .collect();
-            format!("the server said “{}”", text.trim())
+            tr!("folder-why-refused", text = text.trim())
         }
-        FolderError::Lost => {
-            "the connection was lost; Sealwax reads the folders again when it reconnects".to_owned()
-        }
-        FolderError::Store => "the local store failed".to_owned(),
+        FolderError::Lost => tr!("folder-why-lost"),
+        FolderError::Store => tr!("folder-why-store"),
     }
 }
 
@@ -628,7 +659,7 @@ fn send(
     account: AccountId,
     change: FolderChange,
     done: String,
-    failed: String,
+    failed: Box<dyn Fn(String) -> String>,
     after: Option<Rc<dyn Fn()>>,
 ) {
     let request = engine.next_request();
@@ -638,7 +669,7 @@ fn send(
         change,
     };
     if engine.send(command).is_err() {
-        toast(toasts, "Not connected to the mail engine");
+        toast(toasts, &tr!("folder-no-engine"));
         return;
     }
     // The subscription lives until the engine answers this request, or can no longer.
@@ -659,7 +690,7 @@ fn send(
         }
         let text = match result {
             Ok(()) => done.clone(),
-            Err(error) => format!("{failed}: {}", why(error)),
+            Err(error) => failed(why(error)),
         };
         toast(&toasts, &text);
         if result.is_ok()
@@ -696,7 +727,7 @@ pub(crate) fn install(state: &Rc<AppState>, window: &Window, actions: &crate::ac
     window.sidebar().connect_folder_commands(
         move |id, key| match applies_to.upgrade() {
             Some(state) => applies(&state, id, key),
-            None => Err("Sealwax is closing"),
+            None => Err(tr!("folder-why-closing")),
         },
         move |id, key| {
             if let Some(state) = activate.upgrade() {
@@ -771,16 +802,16 @@ mod tests {
         assert_eq!(context.applies(ActionId::NewFolder, FolderId(1)), Ok(()));
         assert_eq!(
             context.applies(ActionId::NewFolder, FolderId(5)),
-            Err("This folder can't have subfolders")
+            Err("This folder can't have subfolders".to_owned())
         );
         for id in [ActionId::RenameFolder, ActionId::DeleteFolder] {
             assert_eq!(
                 context.applies(id, FolderId(1)),
-                Err("Special folders keep their names and places")
+                Err("Special folders keep their names and places".to_owned())
             );
             assert_eq!(
                 context.applies(id, FolderId(6)),
-                Err("It holds a special folder")
+                Err("It holds a special folder".to_owned())
             );
             assert_eq!(context.applies(id, FolderId(3)), Ok(()));
             assert_eq!(context.applies(id, FolderId(4)), Ok(()));

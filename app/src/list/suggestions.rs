@@ -82,7 +82,7 @@ impl Suggestions {
             ),
             "list-search-suggestions-list",
         );
-        list.update_property(&[gtk::accessible::Property::Label("Search suggestions")]);
+        list.update_property(&[gtk::accessible::Property::Label(&tr!("list-suggestions"))]);
         let popover = named(
             classed(
                 gtk::Popover::builder()
@@ -615,11 +615,11 @@ fn person_row(contact: &Contact, prefix: &str) -> (Shown, gtk::Box) {
     };
     let name = label("", &["sw-search-suggestion-name"]);
     name.set_markup(&highlight(shown_name, prefix));
-    let messages = match contact.seen {
-        1 => "1 message".to_owned(),
-        count => format!("{count} messages"),
-    };
-    let detail_text = format!("{} · {messages}", contact.address);
+    let detail_text = tr!(
+        "list-suggestion-detail",
+        address = contact.address.as_str(),
+        count = contact.seen
+    );
     let detail = label(&detail_text, &["sw-search-suggestion-detail"]);
     let row = row_box(
         Some(avatar.upcast_ref()),

@@ -37,15 +37,6 @@ pub(crate) const CLOSE: &str = "close";
 pub(crate) const GUIDE: &str = "guide";
 pub(crate) const WRITE: &str = "write";
 
-pub(crate) const HEADING: &str = "Contact Support";
-const BODY: &str = "Write to Sealwax's support and say what happened and what you expected. \
-     The details below say which Sealwax you have and where it runs, and nothing about your mail \
-     or accounts; they help find the cause. Many answers are in the user guide.";
-const BODY_NO_ACCOUNT: &str = "Write to Sealwax's support from your webmail or another mail app, \
-     and say what happened and what you expected. Copy the address and the details below into \
-     your message: they say which Sealwax you have and where it runs, and nothing about your mail. \
-     Many answers are in the user guide.";
-
 thread_local! {
     static OPEN: Cell<bool> = const { Cell::new(false) };
     /// The links opened while a self-test records, in place of the browser.
@@ -186,15 +177,19 @@ fn contact(state: &Rc<AppState>) {
 fn contact_dialog(details: &Details) -> adw::AlertDialog {
     let can_write = details.accounts > 0;
     let dialog = adw::AlertDialog::builder()
-        .heading(HEADING)
-        .body(if can_write { BODY } else { BODY_NO_ACCOUNT })
+        .heading(tr!("support-heading"))
+        .body(if can_write {
+            tr!("support-body")
+        } else {
+            tr!("support-body-no-account")
+        })
         .close_response(CLOSE)
         .build();
     dialog.set_widget_name(DIALOG);
-    dialog.add_response(CLOSE, "Close");
-    dialog.add_response(GUIDE, "User Guide");
+    dialog.add_response(CLOSE, &tr!("support-close"));
+    dialog.add_response(GUIDE, &tr!("support-user-guide"));
     if can_write {
-        dialog.add_response(WRITE, "Write to Support");
+        dialog.add_response(WRITE, &tr!("support-write"));
         dialog.set_response_appearance(WRITE, adw::ResponseAppearance::Suggested);
         dialog.set_default_response(Some(WRITE));
     } else {
@@ -205,17 +200,17 @@ fn contact_dialog(details: &Details) -> adw::AlertDialog {
         support::SUPPORT_ADDRESS,
         ADDRESS,
         &["card", "sw-support-address"],
-        "Copy Address",
+        &tr!("support-copy-address"),
         COPY_ADDRESS,
-        "The support address is copied",
+        &tr!("support-address-copied"),
     ));
     column.append(&copyable(
         &details.text(),
         DETAILS,
         &["card", "sw-support-details"],
-        "Copy Details",
+        &tr!("support-copy-details"),
         COPY_DETAILS,
-        "The details are copied",
+        &tr!("support-details-copied"),
     ));
     dialog.set_extra_child(Some(&column));
     dialog
@@ -228,7 +223,7 @@ fn copyable(
     classes: &[&str],
     copy_label: &str,
     copy_name: &str,
-    copied: &'static str,
+    copied: &str,
 ) -> gtk::Box {
     let label = gtk::Label::builder()
         .label(text)
@@ -246,10 +241,11 @@ fn copyable(
         .build();
     copy.set_widget_name(copy_name);
     let text = text.to_owned();
+    let copied = copied.to_owned();
     copy.connect_clicked(move |button| {
         button.clipboard().set_text(&text);
-        button.set_label("Copied");
-        accessibility::announce(button, copied);
+        button.set_label(&tr!("support-copied"));
+        accessibility::announce(button, &copied);
     });
     let column = gtk::Box::new(gtk::Orientation::Vertical, 6);
     column.append(&label);
@@ -273,7 +269,7 @@ fn about(state: &Rc<AppState>, app_id: &str) {
             .application_icon(app_id.as_str())
             .developer_name("PixDevs")
             .version(env!("CARGO_PKG_VERSION"))
-            .comments("Fast, keyboard-first email client")
+            .comments(tr!("support-about-comments"))
             .website(support::GUIDE_URL)
             .support_url(format!("mailto:{}", support::SUPPORT_ADDRESS))
             .debug_info(details.text())

@@ -304,7 +304,7 @@ pub(crate) fn install_window(
     window.sidebar().connect_apply_rules(
         move |key| match applies.upgrade() {
             Some(state) => folder_of_key(&state, key).map(drop),
-            None => Err("Sealwax is closing"),
+            None => Err(tr!("rules-why-closing")),
         },
         move |key| {
             if let Some(state) = activate.upgrade()
@@ -338,29 +338,32 @@ fn shown_account(state: &AppState) -> Option<Account> {
 }
 
 /// The folder a sidebar key names, when the rules can run on it.
-fn folder_of_key(state: &AppState, key: &str) -> Result<FolderId, &'static str> {
+fn folder_of_key(state: &AppState, key: &str) -> Result<FolderId, String> {
     match state.mailbox().scope_for_key(key) {
         Some(ViewScope::Folder(id)) => runs_on(state, id).map(|()| id),
-        _ => Err("Choose one folder"),
+        _ => Err(tr!("rules-why-choose-folder")),
     }
 }
 
-fn runs_on(state: &AppState, folder: FolderId) -> Result<(), &'static str> {
-    let folder = state.mailbox().folder(folder).ok_or("The folder is gone")?;
+fn runs_on(state: &AppState, folder: FolderId) -> Result<(), String> {
+    let folder = state
+        .mailbox()
+        .folder(folder)
+        .ok_or_else(|| tr!("rules-why-folder-gone"))?;
     if !folder.selectable {
-        return Err("This folder holds no messages");
+        return Err(tr!("rules-why-no-messages"));
     }
     Account::of(state, folder.account)
         .map(drop)
-        .ok_or("Only accounts set up in Sealwax have rules")
+        .ok_or_else(|| tr!("rules-why-only-set-up"))
 }
 
 /// The folder the list shows, when the rules can run on it: not All Inboxes or a search.
-fn shown_folder(state: &AppState) -> Result<FolderId, &'static str> {
-    let list = state.list().ok_or("There is no message list")?;
+fn shown_folder(state: &AppState) -> Result<FolderId, String> {
+    let list = state.list().ok_or_else(|| tr!("rules-why-no-list"))?;
     match list.scope() {
         Some(ViewScope::Folder(id)) if list.query().is_empty() => runs_on(state, id).map(|()| id),
-        _ => Err("Choose one folder"),
+        _ => Err(tr!("rules-why-choose-folder")),
     }
 }
 
@@ -373,29 +376,29 @@ struct Picked {
     first: MessageId,
 }
 
-fn picked(state: &AppState) -> Result<Picked, &'static str> {
-    let list = state.list().ok_or("Select a message")?;
+fn picked(state: &AppState) -> Result<Picked, String> {
+    let list = state.list().ok_or_else(|| tr!("rules-why-select"))?;
     let positions = list.selected_positions();
     if positions.is_empty() {
-        return Err("Select a message");
+        return Err(tr!("rules-why-select"));
     }
     let mut rows = Vec::with_capacity(positions.len());
     for position in positions {
         rows.push(
             list.model()
                 .row_at(position)
-                .ok_or("Some selected messages haven't loaded")?,
+                .ok_or_else(|| tr!("rules-why-not-loaded"))?,
         );
     }
     let address = rows[0].sender_email.trim().to_owned();
     if !address.contains('@') {
-        return Err("The message has no sender's address");
+        return Err(tr!("rules-why-no-sender"));
     }
     if rows
         .iter()
         .any(|row| !row.sender_email.trim().eq_ignore_ascii_case(&address))
     {
-        return Err("The messages are from more than one sender");
+        return Err(tr!("rules-why-many-senders"));
     }
     let folders = state.mailbox().folders();
     let accounts: BTreeSet<AccountId> = rows
@@ -404,10 +407,9 @@ fn picked(state: &AppState) -> Result<Picked, &'static str> {
         .map(|folder| folder.account)
         .collect();
     let [account] = accounts.into_iter().collect::<Vec<_>>()[..] else {
-        return Err("The messages are in more than one account");
+        return Err(tr!("rules-why-many-accounts"));
     };
-    let account =
-        Account::of(state, account).ok_or("Only accounts set up in Sealwax have rules")?;
+    let account = Account::of(state, account).ok_or_else(|| tr!("rules-why-only-set-up"))?;
     Ok(Picked {
         account,
         address,
@@ -425,34 +427,36 @@ fn picked(state: &AppState) -> Result<Picked, &'static str> {
 }
 
 /// Whether `id`, one of [`COMMANDS`], applies now, or why not.
-pub(crate) fn applies(state: &AppState, id: ActionId) -> Result<(), &'static str> {
+pub(crate) fn applies(state: &AppState, id: ActionId) -> Result<(), String> {
     applies_with(state, id, &picked(state))
 }
 
 fn applies_with(
     state: &AppState,
     id: ActionId,
-    picked: &Result<Picked, &'static str>,
-) -> Result<(), &'static str> {
+    picked: &Result<Picked, String>,
+) -> Result<(), String> {
     let account = || {
         picked
             .as_ref()
             .map(|picked| &picked.account)
-            .map_err(|why| *why)
+            .map_err(Clone::clone)
     };
     match id {
-        ActionId::EditRules => shown_account(state).map(drop).ok_or("No account has rules"),
+        ActionId::EditRules => shown_account(state)
+            .map(drop)
+            .ok_or_else(|| tr!("rules-why-no-account")),
         ActionId::ApplyRules => shown_folder(state).map(drop),
         ActionId::NewRuleFromMessage => account().map(drop),
         ActionId::JunkSender => match account()?.role(FolderRole::Junk) {
             Some(_) => Ok(()),
-            None => Err("The account has no Junk folder"),
+            None => Err(tr!("rules-why-no-junk")),
         },
         ActionId::TrustSender => match account()?.role(FolderRole::Inbox) {
             Some(_) => Ok(()),
-            None => Err("The account has no Inbox"),
+            None => Err(tr!("rules-why-no-inbox")),
         },
-        _ => Err("Not a rules command"),
+        _ => Err(tr!("rules-why-not-rules")),
     }
 }
 
@@ -572,17 +576,16 @@ fn list_sender(state: &Rc<AppState>, always: bool) {
 
 /// The toast when Always or Never Junk couldn't change the rules file.
 fn not_changed(state: &Rc<AppState>, account: &Account, address: &str, error: &ChangeError) {
-    let why = match error {
-        ChangeError::Unreadable(_) => "the rules file can't be read",
-        ChangeError::Save(file::SaveError::Changed) => "the rules file changed meanwhile",
-        ChangeError::Save(_) => "the rules file couldn't be saved",
+    let title = match error {
+        ChangeError::Unreadable(_) => tr!("rules-not-listed-unreadable", address = address),
+        ChangeError::Save(file::SaveError::Changed) => {
+            tr!("rules-not-listed-changed", address = address)
+        }
+        ChangeError::Save(_) => tr!("rules-not-listed-unsaved", address = address),
     };
-    let toast = adw::Toast::builder()
-        .title(format!("{address} wasn't listed: {why}"))
-        .use_markup(false)
-        .build();
+    let toast = adw::Toast::builder().title(title).use_markup(false).build();
     if matches!(error, ChangeError::Unreadable(_)) {
-        toast.set_button_label(Some("Open File"));
+        toast.set_button_label(Some(&tr!("rules-open-file")));
         let (weak, place) = (Rc::downgrade(state), account.place(state));
         toast.connect_button_clicked(move |_| {
             if let Some(state) = weak.upgrade() {
@@ -617,7 +620,7 @@ impl Revert {
                 _ => {
                     tracing::info!(account = account.id.0, "a sender's listing wasn't undone");
                     let toast = adw::Toast::builder()
-                        .title("The rules file couldn't be changed back")
+                        .title(tr!("rules-undo-failed"))
                         .use_markup(false)
                         .build();
                     state.show_toast(&toast, false);
@@ -658,7 +661,7 @@ fn remember(state: &Rc<AppState>, revert: Revert, lead: String) {
         if let Some(old) = shared.expiry.replace(Some(expiry)) {
             old.remove();
         }
-        toast.set_button_label(Some("Undo"));
+        toast.set_button_label(Some(&tr!("rules-undo")));
         let weak = Rc::downgrade(state);
         toast.connect_button_clicked(move |_| {
             if let Some(state) = weak.upgrade() {
@@ -696,7 +699,7 @@ pub(crate) fn undo_last(state: &Rc<AppState>) -> bool {
     }
     revert.run();
     let toast = adw::Toast::builder()
-        .title("Undone")
+        .title(tr!("rules-undone"))
         .use_markup(false)
         .build();
     state.show_toast(&toast, true);
@@ -768,7 +771,7 @@ fn run(
         .is_err()
     {
         let toast = adw::Toast::builder()
-            .title("Not connected to the mail engine")
+            .title(tr!("rules-no-engine"))
             .use_markup(false)
             .build();
         show(state, account, &toast);
@@ -819,7 +822,7 @@ fn applied(request: RequestId, result: &Result<u32, RulesError>, batch: Option<B
         let window = triage.window();
         toast.set_timeout(window.as_millis().div_ceil(1000).max(1) as u32);
         toast.set_priority(adw::ToastPriority::High);
-        toast.set_button_label(Some("Undo"));
+        toast.set_button_label(Some(&tr!("rules-undo")));
         let weak = Rc::downgrade(&state);
         toast.connect_button_clicked(move |_| {
             let Some(state) = weak.upgrade() else {
@@ -988,7 +991,7 @@ pub(crate) fn open_file(state: &AppState, place: &Place) {
         if let Err(error) = launcher.launch_future(Some(window.window())).await {
             window.add_toast(
                 adw::Toast::builder()
-                    .title(format!("Couldn't open the rules file: {}", error.message()))
+                    .title(tr!("rules-open-failed", why = error.message().to_string()))
                     .use_markup(false)
                     .build(),
             );
@@ -1056,10 +1059,7 @@ pub(crate) fn folder_renamed(
                     "the rules didn't follow a renamed folder"
                 );
                 let toast = adw::Toast::builder()
-                    .title(format!(
-                        "Rules that file into “{shown}” still name it: the rules file can't be \
-                         changed"
-                    ))
+                    .title(tr!("rules-rename-not-followed", folder = shown.as_str()))
                     .use_markup(false)
                     .build();
                 state.show_toast(&toast, false);

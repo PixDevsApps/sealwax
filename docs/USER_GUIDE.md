@@ -601,12 +601,13 @@ Sealwax follows your **live Omarchy theme**. Its colours come from the current t
 
 ## Language
 
-Sealwax's menus, buttons and messages follow your desktop's language when Sealwax has it, and are in English otherwise. Sealwax is in English for now; more languages are on the way.
+Sealwax's menus, buttons, messages and dates follow your desktop's language when Sealwax has it, and are in English otherwise. Sealwax is in English for now; more languages are on the way.
 
 - **Choosing one:** **Language…** in the main menu (or the palette) lists **System**, with the language your desktop gives Sealwax now, and every language Sealwax has. Choose one and **Save**: Sealwax writes it into `config.toml` as `language` under `[appearance]`, keeping the rest of the file, and uses it **from its next start** (Quit with Ctrl+Q and start it again; closing the window isn't enough while Sealwax runs in the background).
 - **System** follows `LANGUAGE`, `LC_ALL`, `LC_MESSAGES` and `LANG`, as other programs do; on Omarchy, `omarchy language` sets them. A language Sealwax doesn't have yet gives English.
 - **GTK's own words** (in file choosers, for example) follow the language you choose too.
-- **Not translated:** your mail, keys (Ctrl+R), the search words (`from:`, `is:unread`), command names in `keys.toml`, and the settings files and their comments. A reply's "On … wrote:" line and a forward's header lines stay in English for now.
+- **Not translated:** your mail, keys (Ctrl+R), the search words (`from:`, `is:unread`), command names in `keys.toml`, and the settings files and their comments. A reply's "On … wrote:" line and a forward's header lines stay in English for now, and so do a few detailed error reasons (a mistake in a settings file, a rules script's error).
+- **Dates** use the language's month and weekday names; the clock is always 24-hour.
 - **Helping translate:** see [CONTRIBUTING.md](../CONTRIBUTING.md#translating).
 
 ## Settings files

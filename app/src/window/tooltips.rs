@@ -58,7 +58,7 @@ pub(crate) fn with_keys(label: &str, keys: &str) -> String {
     if keys.is_empty() {
         label.to_owned()
     } else {
-        format!("{label} ({keys})")
+        tr!("window-tooltip-keys", label = label, keys = keys)
     }
 }
 

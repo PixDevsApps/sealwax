@@ -64,7 +64,7 @@ pub(crate) struct Editor {
 impl Editor {
     /// Whether Save can run, and why not.
     #[cfg(feature = "test-hooks")]
-    pub(crate) fn problem(&self) -> Option<&'static str> {
+    pub(crate) fn problem(&self) -> Option<String> {
         self.inner
             .draft()
             .to_rule()
@@ -83,18 +83,21 @@ pub(crate) fn new(
     let name = named(
         gtk::Entry::builder()
             .text(&draft.name)
-            .placeholder_text("Unnamed rule")
+            .placeholder_text(tr!("rules-unnamed"))
             .hexpand(true)
             .build(),
         "rule-name",
     );
-    name.update_property(&[gtk::accessible::Property::Label("Name")]);
-    let matching = named(gtk::DropDown::from_strings(&["all", "any"]), "rule-match");
+    name.update_property(&[gtk::accessible::Property::Label(&tr!("rules-editor-name"))]);
+    let matching = named(
+        gtk::DropDown::from_strings(&[&tr!("rules-editor-all"), &tr!("rules-editor-any")]),
+        "rule-match",
+    );
     matching.set_selected(match draft.matching {
         Match::All => 0,
         Match::Any => 1,
     });
-    crate::accessibility::name_button(&matching, "All or any");
+    crate::accessibility::name_button(&matching, &tr!("rules-editor-all-or-any"));
     let list = |name: &str, label: &str| {
         let list = named(
             classed(
@@ -108,12 +111,12 @@ pub(crate) fn new(
         list.update_property(&[gtk::accessible::Property::Label(label)]);
         list
     };
-    let conditions = list("rule-conditions", "Conditions");
-    let actions = list("rule-actions", "Actions");
+    let conditions = list("rule-conditions", &tr!("rules-editor-conditions"));
+    let actions = list("rule-actions", &tr!("rules-editor-actions"));
     let every = named(
         classed(
             gtk::Label::builder()
-                .label("No conditions: the rule acts on every message.")
+                .label(tr!("rules-editor-every"))
                 .xalign(0.0)
                 .wrap(true)
                 .build(),
@@ -130,13 +133,15 @@ pub(crate) fn new(
     );
     let save = named(
         classed(
-            gtk::Button::builder().label("Save").build(),
+            gtk::Button::builder()
+                .label(tr!("rules-editor-save"))
+                .build(),
             &["suggested-action"],
         ),
         "rule-save",
     );
-    let add_condition = add_button("Add Condition", "rule-add-condition");
-    let add_action = add_button("Add Action", "rule-add-action");
+    let add_condition = add_button(&tr!("rules-editor-add-condition"), "rule-add-condition");
+    let add_action = add_button(&tr!("rules-editor-add-action"), "rule-add-action");
 
     let caption = |text: &str| {
         classed(
@@ -144,12 +149,14 @@ pub(crate) fn new(
             &["heading", "sw-rule-caption"],
         )
     };
-    let name_caption = caption("Name");
+    let name_caption = caption(&tr!("rules-editor-name"));
     name_caption.set_mnemonic_widget(Some(&name));
     let if_line = gtk::Box::builder().spacing(6).build();
-    if_line.append(&gtk::Label::new(Some("If")));
+    if_line.append(&gtk::Label::new(Some(&tr!("rules-editor-if"))));
     if_line.append(&matching);
-    if_line.append(&gtk::Label::new(Some("of the following:")));
+    if_line.append(&gtk::Label::new(Some(&tr!(
+        "rules-editor-of-the-following"
+    ))));
     let content = classed(
         gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
@@ -163,12 +170,12 @@ pub(crate) fn new(
     );
     content.append(&name_caption);
     content.append(&name);
-    content.append(&caption("Conditions"));
+    content.append(&caption(&tr!("rules-editor-conditions")));
     content.append(&if_line);
     content.append(&conditions);
     content.append(&every);
     content.append(&add_condition);
-    content.append(&caption("Actions"));
+    content.append(&caption(&tr!("rules-editor-actions")));
     content.append(&actions);
     content.append(&add_action);
     content.append(&problem);
@@ -302,8 +309,9 @@ impl Inner {
         let problem = self.draft().to_rule().err();
         let reason = problem.map(|problem| problem.text());
         self.save.set_sensitive(problem.is_none());
-        self.save.set_tooltip_text(reason);
-        self.problem.set_label(reason.unwrap_or_default());
+        self.save.set_tooltip_text(reason.as_deref());
+        self.problem
+            .set_label(reason.as_deref().unwrap_or_default());
         self.problem.set_visible(reason.is_some());
         self.every
             .set_visible(self.condition_rows.borrow().is_empty());
@@ -397,8 +405,9 @@ struct ConditionRow {
 
 /// A choice named for screen readers by what it chooses ("Field"), not by its value: GTK names
 /// a drop-down by the item it shows.
-fn dropdown(items: &[&str], label: &str) -> gtk::DropDown {
-    let dropdown = gtk::DropDown::from_strings(items);
+fn dropdown(items: &[String], label: &str) -> gtk::DropDown {
+    let items: Vec<&str> = items.iter().map(String::as_str).collect();
+    let dropdown = gtk::DropDown::from_strings(&items);
     dropdown.set_valign(gtk::Align::Center);
     crate::accessibility::name_button(&dropdown, label);
     dropdown
@@ -440,28 +449,37 @@ fn list_row(choices: &gtk::Box, remove: &gtk::Button) -> gtk::ListBoxRow {
 
 impl ConditionRow {
     fn new(condition: &DraftCondition) -> Self {
-        let fields: Vec<&str> = FieldChoice::ALL.iter().map(|field| field.label()).collect();
-        let field = dropdown(&fields, "Field");
+        let fields: Vec<String> = FieldChoice::ALL.iter().map(|field| field.label()).collect();
+        let field = dropdown(&fields, &tr!("rules-editor-field"));
         field.set_selected(index_of(&FieldChoice::ALL, &condition.field));
-        let header = entry("Header name", "Header name");
+        let header = entry(
+            &tr!("rules-editor-header-name"),
+            &tr!("rules-editor-header-name"),
+        );
         header.set_width_chars(10);
         header.set_text(&condition.header);
-        let operators: Vec<&str> = OPERATORS.iter().map(|op| operator_label(*op)).collect();
-        let operator = dropdown(&operators, "Operator");
+        let operators: Vec<String> = OPERATORS.iter().map(|op| operator_label(*op)).collect();
+        let operator = dropdown(&operators, &tr!("rules-editor-operator"));
         operator.set_selected(index_of(&OPERATORS, &condition.operator));
-        let value = entry("Value", "Value");
+        let value = entry(&tr!("rules-editor-value"), &tr!("rules-editor-value"));
         value.set_hexpand(true);
         value.set_text(&condition.value);
-        let size_over = dropdown(&["is over", "is under"], "Over or under");
+        let size_over = dropdown(
+            &[tr!("rules-editor-is-over"), tr!("rules-editor-is-under")],
+            &tr!("rules-editor-over-or-under"),
+        );
         size_over.set_selected(if condition.over { 0 } else { 1 });
-        let size = entry("Size", "Size");
+        let size = entry(&tr!("rules-editor-size"), &tr!("rules-editor-size"));
         size.set_width_chars(6);
         size.set_input_purpose(gtk::InputPurpose::Digits);
         size.set_text(&condition.size);
-        let units: Vec<&str> = SizeUnit::ALL.iter().map(|unit| unit.label()).collect();
-        let unit = dropdown(&units, "Unit");
+        let units: Vec<String> = SizeUnit::ALL.iter().map(|unit| unit.label()).collect();
+        let unit = dropdown(&units, &tr!("rules-editor-unit"));
         unit.set_selected(index_of(&SizeUnit::ALL, &condition.unit));
-        let remove = icon_button(&["list-remove-symbolic"], "Remove Condition");
+        let remove = icon_button(
+            &["list-remove-symbolic"],
+            &tr!("rules-editor-remove-condition"),
+        );
         remove.add_css_class("flat");
         remove.set_valign(gtk::Align::Center);
         let line = gtk::Box::builder().spacing(6).build();
@@ -547,16 +565,18 @@ struct ActionRow {
 }
 
 /// The folder menu's first item, while none is chosen.
-pub(crate) const NO_FOLDER: &str = "Choose a folder";
+pub(crate) fn no_folder() -> String {
+    tr!("rules-editor-no-folder")
+}
 
 impl ActionRow {
     fn new(action: &DraftAction, targets: &[Target]) -> Self {
-        let choices: Vec<&str> = ActionChoice::ALL.iter().map(|c| c.label()).collect();
-        let choice = dropdown(&choices, "Action");
+        let choices: Vec<String> = ActionChoice::ALL.iter().map(|c| c.label()).collect();
+        let choice = dropdown(&choices, &tr!("rules-editor-action"));
         choice.set_selected(index_of(&ActionChoice::ALL, &action.choice));
-        let mut folders = vec![NO_FOLDER];
-        folders.extend(targets.iter().map(|target| target.label.as_str()));
-        let folder = dropdown(&folders, "Folder");
+        let mut folders = vec![no_folder()];
+        folders.extend(targets.iter().map(|target| target.label.clone()));
+        let folder = dropdown(&folders, &tr!("rules-editor-folder"));
         folder.set_hexpand(true);
         let chosen = action
             .folder
@@ -564,7 +584,10 @@ impl ActionRow {
             .and_then(|name| targets.iter().position(|target| &target.name == name))
             .map_or(0, |index| index as u32 + 1);
         folder.set_selected(chosen);
-        let remove = icon_button(&["list-remove-symbolic"], "Remove Action");
+        let remove = icon_button(
+            &["list-remove-symbolic"],
+            &tr!("rules-editor-remove-action"),
+        );
         remove.add_css_class("flat");
         remove.set_valign(gtk::Align::Center);
         let line = gtk::Box::builder().spacing(6).build();

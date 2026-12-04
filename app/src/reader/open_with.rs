@@ -24,7 +24,7 @@ use std::process::{Command, Stdio};
 impl Reader {
     /// The Open With commands the reader offers, in order; the More menu lists them.
     pub fn set_open_with(&self, entries: Vec<OpenWith>) {
-        let titles: Vec<String> = entries.iter().map(OpenWith::title).collect();
+        let titles: Vec<String> = entries.iter().map(crate::open_with::title).collect();
         self.inner.toolbar.set_open_with(&titles);
         self.inner.files.open_with.replace(entries);
     }
@@ -45,13 +45,13 @@ impl Reader {
         };
         let inner = self.inner.clone();
         glib::spawn_future_local(async move {
-            let title = entry.title();
-            let downloading = || files::toast(&inner, "Downloading the message from the server…");
+            let title = crate::open_with::title(&entry);
+            let downloading = || files::toast(&inner, &tr!("open-with-downloading"));
             let bytes = match files::original(&inner, id, downloading).await {
                 Ok(bytes) => bytes,
                 Err(failure) => {
                     tracing::info!(entry = number, ?failure, "reader: no message for Open With");
-                    files::toast(&inner, &not_started(&title, failure.reason()));
+                    files::toast(&inner, &not_started(&title, &failure.reason()));
                     return;
                 }
             };
@@ -69,7 +69,7 @@ impl Reader {
                         &inner,
                         &not_started(
                             &title,
-                            &format!("the message couldn't be written to a file ({error})"),
+                            &tr!("open-with-write-failed", error = error.to_string()),
                         ),
                     );
                     return;
@@ -99,19 +99,19 @@ impl Reader {
 
 /// "Open With Archive didn't start: …."
 fn not_started(title: &str, reason: &str) -> String {
-    format!("{title} didn't start: {reason}.")
+    tr!("open-with-not-started", title = title, reason = reason)
 }
 
 /// Why the program didn't start, in plain words.
 fn start_failure(error: &io::Error, program: &str) -> String {
     match error.kind() {
-        io::ErrorKind::NotFound => format!(
-            "Sealwax can't find the program “{program}”; give its full path if it isn't in PATH"
+        io::ErrorKind::NotFound => tr!("open-with-not-found", program = program),
+        io::ErrorKind::PermissionDenied => tr!("open-with-denied", program = program),
+        _ => tr!(
+            "open-with-start-failed",
+            program = program,
+            error = error.to_string()
         ),
-        io::ErrorKind::PermissionDenied => {
-            format!("“{program}” can't be run; check that it is a program and executable")
-        }
-        _ => format!("“{program}” couldn't be started ({error})"),
     }
 }
 
@@ -234,7 +234,7 @@ mod tests {
         assert_eq!(
             not_started(
                 "Open With Archive",
-                Failure::Download(BodyError::Offline).reason()
+                &Failure::Download(BodyError::Offline).reason()
             ),
             "Open With Archive didn't start: the mail server can't be reached."
         );

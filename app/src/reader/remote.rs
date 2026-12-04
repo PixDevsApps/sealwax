@@ -243,19 +243,21 @@ pub(super) fn banner(reader: &Reader, sender: &str) -> Banner {
         .css_classes(["sw-banner", "sw-reader-banner"])
         .build();
     root.set_widget_name("reader-banner");
-    root.update_property(&[gtk::accessible::Property::Label("Remote images")]);
+    root.update_property(&[gtk::accessible::Property::Label(&tr!(
+        "remote-banner-label"
+    ))]);
     let image = icon(&["image-missing-symbolic", "image-x-generic-symbolic"]);
     image.add_css_class("sw-accent");
     root.append(&image);
     let text = gtk::Label::builder()
-        .label("Images are hidden so the sender can't tell you opened this.")
+        .label(tr!("remote-banner-text"))
         .xalign(0.0)
         .wrap(true)
         .hexpand(true)
         .build();
     root.append(&text);
     let show_images = gtk::Button::builder()
-        .label("Show images")
+        .label(tr!("remote-show-images"))
         .valign(gtk::Align::Center)
         .css_classes(["sw-control"])
         .build();
@@ -271,18 +273,16 @@ pub(super) fn banner(reader: &Reader, sender: &str) -> Banner {
     });
     root.append(&show_images);
     let always = gtk::Button::builder()
-        .label("Always for this sender")
+        .label(tr!("remote-always"))
         .valign(gtk::Align::Center)
         .css_classes(["sw-control"])
         .build();
     always.set_widget_name("reader-always-show-images");
     if sender.is_empty() {
         always.set_sensitive(false);
-        always.set_tooltip_text(Some("This message has no sender address"));
+        always.set_tooltip_text(Some(&tr!("remote-no-sender")));
     } else {
-        always.set_tooltip_text(Some(
-            "Load images from this sender without asking, in every message",
-        ));
+        always.set_tooltip_text(Some(&tr!("remote-always-tooltip")));
         let weak = Rc::downgrade(&reader.inner);
         let sender = sender.to_owned();
         always.connect_clicked(move |_| {
@@ -303,12 +303,14 @@ pub(super) fn sender_note(reader: &Reader, sender: &str) -> gtk::Box {
         .css_classes(["sw-reader-sender-note"])
         .build();
     root.set_widget_name("reader-sender-note");
-    root.update_property(&[gtk::accessible::Property::Label("Remote images")]);
+    root.update_property(&[gtk::accessible::Property::Label(&tr!(
+        "remote-sender-note-label"
+    ))]);
     let image = icon(&["image-x-generic-symbolic"]);
     image.add_css_class("sw-secondary");
     root.append(&image);
     let text = gtk::Label::builder()
-        .label("Images from this sender are always shown.")
+        .label(tr!("remote-sender-note-text"))
         .xalign(0.0)
         .wrap(true)
         .hexpand(true)
@@ -316,9 +318,9 @@ pub(super) fn sender_note(reader: &Reader, sender: &str) -> gtk::Box {
         .build();
     root.append(&text);
     let hide = gtk::Button::builder()
-        .label("Hide")
+        .label(tr!("remote-hide"))
         .valign(gtk::Align::Center)
-        .tooltip_text("Hide this sender's images again and ask first")
+        .tooltip_text(tr!("remote-hide-tooltip"))
         .css_classes(["flat", "sw-reader-sender-hide"])
         .build();
     hide.set_widget_name("reader-hide-images");

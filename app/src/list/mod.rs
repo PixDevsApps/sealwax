@@ -80,8 +80,12 @@ const TARGETS_WAIT: Duration = Duration::from_secs(3);
 /// docs/m7/search-ui.md).
 pub(crate) const SEARCH_DELAY: Duration = Duration::ZERO;
 /// The search field's placeholder, the mock's.
-pub(crate) const SEARCH_PLACEHOLDER: &str = "Search — from: has:attachment is:unread";
+pub(crate) fn search_placeholder() -> String {
+    tr!("list-search-placeholder")
+}
 
+/// The chips' fixed names (their widget names `chip-<name>`, and the self-test's words); what
+/// a chip shows is [`chip_label`].
 pub(crate) const FILTERS: [(ViewFilter, &str); 4] = [
     (ViewFilter::All, "All"),
     (ViewFilter::Unread, "Unread"),
@@ -104,15 +108,14 @@ pub struct SearchHeading {
 impl SearchHeading {
     pub fn subtitle(&self) -> String {
         let counted = match (self.searching && self.results == 0, self.results, self.more) {
-            (true, _, _) if self.everywhere => return "Searching all folders…".to_owned(),
-            (true, _, _) => return "Searching…".to_owned(),
-            (_, 0, _) => "No results".to_owned(),
-            (_, 1, false) => "1 result".to_owned(),
-            (_, count, false) => format!("{count} results"),
-            (_, count, true) => format!("{count}+ results"),
+            (true, _, _) if self.everywhere => return tr!("list-searching-all"),
+            (true, _, _) => return tr!("list-searching"),
+            (_, 0, _) => tr!("list-no-results"),
+            (_, count, false) => tr!("list-results", count = count),
+            (_, count, true) => tr!("list-results-more", count = count),
         };
         if self.everywhere {
-            format!("{counted} in all folders")
+            tr!("list-results-everywhere", counted = counted)
         } else {
             counted
         }
@@ -288,13 +291,13 @@ impl Drop for Inner {
 impl MessageList {
     pub fn new(mailbox: Rc<Mailbox>) -> Self {
         let search = gtk::SearchEntry::builder()
-            .placeholder_text(SEARCH_PLACEHOLDER)
+            .placeholder_text(search_placeholder())
             .search_delay(SEARCH_DELAY.as_millis() as u32)
             .hexpand(true)
             .build();
         search.add_css_class("sw-search");
         search.set_widget_name("list-search");
-        search.update_property(&[gtk::accessible::Property::Label("Search mail")]);
+        search.update_property(&[gtk::accessible::Property::Label(&tr!("list-search-label"))]);
         let search_key = gtk::Label::builder()
             .halign(gtk::Align::End)
             .valign(gtk::Align::Center)
@@ -311,7 +314,7 @@ impl MessageList {
         let mut chips: Vec<(ViewFilter, gtk::ToggleButton)> = Vec::new();
         for (filter, name) in FILTERS {
             let chip = gtk::ToggleButton::builder()
-                .label(name)
+                .label(chip_label(filter))
                 .active(filter == ViewFilter::All)
                 .build();
             chip.add_css_class("sw-chip");
@@ -402,13 +405,15 @@ impl MessageList {
             .build();
         view.add_css_class("sw-message-list");
         view.set_widget_name("message-list");
-        view.update_property(&[gtk::accessible::Property::Label("Messages")]);
+        view.update_property(&[gtk::accessible::Property::Label(&tr!(
+            "window-page-messages"
+        ))]);
         let scroller = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)
             .vexpand(true)
             .child(&view)
             .build();
-        let empty = empty::folder("No messages", "Messages in this folder appear here.");
+        let empty = empty::folder(&tr!("empty-folder-title"), &tr!("empty-folder-description"));
         empty.widget().set_widget_name("list-empty");
         let stack = gtk::Stack::builder().vexpand(true).build();
         stack.add_named(&scroller, Some("list"));
@@ -423,7 +428,7 @@ impl MessageList {
         root.append(&head);
         root.append(&stack);
         let older_row = gtk::Label::builder()
-            .label("Loading older messages…")
+            .label(tr!("list-loading-older"))
             .visible(false)
             .margin_top(6)
             .margin_bottom(6)
@@ -937,7 +942,7 @@ impl MessageList {
         } else {
             menu.add_css_class("sw-selected");
         }
-        menu.set_tooltip_text(Some(group_tooltip(by)));
+        menu.set_tooltip_text(Some(&group_tooltip(by)));
         self.inner.opened_group.replace(None);
         if self.inner.query.borrow().is_empty() {
             self.reload();
@@ -1045,18 +1050,18 @@ impl MessageList {
                 inner.groups.set(groups, &wanted, list.day());
                 if inner.groups.len() == 0 {
                     let title = match spec.filter {
-                        ViewFilter::Unread => "No unread messages",
-                        ViewFilter::Starred => "No starred messages",
-                        ViewFilter::Attachments => "No attachments",
-                        ViewFilter::All => "No messages",
+                        ViewFilter::Unread => tr!("list-empty-unread-title"),
+                        ViewFilter::Starred => tr!("list-empty-starred-title"),
+                        ViewFilter::Attachments => tr!("list-empty-attachments-title"),
+                        ViewFilter::All => tr!("empty-folder-title"),
                     };
-                    inner.empty.set_title(title);
+                    inner.empty.set_title(&title);
                     inner
                         .empty
-                        .set_description(Some(if by == GroupBy::Conversation {
-                            "Conversations of messages here appear here."
+                        .set_description(Some(&if by == GroupBy::Conversation {
+                            tr!("list-empty-conversations")
                         } else {
-                            "Senders of messages here appear here."
+                            tr!("list-empty-senders")
                         }));
                     inner.stack.set_visible_child_name("empty");
                 } else {
@@ -1468,19 +1473,24 @@ impl MessageList {
         let empty = model.total() == 0;
         if empty {
             let (title, description) = match model.content() {
-                Content::Nothing => ("No folder", "Pick a folder to see its messages."),
-                Content::Search { .. } => ("No results", "No messages match the search."),
+                Content::Nothing => (tr!("list-empty-nothing-title"), tr!("list-empty-nothing")),
+                Content::Search { .. } => (tr!("list-no-results"), tr!("list-empty-search")),
                 Content::View(spec) => match spec.filter {
-                    ViewFilter::All => ("No messages", "Messages in this folder appear here."),
-                    ViewFilter::Unread => ("No unread messages", "Everything here is read."),
-                    ViewFilter::Starred => ("No starred messages", "Starred messages appear here."),
-                    ViewFilter::Attachments => {
-                        ("No attachments", "Messages with attachments appear here.")
+                    ViewFilter::All => (tr!("empty-folder-title"), tr!("empty-folder-description")),
+                    ViewFilter::Unread => {
+                        (tr!("list-empty-unread-title"), tr!("list-empty-unread"))
                     }
+                    ViewFilter::Starred => {
+                        (tr!("list-empty-starred-title"), tr!("list-empty-starred"))
+                    }
+                    ViewFilter::Attachments => (
+                        tr!("list-empty-attachments-title"),
+                        tr!("list-empty-attachments"),
+                    ),
                 },
             };
-            inner.empty.set_title(title);
-            inner.empty.set_description(Some(description));
+            inner.empty.set_title(&title);
+            inner.empty.set_description(Some(&description));
         }
         inner
             .stack
@@ -2789,19 +2799,23 @@ impl MessageList {
 
 /// The scope row: "Search in", the folder shown and All folders, as chips.
 fn scope_row() -> (gtk::Box, gtk::ToggleButton, gtk::ToggleButton) {
-    let caption = gtk::Label::builder().label("Search in").build();
+    let caption = gtk::Label::builder()
+        .label(tr!("list-scope-caption"))
+        .build();
     caption.add_css_class("sw-search-scope-caption");
     let folder = gtk::ToggleButton::builder().active(true).build();
     folder.add_css_class("sw-chip");
     folder.set_widget_name("search-scope-folder");
-    let all = gtk::ToggleButton::builder().label("All folders").build();
+    let all = gtk::ToggleButton::builder()
+        .label(tr!("list-scope-all"))
+        .build();
     all.set_group(Some(&folder));
     all.add_css_class("sw-chip");
     all.set_widget_name("search-scope-all");
     let row = gtk::Box::builder().spacing(6).visible(false).build();
     row.add_css_class("sw-search-scope");
     row.set_widget_name("list-search-scope");
-    row.update_property(&[gtk::accessible::Property::Label("Search in")]);
+    row.update_property(&[gtk::accessible::Property::Label(&tr!("list-scope-caption"))]);
     row.append(&caption);
     row.append(&folder);
     row.append(&all);
@@ -2835,15 +2849,18 @@ fn extend_keys(keymap: &Keymap) -> Vec<(gdk::Key, i64)> {
 fn group_menu() -> gtk::MenuButton {
     let choices = gio::Menu::new();
     for (id, label) in [
-        (ActionId::DontGroup, "Don't Group"),
-        (ActionId::GroupByConversation, "Conversation"),
-        (ActionId::GroupBySender, "Sender"),
-        (ActionId::GroupByDomain, "Domain"),
+        (ActionId::DontGroup, tr!("list-group-none")),
+        (
+            ActionId::GroupByConversation,
+            tr!("list-group-conversation"),
+        ),
+        (ActionId::GroupBySender, tr!("list-group-sender")),
+        (ActionId::GroupByDomain, tr!("list-group-domain")),
     ] {
-        choices.append(Some(label), Some(&id.detailed_name()));
+        choices.append(Some(&label), Some(&id.detailed_name()));
     }
     let model = gio::Menu::new();
-    model.append_section(Some("Group by"), &choices);
+    model.append_section(Some(&tr!("list-group-by")), &choices);
     let button = gtk::MenuButton::builder()
         .icon_name("view-list-symbolic")
         .menu_model(&model)
@@ -2854,31 +2871,38 @@ fn group_menu() -> gtk::MenuButton {
         .build();
     button.add_css_class("sw-group-by");
     button.set_widget_name("list-group-by");
-    button.update_property(&[gtk::accessible::Property::Label("Group by")]);
+    button.update_property(&[gtk::accessible::Property::Label(&tr!("list-group-by"))]);
     button
 }
 
 /// The Group by menu's tooltip: what the list shows.
-fn group_tooltip(by: GroupBy) -> &'static str {
+fn group_tooltip(by: GroupBy) -> String {
     match by {
-        GroupBy::None => "Group by: one row per message",
-        GroupBy::Conversation => "Group by: conversation",
-        GroupBy::Sender => "Group by: sender",
-        GroupBy::Domain => "Group by: domain",
+        GroupBy::None => tr!("list-group-tooltip-none"),
+        GroupBy::Conversation => tr!("list-group-tooltip-conversation"),
+        GroupBy::Sender => tr!("list-group-tooltip-sender"),
+        GroupBy::Domain => tr!("list-group-tooltip-domain"),
+    }
+}
+
+/// What a filter chip shows.
+fn chip_label(filter: ViewFilter) -> String {
+    match filter {
+        ViewFilter::All => tr!("list-chip-all"),
+        ViewFilter::Unread => tr!("list-chip-unread"),
+        ViewFilter::Starred => tr!("list-chip-starred"),
+        ViewFilter::Attachments => tr!("list-chip-attachments"),
     }
 }
 
 /// The line under groups cut at [`MAX_GROUPS`]: the newest are shown, search finds the rest.
 fn capped_text(by: GroupBy) -> String {
-    let what = match by {
-        GroupBy::Conversation => "conversations",
-        GroupBy::Domain => "domains",
-        GroupBy::None | GroupBy::Sender => "senders",
-    };
-    format!(
-        "Only the newest {} {what} are listed. Search to find older mail.",
-        format_thousands(MAX_GROUPS)
-    )
+    let count = format_thousands(MAX_GROUPS);
+    match by {
+        GroupBy::Conversation => tr!("list-capped-conversations", count = count),
+        GroupBy::Domain => tr!("list-capped-domains", count = count),
+        GroupBy::None | GroupBy::Sender => tr!("list-capped-senders", count = count),
+    }
 }
 
 /// "5,000".

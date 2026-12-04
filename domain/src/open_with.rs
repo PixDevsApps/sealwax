@@ -26,11 +26,6 @@ pub struct OpenWith {
 }
 
 impl OpenWith {
-    /// "Open With Archive": the command's title in the menu, the palette and toasts.
-    pub fn title(&self) -> String {
-        format!("Open With {}", self.name)
-    }
-
     /// The program as written: a name looked up in `PATH`, or a path.
     pub fn program(&self) -> &str {
         self.command.first().map_or("", String::as_str)
@@ -200,7 +195,6 @@ mod tests {
     #[test]
     fn titles_and_programs() {
         let open = entry(&["my-archiver", "{file}"]);
-        assert_eq!(open.title(), "Open With Archive");
         assert_eq!(open.program(), "my-archiver");
     }
 

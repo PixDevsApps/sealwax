@@ -37,19 +37,14 @@ pub(crate) const FAILED_SHOWN: Duration = Duration::from_secs(10);
 /// How long "Message sent" shows.
 pub(crate) const SENT_SHOWN: Duration = Duration::from_secs(4);
 
-/// The queued toast's text (accepted at the M6 gate).
-pub(crate) const QUEUED_TEXT: &str = "Message queued";
-pub(crate) const SENT_TEXT: &str = "Message sent";
-pub(crate) const UNDONE_TEXT: &str = "Sending undone";
-pub(crate) const UNDONE_QUICK_TEXT: &str =
-    "Sending undone: the reply is back under its conversation";
-
-/// What the uncertain-send dialog's answers do, by response id.
-pub(crate) const ANSWERS: [(&str, &str); 3] = [
-    ("back-to-draft", "Back to Drafts"),
-    ("was-sent", "It Was Sent"),
-    ("send-again", "Send Again"),
-];
+/// What the uncertain-send dialog's answers do, by response id, and their labels.
+fn answers() -> [(&'static str, String); 3] {
+    [
+        ("back-to-draft", tr!("outbox-answer-back-to-drafts")),
+        ("was-sent", tr!("outbox-answer-was-sent")),
+        ("send-again", tr!("outbox-answer-send-again")),
+    ]
+}
 
 #[derive(Default)]
 struct Outbox {
@@ -247,8 +242,8 @@ pub(crate) fn queued(state: &AppState, draft: DraftId, account: AccountId) {
     let window = state
         .triage()
         .map_or(triage::UNDO_WINDOW, |triage| triage.window());
-    let toast = toast(QUEUED_TEXT, window);
-    toast.set_button_label(Some("Undo"));
+    let toast = toast(&tr!("outbox-queued"), window);
+    toast.set_button_label(Some(&tr!("outbox-undo")));
     toast.connect_button_clicked(move |_| {
         if let Some(state) = shared().state.borrow().upgrade() {
             undo(&state, draft);
@@ -338,16 +333,16 @@ fn undo(state: &AppState, draft: DraftId) {
                 reopen(&state, draft)
             }
             Ok(SendUndone::TooLate(SendState::Sent)) => {
-                "Too late to undo: the message was sent".to_owned()
+                tr!("outbox-too-late-sent")
             }
             Ok(SendUndone::TooLate(SendState::Uncertain)) => {
-                "Too late to undo: the message may have been sent".to_owned()
+                tr!("outbox-too-late-uncertain")
             }
-            Ok(SendUndone::TooLate(_)) => "Too late to undo: the message is being sent".to_owned(),
-            Ok(SendUndone::NotQueued) => "The message wasn't waiting to be sent".to_owned(),
+            Ok(SendUndone::TooLate(_)) => tr!("outbox-too-late-sending"),
+            Ok(SendUndone::NotQueued) => tr!("outbox-not-queued"),
             Err(error) => {
                 tracing::warn!(%error, "a send couldn't be undone");
-                "Sending couldn't be undone".to_owned()
+                tr!("outbox-undo-failed")
             }
         };
         state.show_toast(&toast(&text, Duration::from_secs(4)), true);
@@ -379,13 +374,13 @@ fn reopen(state: &Rc<AppState>, draft: DraftId) -> String {
             if let Some(reader) = state.reader() {
                 reader.restore_quick_reply(message, text);
             }
-            UNDONE_QUICK_TEXT.to_owned()
+            tr!("outbox-undone-quick")
         }
         None => {
             if let Some(app) = app() {
                 composer::open(&app, ComposeRequest::Draft(draft));
             }
-            UNDONE_TEXT.to_owned()
+            tr!("outbox-undone")
         }
     }
 }
@@ -417,63 +412,45 @@ fn remove_blobs(state: &AppState, keys: Vec<BlobKey>) {
 fn sent(state: &Rc<AppState>, draft: DraftId) {
     tracing::info!(draft = draft.0, "sent");
     settle(state, draft);
-    state.show_toast(&toast(SENT_TEXT, SENT_SHOWN), false);
+    state.show_toast(&toast(&tr!("outbox-sent"), SENT_SHOWN), false);
     read(state);
 }
 
 /// What a failed send's toast says (never the recipients or the subject).
 pub(crate) fn failure_text(error: &SendError) -> String {
     let why = match error {
-        SendError::RecipientsRefused(refused) if refused.len() == 1 => {
-            "the server refused 1 recipient".to_owned()
-        }
         SendError::RecipientsRefused(refused) => {
-            format!("the server refused {} recipients", refused.len())
+            tr!("outbox-why-refused-recipients", count = refused.len())
         }
-        SendError::TooLarge { limit: Some(limit) } => format!(
-            "it is larger than the server takes ({})",
-            glib::format_size(*limit)
+        SendError::TooLarge { limit: Some(limit) } => tr!(
+            "outbox-why-too-large-limit",
+            limit = glib::format_size(*limit).to_string()
         ),
-        SendError::TooLarge { limit: None } => "it is larger than the server takes".to_owned(),
-        SendError::Refused => "the server refused it".to_owned(),
-        SendError::NeedsSignIn => "the account needs you to sign in again".to_owned(),
-        SendError::Offline => "the mail server can't be reached".to_owned(),
-        SendError::Interrupted => "Sealwax stopped while preparing it".to_owned(),
+        SendError::TooLarge { limit: None } => tr!("outbox-why-too-large"),
+        SendError::Refused => tr!("outbox-why-refused"),
+        SendError::NeedsSignIn => tr!("outbox-why-sign-in"),
+        SendError::Offline => tr!("outbox-why-offline"),
+        SendError::Interrupted => tr!("outbox-why-interrupted"),
         SendError::Protection(error) => protection_text(error),
         SendError::Store | SendError::Other => String::new(),
     };
     if why.is_empty() {
-        "Your message wasn't sent. It's back in your drafts.".to_owned()
+        tr!("outbox-failed-plain")
     } else {
-        format!("Your message wasn't sent: {why}. It's back in your drafts.")
+        tr!("outbox-failed", why = why)
     }
 }
 
 /// Why a message couldn't be signed or encrypted, for the toast (no addresses).
 pub(crate) fn protection_text(error: &ProtectionError) -> String {
     match error {
-        ProtectionError::NoGnuPG => "GnuPG isn't available to sign or encrypt it".to_owned(),
-        ProtectionError::OwnKey(OwnKeyProblem::Missing) => {
-            "you have no key for the address it's sent from".to_owned()
-        }
-        ProtectionError::OwnKey(OwnKeyProblem::Unusable) => {
-            "your key for the address it's sent from can't sign or encrypt".to_owned()
-        }
-        ProtectionError::OwnKey(OwnKeyProblem::Several) => {
-            "you have several keys for the address it's sent from; name one as pgp_key in \
-             accounts.toml"
-                .to_owned()
-        }
-        ProtectionError::Missing(list) if list.len() == 1 => {
-            "1 recipient has no key to encrypt to".to_owned()
-        }
-        ProtectionError::Missing(list) => {
-            format!("{} recipients have no key to encrypt to", list.len())
-        }
-        ProtectionError::Choose(_) => "a recipient's key needs to be picked".to_owned(),
-        ProtectionError::Failed => {
-            "it couldn't be signed or encrypted; the passphrase may have been cancelled".to_owned()
-        }
+        ProtectionError::NoGnuPG => tr!("outbox-why-no-gnupg"),
+        ProtectionError::OwnKey(OwnKeyProblem::Missing) => tr!("outbox-why-own-key-missing"),
+        ProtectionError::OwnKey(OwnKeyProblem::Unusable) => tr!("outbox-why-own-key-unusable"),
+        ProtectionError::OwnKey(OwnKeyProblem::Several) => tr!("outbox-why-own-key-several"),
+        ProtectionError::Missing(list) => tr!("outbox-why-missing-keys", count = list.len()),
+        ProtectionError::Choose(_) => tr!("outbox-why-choose-key"),
+        ProtectionError::Failed => tr!("outbox-why-protect-failed"),
     }
 }
 
@@ -482,7 +459,7 @@ fn failed(state: &Rc<AppState>, account: AccountId, draft: DraftId, error: &Send
     tracing::info!(draft = draft.0, account = account.0, ?error, "send failed");
     settle(state, draft);
     let toast = toast(&failure_text(error), FAILED_SHOWN);
-    toast.set_button_label(Some("Open"));
+    toast.set_button_label(Some(&tr!("outbox-open")));
     toast.connect_button_clicked(move |_| {
         if let Some(app) = app() {
             composer::open(&app, ComposeRequest::Draft(draft));
@@ -516,7 +493,7 @@ pub(crate) fn decide(state: &Rc<AppState>) {
         .map(|known| known.name)
         .unwrap_or_default();
     let dialog = adw::AlertDialog::builder()
-        .heading("Was the message sent?")
+        .heading(tr!("outbox-decide-heading"))
         .body(decide_text(
             &described(&subject, &name, started, &now()),
             reason,
@@ -525,9 +502,9 @@ pub(crate) fn decide(state: &Rc<AppState>) {
         .default_response("later")
         .build();
     dialog.set_widget_name("uncertain-send");
-    dialog.add_response("later", "Later");
-    for (id, label) in ANSWERS {
-        dialog.add_response(id, label);
+    dialog.add_response("later", &tr!("outbox-decide-later"));
+    for (id, label) in answers() {
+        dialog.add_response(id, &label);
     }
     dialog.set_response_appearance("send-again", adw::ResponseAppearance::Destructive);
     let weak = Rc::downgrade(state);
@@ -556,18 +533,27 @@ pub(crate) fn described(
     now: &glib::DateTime,
 ) -> String {
     let subject = crate::notify::clean(subject, SUBJECT_CHARS);
-    let mut text = if subject.is_empty() {
-        "a message with no subject".to_owned()
+    let subject = if subject.is_empty() {
+        tr!("outbox-subject-none")
     } else {
-        format!("\u{201c}{subject}\u{201d}")
+        tr!("outbox-subject-quoted", subject = subject)
     };
-    if !account.is_empty() {
-        text.push_str(&format!(" from {account}"));
+    let when = started.and_then(|ms| when_text(ms / 1000, now));
+    match (account.is_empty(), when) {
+        (false, Some(when)) => tr!(
+            "outbox-described-account-when",
+            subject = subject,
+            account = account,
+            when = when
+        ),
+        (false, None) => tr!(
+            "outbox-described-account",
+            subject = subject,
+            account = account
+        ),
+        (true, Some(when)) => tr!("outbox-described-when", subject = subject, when = when),
+        (true, None) => subject,
     }
-    if let Some(when) = started.and_then(|ms| when_text(ms / 1000, now)) {
-        text.push_str(&format!(" ({when})"));
-    }
-    text
 }
 
 /// The subject's length in the banner and the question; longer ones end in "…".
@@ -576,21 +562,19 @@ const SUBJECT_CHARS: usize = 60;
 /// "today at 14:32", "yesterday at 09:05", "on 4 Oct at 14:32", "on 04.10.2025 at 14:32".
 fn when_text(secs: i64, now: &glib::DateTime) -> Option<String> {
     let time = glib::DateTime::from_unix_local(secs).ok()?;
-    let clock = time.format("%H:%M").ok()?;
+    let clock = crate::dates::clock(&time);
     let yesterday = now.add_days(-1).ok()?;
     Some(if time.ymd() == now.ymd() {
-        format!("today at {clock}")
+        tr!("outbox-when-today", clock = clock.as_str())
     } else if time.ymd() == yesterday.ymd() {
-        format!("yesterday at {clock}")
+        tr!("outbox-when-yesterday", clock = clock.as_str())
     } else {
-        let day = time
-            .format(if time.year() == now.year() {
-                "%e %b"
-            } else {
-                "%d.%m.%Y"
-            })
-            .ok()?;
-        format!("on {} at {clock}", day.trim())
+        let day = if time.year() == now.year() {
+            crate::dates::day_month(&time)
+        } else {
+            crate::dates::numeric(&time)
+        };
+        tr!("outbox-when-day", day = day, clock = clock.as_str())
     })
 }
 
@@ -603,36 +587,23 @@ pub(crate) fn now() -> glib::DateTime {
 /// is unknown; `None` when the engine said it in an earlier session (issue #2).
 pub(crate) fn uncertain_cause(what: &str, reason: Option<UncertainReason>) -> String {
     match reason {
-        Some(UncertainReason::Stopped) => {
-            format!("Sealwax stopped while it was sending {what}, so the server may have it.")
+        Some(UncertainReason::Stopped) => tr!("outbox-cause-stopped", what = what),
+        Some(UncertainReason::NoReply) => tr!("outbox-cause-no-reply", what = what),
+        Some(UncertainReason::UnreadableReply) => {
+            tr!("outbox-cause-unreadable-reply", what = what)
         }
-        Some(UncertainReason::NoReply) => {
-            format!("The server didn't answer when Sealwax sent {what}, so it may have it.")
-        }
-        Some(UncertainReason::UnreadableReply) => format!(
-            "Sealwax couldn't read the server's answer to {what}, so it can't tell whether the \
-             server took it."
-        ),
-        None => format!("Sealwax couldn't confirm that {what} was sent."),
+        None => tr!("outbox-cause-unknown", what = what),
     }
 }
 
 /// The banner's text for `what`, a send that may have gone out.
 pub(crate) fn uncertain_banner(what: &str, reason: Option<UncertainReason>) -> String {
-    format!(
-        "{} Look in your Sent folder, or ask a recipient, before you send it again.",
-        uncertain_cause(what, reason)
-    )
+    tr!("outbox-banner", cause = uncertain_cause(what, reason))
 }
 
 /// The dialog's text: what happened, how to tell, and what each answer does.
 pub(crate) fn decide_text(what: &str, reason: Option<UncertainReason>) -> String {
-    format!(
-        "{} Look in your Sent folder, or ask a recipient.\n\nSend Again sends the same message, \
-         which its recipients may then get twice. It Was Sent files it as sent. Back to Drafts \
-         opens it, to change or send it later.",
-        uncertain_cause(what, reason)
-    )
+    tr!("outbox-decide-body", cause = uncertain_cause(what, reason))
 }
 
 fn resolve(state: &Rc<AppState>, draft: DraftId, account: AccountId, resolution: Resolution) {
@@ -654,10 +625,7 @@ fn resolve(state: &Rc<AppState>, draft: DraftId, account: AccountId, resolution:
             Err(error) => {
                 tracing::warn!(%error, "an uncertain send couldn't be resolved");
                 state.show_toast(
-                    &toast(
-                        "Sealwax couldn't record your answer",
-                        Duration::from_secs(4),
-                    ),
+                    &toast(&tr!("outbox-record-failed"), Duration::from_secs(4)),
                     false,
                 );
                 return;
@@ -671,10 +639,7 @@ fn resolve(state: &Rc<AppState>, draft: DraftId, account: AccountId, resolution:
         remove_blobs(&state, recorded.orphaned_blobs.clone());
         if !recorded.applied {
             state.show_toast(
-                &toast(
-                    "That message was already dealt with",
-                    Duration::from_secs(4),
-                ),
+                &toast(&tr!("outbox-already-dealt"), Duration::from_secs(4)),
                 false,
             );
             read(&state);
@@ -683,11 +648,11 @@ fn resolve(state: &Rc<AppState>, draft: DraftId, account: AccountId, resolution:
         let text = match resolution {
             Resolution::SendAgain { .. } => {
                 wake(&state, Command::OutboxQueued { account });
-                Some("Sending it again")
+                Some(tr!("outbox-sending-again"))
             }
             Resolution::WasSent => {
                 wake(&state, Command::OutboxQueued { account });
-                Some("Filed as sent")
+                Some(tr!("outbox-filed-as-sent"))
             }
             Resolution::BackToDraft => {
                 if let Some(app) = app() {
@@ -703,7 +668,7 @@ fn resolve(state: &Rc<AppState>, draft: DraftId, account: AccountId, resolution:
             wake(&state, Command::DraftsChanged { account });
         }
         if let Some(text) = text {
-            state.show_toast(&toast(text, Duration::from_secs(4)), false);
+            state.show_toast(&toast(&text, Duration::from_secs(4)), false);
         }
         read(&state);
     });
@@ -756,8 +721,8 @@ mod tests {
                 "Sealwax stopped while it was sending \u{201c}Plans\u{201d} from Work,"
             )
         );
-        for (_, label) in ANSWERS {
-            assert!(text.contains(label), "{label}");
+        for (_, label) in answers() {
+            assert!(text.contains(&label), "{label}");
         }
     }
 

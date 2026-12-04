@@ -34,20 +34,16 @@ impl Removable {
     }
 
     /// What goes, for this account.
-    fn body(&self) -> &'static str {
-        if self.pop3 { POP3_BODY } else { BODY }
+    /// A POP3 account's: what it downloaded may be gone from the server, and its other folders
+    /// never were there.
+    fn body(&self) -> String {
+        if self.pop3 {
+            tr!("setup-remove-account-body-pop3")
+        } else {
+            tr!("setup-remove-account-body")
+        }
     }
 }
-
-const BODY: &str = "Sealwax deletes the account's mail stored on this computer, its password in \
-                    the keyring and its entry in accounts.toml. The mail on the server stays.";
-
-/// A POP3 account's: what it downloaded may be gone from the server, and its other folders
-/// never were there.
-const POP3_BODY: &str = "Sealwax deletes the account's mail stored on this computer, its \
-                         password in the keyring and its entry in accounts.toml. This POP3 \
-                         account's folders are only on this computer: its sent mail, its drafts \
-                         and mail the server no longer has are gone for good.";
 
 /// Asks which account to remove, and whether, then sends the command.
 pub(crate) fn confirm(window: &Window, engine: &EngineLink, accounts: Vec<Removable>) {
@@ -56,27 +52,29 @@ pub(crate) fn confirm(window: &Window, engine: &EngineLink, accounts: Vec<Remova
     };
     let dialog = adw::AlertDialog::builder()
         .heading(if accounts.len() == 1 {
-            format!("Remove {}?", first.label())
+            tr!("setup-remove-account-title", account = first.label())
         } else {
-            "Remove an account?".to_owned()
+            tr!("setup-remove-account-title-many")
         })
         .body(first.body())
         .close_response("cancel")
         .default_response("cancel")
         .build();
     dialog.set_widget_name("remove-account");
-    dialog.add_response("cancel", "Cancel");
-    dialog.add_response("remove", "Remove");
+    dialog.add_response("cancel", &tr!("dialog-cancel"));
+    dialog.add_response("remove", &tr!("setup-remove-account-button"));
     dialog.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
     let choice = (accounts.len() > 1).then(|| {
         let labels: Vec<String> = accounts.iter().map(Removable::label).collect();
         let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
         let choice = gtk::DropDown::from_strings(&labels);
         choice.set_widget_name("remove-account-choice");
-        choice.update_property(&[gtk::accessible::Property::Label("Account to remove")]);
+        choice.update_property(&[gtk::accessible::Property::Label(&tr!(
+            "setup-remove-account-choice"
+        ))]);
         dialog.set_extra_child(Some(&choice));
         // The body follows the account chosen: a POP3 account loses more.
-        let bodies: Vec<&'static str> = accounts.iter().map(Removable::body).collect();
+        let bodies: Vec<String> = accounts.iter().map(Removable::body).collect();
         let shown = dialog.downgrade();
         choice.connect_selected_notify(move |choice| {
             if let (Some(dialog), Some(body)) =
@@ -110,7 +108,7 @@ fn send(engine: &EngineLink, toasts: &adw::ToastOverlay, account: Removable) {
         key: account.key.clone(),
     };
     if engine.send(command).is_err() {
-        toasts.add_toast(adw::Toast::new("Not connected to the mail engine"));
+        toasts.add_toast(adw::Toast::new(&tr!("setup-no-engine-title")));
         return;
     }
     // The subscription lives until the engine answers this request.
@@ -129,8 +127,15 @@ fn send(engine: &EngineLink, toasts: &adw::ToastOverlay, account: Removable) {
             return;
         }
         let text = match result {
-            Ok(()) => format!("Removed {}", account.address),
-            Err(error) => format!("Couldn't remove {}: {error}", account.address),
+            Ok(()) => tr!(
+                "setup-remove-account-removed",
+                address = account.address.as_str()
+            ),
+            Err(error) => tr!(
+                "setup-remove-account-failed",
+                address = account.address.as_str(),
+                error = super::text::account_error_reason(error)
+            ),
         };
         toasts.add_toast(adw::Toast::new(&text));
         release.take();

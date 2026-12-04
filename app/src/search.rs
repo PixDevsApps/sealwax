@@ -16,9 +16,13 @@ use std::rc::Rc;
 use std::time::Duration;
 
 /// The toast while the index is rebuilt.
-pub(crate) const REBUILDING_TEXT: &str = "Rebuilding the search index…";
+fn rebuilding_text() -> String {
+    tr!("app-index-rebuilding")
+}
 /// The toast when it failed.
-pub(crate) const FAILED_TEXT: &str = "The search index couldn't be rebuilt";
+fn failed_text() -> String {
+    tr!("app-index-failed")
+}
 /// How long the result's toast shows.
 pub(crate) const RESULT_SHOWN: Duration = Duration::from_secs(5);
 
@@ -58,13 +62,15 @@ pub(crate) fn hold() -> async_channel::Sender<()> {
 
 /// The result's toast: "Search index rebuilt: 1,234 messages in 2.5 s".
 pub(crate) fn result_text(rebuilt: &IndexRebuilt) -> String {
-    let messages = match rebuilt.messages {
-        1 => "1 message".to_owned(),
-        count => format!("{} messages", thousands(count)),
-    };
-    format!(
-        "Search index rebuilt: {messages} in {:.1} s",
-        rebuilt.elapsed.as_secs_f64()
+    let messages = tr!(
+        "app-index-messages",
+        count = rebuilt.messages,
+        formatted = thousands(rebuilt.messages)
+    );
+    tr!(
+        "app-index-rebuilt",
+        messages = messages,
+        seconds = format!("{:.1}", rebuilt.elapsed.as_secs_f64())
     )
 }
 
@@ -92,7 +98,7 @@ fn rebuild(state: &Rc<AppState>) {
     }
     set_available(state, false);
     let toast = adw::Toast::builder()
-        .title(REBUILDING_TEXT)
+        .title(rebuilding_text())
         .use_markup(false)
         .timeout(0)
         .build();
@@ -129,7 +135,7 @@ fn rebuild(state: &Rc<AppState>) {
             }
             None => {
                 tracing::warn!("the search index could not be rebuilt");
-                FAILED_TEXT.to_owned()
+                failed_text()
             }
         };
         let toast = adw::Toast::builder()

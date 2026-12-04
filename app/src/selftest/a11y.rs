@@ -26,7 +26,7 @@
 //! | `assert-web-focus MESSAGE SELECTOR\|none` | In MESSAGE's HTML body (a sample name), the element with the keyboard focus matches SELECTOR, or nothing in the page has it |
 //! | `assert-shortcut TITLE built\|"not built"` | The open Keyboard Shortcuts dialog lists command TITLE as built, or as "Not available yet" |
 //! | `assert-announced TEXT\|none` | What was announced to screen readers since the last check, joined by ` \| ` |
-//! | `assert-translated window\|dialog\|composer\|all\|NAME [CLASS…]` | Under the pseudo-locale (`language pseudo`, ADR-033): every label on screen (under the named widget NAME, its popover too) and every control's accessible name came through the catalogs (holds a `[… ~]` message) and no such label is cut short (ellipsized). Widgets with one of the CSS classes (or CSS names) CLASS, and what is inside them, hold data, keys or GTK's own words and are skipped. Lists each offender |
+//! | `assert-translated window\|dialog\|composer\|all\|NAME [CLASS…]` | Under the pseudo-locale (`language pseudo`, ADR-033): every label on screen (under the named widget NAME, its popover too) and every control's accessible name came through the catalogs (holds a `[… ~]` message) and no such label is cut short (ellipsized). Widgets with one of the CSS classes, CSS names or widget names CLASS, and what is inside them, hold data, keys or GTK's own words and are skipped. Lists each offender |
 
 use super::{Harness, StepResult, broadway, equal, number};
 use gtk4 as gtk;
@@ -54,7 +54,7 @@ pub(super) const COMMANDS: &[(&str, usize, usize)] = &[
     ("assert-dialog", 1, 1),
     ("assert-announced", 1, 1),
     ("assert-shortcut", 2, 2),
-    ("assert-translated", 1, 9),
+    ("assert-translated", 1, 20),
     ("menu-open", 1, 1),
     ("menu-close", 1, 1),
     ("assert-menu-nested", 2, 2),
@@ -554,14 +554,13 @@ pub(super) fn name(widget: &gtk::Widget) -> Option<String> {
 fn referenced_text(widget: &gtk::Widget, printed: &str) -> Option<String> {
     let root = widget.root()?;
     let mut parts = Vec::new();
+    // GTK prints several references with or without a separator between them:
+    // `GtkLabel<0x1>GtkLabel<0x2>`.
     for reference in printed
-        .split(['[', ']', ',', ' '])
+        .split(['[', ']', ',', ' ', '>'])
         .filter(|part| !part.is_empty())
     {
-        let Some(address) = reference
-            .split_once('<')
-            .and_then(|(_, rest)| rest.strip_suffix('>'))
-        else {
+        let Some((_, address)) = reference.split_once('<') else {
             continue;
         };
         let mut found = None;
@@ -821,10 +820,11 @@ fn untranslated(root: &gtk::Widget, skip: &[String]) -> Vec<String> {
     let skipped = |widget: &gtk::Widget| {
         let mut current = Some(widget.clone());
         while let Some(widget) = current {
-            if skip
-                .iter()
-                .any(|class| widget.has_css_class(class) || widget.css_name() == class.as_str())
-            {
+            if skip.iter().any(|class| {
+                widget.has_css_class(class)
+                    || widget.css_name() == class.as_str()
+                    || widget.widget_name() == class.as_str()
+            }) {
                 return true;
             }
             current = widget.parent();

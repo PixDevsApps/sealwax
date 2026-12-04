@@ -13,7 +13,7 @@
 //! (archive, delete, star) where the time was; they are built on the first hover.
 
 use super::item::MessageItem;
-use super::sections::{LABELS, OLDER, PINNED, Thresholds};
+use super::sections::{OLDER, PINNED, Thresholds};
 use crate::triage::Target;
 use crate::window::panes::icon_button;
 use gtk4 as gtk;
@@ -165,15 +165,12 @@ pub(crate) fn time_text(date: i64, section: usize, year: i32) -> String {
     let Ok(time) = glib::DateTime::from_unix_local(date) else {
         return String::new();
     };
-    let format = match section {
-        1 | 2 => "%H:%M",
-        3 => "%a",
-        _ if time.year() == year => "%e %b",
-        _ => "%d.%m.%Y",
-    };
-    time.format(format)
-        .map(|text| text.trim().to_owned())
-        .unwrap_or_default()
+    match section {
+        1 | 2 => crate::dates::clock(&time),
+        3 => crate::dates::weekday_short(&time),
+        _ if time.year() == year => crate::dates::day_month(&time),
+        _ => crate::dates::numeric(&time),
+    }
 }
 
 fn sender(row: &MessageSummary) -> &str {
@@ -186,32 +183,30 @@ fn sender(row: &MessageSummary) -> &str {
 
 /// What a screen reader says for the row: state in words as well as in weight and colour.
 fn accessible_text(row: &MessageSummary, time: &str) -> String {
-    let mut text = String::new();
+    let mut parts = Vec::new();
     if !row.flags.is_seen() {
-        text.push_str("Unread, ");
+        parts.push(tr!("list-row-unread"));
     }
-    text.push_str(sender(row));
-    text.push_str(", ");
-    text.push_str(if row.subject.is_empty() {
-        "no subject"
+    parts.push(sender(row).to_owned());
+    parts.push(if row.subject.is_empty() {
+        tr!("list-row-no-subject")
     } else {
-        &row.subject
+        row.subject.clone()
     });
-    text.push_str(", ");
-    text.push_str(time);
+    parts.push(time.to_owned());
     if row.thread_count > 1 {
-        text.push_str(&format!(", {} messages", row.thread_count));
+        parts.push(tr!("list-row-thread", count = row.thread_count));
     }
     if row.pinned {
-        text.push_str(", pinned sender");
+        parts.push(tr!("list-row-pinned-sender"));
     }
     if row.flags.is_flagged() {
-        text.push_str(", starred");
+        parts.push(tr!("list-row-starred"));
     }
     if row.has_attachments {
-        text.push_str(", has attachments");
+        parts.push(tr!("list-row-attachments"));
     }
-    text
+    parts.join(", ")
 }
 
 thread_local! {
@@ -317,12 +312,12 @@ impl MessageRow {
             .visible(false)
             .build();
         check.add_css_class("sw-row-check");
-        check.update_property(&[gtk::accessible::Property::Label("Selected")]);
+        check.update_property(&[gtk::accessible::Property::Label(&tr!("list-row-selected"))]);
         let sender = line("sw-sender");
         sender.set_hexpand(true);
         let pin = gtk::Image::builder()
             .icon_name("view-pin-symbolic")
-            .tooltip_text("Pinned sender")
+            .tooltip_text(tr!("list-pinned-sender"))
             .visible(false)
             .build();
         pin.add_css_class("sw-pin");
@@ -737,10 +732,10 @@ impl MessageRow {
         };
         let time = time_text(row.date, section, self.context().year.get());
         parts.time.set_text(&time);
-        parts.subject.set_text(if row.subject.is_empty() {
-            "(no subject)"
+        parts.subject.set_text(&if row.subject.is_empty() {
+            tr!("list-no-subject")
         } else {
-            cut(&row.subject, subject_chars)
+            cut(&row.subject, subject_chars).to_owned()
         });
         parts.snippet.set_text(cut(&row.snippet, snippet_chars));
         if row.thread_count > 1 {
@@ -870,7 +865,7 @@ impl SectionHeader {
 
     fn show(&self, section: usize) {
         if let Some(label) = self.label() {
-            label.set_text(&LABELS[section].to_uppercase());
+            label.set_text(&super::sections::label(section).to_uppercase());
         }
     }
 

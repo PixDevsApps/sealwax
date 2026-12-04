@@ -20,13 +20,13 @@ pub(crate) enum State {
 }
 
 impl State {
-    pub(crate) fn word(self) -> &'static str {
+    pub(crate) fn word(self) -> String {
         match self {
-            Self::Checking => "checking…",
-            Self::Found => "found",
-            Self::NoMatch => "no match",
-            Self::NotUsed => "not used",
-            Self::Done => "checked",
+            Self::Checking => tr!("setup-state-checking"),
+            Self::Found => tr!("setup-state-found"),
+            Self::NoMatch => tr!("setup-state-no-match"),
+            Self::NotUsed => tr!("setup-state-not-used"),
+            Self::Done => tr!("setup-state-checked"),
         }
     }
 }

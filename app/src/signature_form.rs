@@ -166,9 +166,9 @@ fn data_uri(mime_type: &str, data: &[u8]) -> String {
 impl Form {
     fn new(state: &Rc<AppState>, account: &AccountSettings) -> Rc<Self> {
         let addresses = addresses(account);
-        let cancel = gtk::Button::with_label("Cancel");
+        let cancel = gtk::Button::with_label(&tr!("dialog-cancel"));
         let save = gtk::Button::builder()
-            .label("Save")
+            .label(tr!("dialog-save"))
             .css_classes(["suggested-action"])
             .build();
         save.set_widget_name("signature-save");
@@ -194,13 +194,15 @@ impl Form {
             .css_classes(["sw-signature-preview"])
             .build();
         let preview_group = adw::PreferencesGroup::builder()
-            .title("Preview")
-            .description("As it is sent, in light and in dark mail, under the “-- ” line")
+            .title(tr!("signature-preview-title"))
+            .description(tr!("signature-preview-description"))
             .build();
         preview_group.add(&frame);
         content.append(&preview_group);
 
-        let from = adw::ComboRow::builder().title("From").build();
+        let from = adw::ComboRow::builder()
+            .title(tr!("signature-from"))
+            .build();
         let labels: Vec<String> = addresses
             .iter()
             .map(|address| format!("{} · {}", address.name, address.email))
@@ -228,13 +230,13 @@ impl Form {
             row
         };
         let rows = Rows {
-            name: entry("Name", "signature-name"),
-            title: entry("Title", "signature-title"),
-            company: entry("Company", "signature-company"),
-            address: entry("Address", "signature-address"),
-            phone: entry("Phone", "signature-phone"),
-            email: entry("Email", "signature-email"),
-            website: entry("Website", "signature-website"),
+            name: entry(&tr!("signature-field-name"), "signature-name"),
+            title: entry(&tr!("signature-field-title"), "signature-title"),
+            company: entry(&tr!("signature-field-company"), "signature-company"),
+            address: entry(&tr!("signature-field-address"), "signature-address"),
+            phone: entry(&tr!("signature-field-phone"), "signature-phone"),
+            email: entry(&tr!("signature-field-email"), "signature-email"),
+            website: entry(&tr!("signature-field-website"), "signature-website"),
             social: SOCIAL
                 .iter()
                 .map(|(key, label)| {
@@ -247,23 +249,25 @@ impl Form {
         rows.email.set_input_purpose(gtk::InputPurpose::Email);
         rows.website.set_input_purpose(gtk::InputPurpose::Url);
         rows.phone.set_input_purpose(gtk::InputPurpose::Phone);
-        let you = adw::PreferencesGroup::builder().title("You").build();
+        let you = adw::PreferencesGroup::builder()
+            .title(tr!("signature-group-you"))
+            .build();
         for row in [&rows.name, &rows.title, &rows.company] {
             you.add(row);
         }
         content.append(&you);
 
         let picture_row = adw::ActionRow::builder()
-            .title("Photo or logo")
-            .subtitle("A photo or a logo: PNG, JPEG or GIF, up to 1 MB")
+            .title(tr!("signature-picture-title"))
+            .subtitle(tr!("signature-picture-hint"))
             .build();
         let choose = gtk::Button::builder()
-            .label("Choose…")
+            .label(tr!("signature-picture-choose"))
             .valign(gtk::Align::Center)
             .build();
         choose.set_widget_name("signature-picture-choose");
         let picture_remove = gtk::Button::builder()
-            .label("Remove")
+            .label(tr!("signature-picture-remove"))
             .valign(gtk::Align::Center)
             .css_classes(["flat"])
             .visible(false)
@@ -271,23 +275,27 @@ impl Form {
         picture_row.add_suffix(&picture_remove);
         picture_row.add_suffix(&choose);
         let round = adw::SwitchRow::builder()
-            .title("Round")
-            .subtitle("For a photo of you; a logo stays as it is")
+            .title(tr!("signature-round-title"))
+            .subtitle(tr!("signature-round-hint"))
             .active(true)
             .build();
-        let look = adw::PreferencesGroup::builder().title("Picture").build();
+        let look = adw::PreferencesGroup::builder()
+            .title(tr!("signature-group-picture"))
+            .build();
         look.add(&picture_row);
         look.add(&round);
         content.append(&look);
 
-        let contact = adw::PreferencesGroup::builder().title("Contact").build();
+        let contact = adw::PreferencesGroup::builder()
+            .title(tr!("signature-group-contact"))
+            .build();
         for row in [&rows.address, &rows.phone, &rows.email, &rows.website] {
             contact.add(row);
         }
         content.append(&contact);
         let social = adw::PreferencesGroup::builder()
-            .title("Social")
-            .description("Web addresses; each shows as its icon, a link to it")
+            .title(tr!("signature-group-social"))
+            .description(tr!("signature-group-social-hint"))
             .build();
         for (_, row) in &rows.social {
             social.add(row);
@@ -295,7 +303,7 @@ impl Form {
         content.append(&social);
 
         let remove = gtk::Button::builder()
-            .label("Remove Signature")
+            .label(tr!("signature-remove"))
             .halign(gtk::Align::Start)
             .css_classes(["destructive-action"])
             .visible(false)
@@ -312,7 +320,7 @@ impl Form {
         view.add_top_bar(&header);
         view.set_content(Some(&scrolled));
         let dialog = adw::Dialog::builder()
-            .title(format!("Signature for {}", account.title()))
+            .title(tr!("signature-dialog-title", account = account.title()))
             .content_width(720)
             .content_height(760)
             .child(&view)
@@ -437,7 +445,9 @@ impl Form {
         });
         view.connect_create(|_, _| None);
         view.set_widget_name("signature-preview");
-        view.update_property(&[gtk::accessible::Property::Label("Signature preview")]);
+        view.update_property(&[gtk::accessible::Property::Label(&tr!(
+            "signature-preview-label"
+        ))]);
         view
     }
 
@@ -616,14 +626,14 @@ impl Form {
 
     fn choose_picture(self: &Rc<Self>) {
         let filter = gtk::FileFilter::new();
-        filter.set_name(Some("PNG, JPEG or GIF"));
+        filter.set_name(Some(&tr!("signature-picture-filter")));
         for mime in ["image/png", "image/jpeg", "image/gif"] {
             filter.add_mime_type(mime);
         }
         let filters = gio::ListStore::new::<gtk::FileFilter>();
         filters.append(&filter);
         let chooser = gtk::FileDialog::builder()
-            .title("Choose a Picture")
+            .title(tr!("signature-picture-chooser"))
             .filters(&filters)
             .default_filter(&filter)
             .modal(true)
@@ -646,16 +656,16 @@ impl Form {
                     Ok(_) if prepared(&data, false).is_some() => {
                         form.picture.replace(Picture::New(data.to_vec()));
                         form.show_preview();
-                        "A photo or a logo: PNG, JPEG or GIF, up to 1 MB"
+                        tr!("signature-picture-hint")
                     }
                     Err(signatures::ImageFault::TooLarge) => {
-                        "That image is larger than 1 MB; choose a smaller one"
+                        tr!("signature-picture-too-large")
                     }
-                    _ => "That file isn't a PNG, JPEG or GIF; choose another",
+                    _ => tr!("signature-picture-not-image"),
                 },
-                Err(_) => "That file can't be read",
+                Err(_) => tr!("signature-picture-unreadable"),
             };
-            form.picture_row.set_subtitle(subtitle);
+            form.picture_row.set_subtitle(&subtitle);
         });
     }
 
@@ -683,8 +693,7 @@ impl Form {
             && template.social.is_empty()
             && picture.is_none();
         if empty {
-            self.notice
-                .set_label("Fill in at least one detail, or add a picture, to save a signature.");
+            self.notice.set_label(&tr!("signature-empty"));
             self.notice.set_visible(true);
             return;
         }
@@ -710,16 +719,13 @@ impl Form {
                 .map_err(|error| error.to_string())
             })
             .await
-            .unwrap_or_else(|_| Err("the signature couldn't be saved".to_owned()));
+            .unwrap_or_else(|_| Err(tr!("signature-save-lost")));
             let Some(state) = weak.upgrade() else {
                 return;
             };
             let text = match saved {
-                Ok(_) => format!(
-                    "Signature saved: new messages from {} have it",
-                    address.email
-                ),
-                Err(why) => format!("The signature couldn't be saved: {why}"),
+                Ok(_) => tr!("signature-saved", address = address.email.as_str()),
+                Err(why) => tr!("signature-save-failed", reason = why),
             };
             state.show_toast(&adw::Toast::new(&text), false);
         });
@@ -745,16 +751,13 @@ impl Form {
                 .map_err(|error| error.to_string())
             })
             .await
-            .unwrap_or_else(|_| Err("the signature couldn't be removed".to_owned()));
+            .unwrap_or_else(|_| Err(tr!("signature-remove-lost")));
             let Some(state) = weak.upgrade() else {
                 return;
             };
             let text = match removed {
-                Ok(_) => format!(
-                    "Signature removed from {}; its files stay in the signatures folder",
-                    address.email
-                ),
-                Err(why) => format!("The signature couldn't be removed: {why}"),
+                Ok(_) => tr!("signature-removed", address = address.email.as_str()),
+                Err(why) => tr!("signature-remove-failed", reason = why),
             };
             state.show_toast(&adw::Toast::new(&text), false);
         });

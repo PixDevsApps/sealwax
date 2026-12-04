@@ -155,13 +155,19 @@ impl Links {
         let path = target.map(|target| target.rest).unwrap_or_default();
         let (title, said, opens) = match &verdict {
             Verdict::Disguised { shown, target } => (
-                "The link's address is disguised",
-                format!("It shows <b>{}</b>", glib::markup_escape_text(shown)),
+                tr!("reader-link-disguised-title"),
+                tr!(
+                    "reader-link-shows",
+                    shown = glib::markup_escape_text(shown).to_string()
+                ),
                 target.clone(),
             ),
             Verdict::Mismatch { text, target } => (
-                "The link text and its target differ",
-                format!("Text says <b>{}</b>", glib::markup_escape_text(text)),
+                tr!("reader-link-mismatch-title"),
+                tr!(
+                    "reader-link-says",
+                    text = glib::markup_escape_text(text).to_string()
+                ),
                 target.clone(),
             ),
             Verdict::Fine => return,
@@ -169,21 +175,31 @@ impl Links {
         // A screen reader user reaching the link with the keyboard hears the warning too.
         if hover.focused {
             let said = match &verdict {
-                Verdict::Disguised { shown, .. } => format!("It shows {shown}"),
-                Verdict::Mismatch { text, .. } => format!("Text says {text}"),
+                Verdict::Disguised { shown, .. } => {
+                    tr!("reader-link-shows-plain", shown = shown.as_str())
+                }
+                Verdict::Mismatch { text, .. } => {
+                    tr!("reader-link-says-plain", text = text.as_str())
+                }
                 Verdict::Fine => String::new(),
             };
             crate::accessibility::announce(
                 &self.overlay,
-                &format!("{title}. {said}. Opens {opens}{path}"),
+                &tr!(
+                    "reader-link-announce",
+                    title = title.as_str(),
+                    said = said.as_str(),
+                    opens = opens.as_str(),
+                    path = path.as_str()
+                ),
             );
         }
-        self.warning.title.set_text(title);
+        self.warning.title.set_text(&title);
         self.warning.said.set_markup(&said);
-        self.warning.opens.set_markup(&format!(
-            "Opens <b>{}</b>{}",
-            glib::markup_escape_text(&opens),
-            glib::markup_escape_text(&path)
+        self.warning.opens.set_markup(&tr!(
+            "reader-link-opens",
+            opens = glib::markup_escape_text(&opens).to_string(),
+            path = glib::markup_escape_text(&path).to_string()
         ));
         let point = anchor.compute_point(
             &self.overlay,
@@ -224,26 +240,29 @@ impl Links {
     /// Open.
     fn ask(self: &Rc<Self>, verdict: &Verdict, uri: String) {
         let body = match verdict {
-            Verdict::Mismatch { text, target } => format!(
-                "The link's text says <b>{}</b>, but it opens <b>{}</b>.",
-                glib::markup_escape_text(text),
-                glib::markup_escape_text(target)
+            Verdict::Mismatch { text, target } => tr!(
+                "reader-link-ask-mismatch",
+                text = glib::markup_escape_text(text).to_string(),
+                target = glib::markup_escape_text(target).to_string()
             ),
-            Verdict::Disguised { shown, target } => format!(
-                "The link's address shows <b>{}</b> first, but it opens <b>{}</b>.",
-                glib::markup_escape_text(shown),
-                glib::markup_escape_text(target)
+            Verdict::Disguised { shown, target } => tr!(
+                "reader-link-ask-disguised",
+                shown = glib::markup_escape_text(shown).to_string(),
+                target = glib::markup_escape_text(target).to_string()
             ),
             Verdict::Fine => return,
         };
         let dialog = adw::AlertDialog::builder()
-            .heading("Open this link?")
+            .heading(tr!("reader-link-ask-heading"))
             .body(body)
             .body_use_markup(true)
             .close_response("cancel")
             .default_response("cancel")
             .build();
-        dialog.add_responses(&[("cancel", "Cancel"), ("open", "Open")]);
+        dialog.add_responses(&[
+            ("cancel", &tr!("dialog-cancel")),
+            ("open", &tr!("reader-link-open")),
+        ]);
         dialog.set_response_appearance("open", adw::ResponseAppearance::Destructive);
         let weak = Rc::downgrade(self);
         dialog.connect_response(None, move |_, response| {

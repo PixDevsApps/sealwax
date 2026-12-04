@@ -30,13 +30,6 @@ pub(super) struct Read {
     pub mine: Vec<String>,
 }
 
-/// Above a body shown as text after its view crashed twice, or without a content filter.
-const TEXT_FALLBACK: &str = "This message is shown as text: its formatted view isn't available.";
-
-/// Above a body shown as text because WebKit can't sandbox its views in this Flatpak.
-const NO_WEB_SANDBOX: &str = "This message is shown as text: in this Flatpak WebKit can't keep \
-     its formatted view in a sandbox of its own, so Sealwax doesn't use it.";
-
 impl Inner {
     /// Whether load `token` of message `id` is still wanted on page `key`.
     fn wanted_load(&self, key: u64, id: MessageId, token: u64) -> bool {
@@ -257,11 +250,11 @@ impl Inner {
     ) {
         if let ShownBody::DownloadFailed(error) = &state {
             let row = gtk::Box::builder().spacing(12).build();
-            let notice = page::notice(download_failure(*error));
+            let notice = page::notice(&download_failure(*error));
             notice.set_hexpand(true);
             row.append(&notice);
             let retry = gtk::Button::builder()
-                .label("Retry")
+                .label(tr!("reader-retry"))
                 .valign(gtk::Align::Center)
                 .css_classes(["sw-control"])
                 .build();
@@ -276,7 +269,7 @@ impl Inner {
             row.append(&retry);
             card.widgets.body.append(&row);
         } else {
-            card.widgets.body.append(&page::notice("Downloading…"));
+            card.widgets.body.append(&page::notice(&tr!("reader-downloading")));
         }
         let snippet = &detail.summary.snippet;
         if !snippet.is_empty() {
@@ -321,11 +314,11 @@ impl Inner {
             } => {
                 let crashes = self.crashed.borrow().get(&id).copied().unwrap_or(0);
                 if crashes >= 2 || self.filter.borrow().is_none() {
-                    self.text_fallback(card, &html, TEXT_FALLBACK).await;
+                    self.text_fallback(card, &html, &tr!("reader-text-fallback")).await;
                     return;
                 }
                 if !crate::webview::web_views_allowed().await {
-                    self.text_fallback(card, &html, NO_WEB_SANDBOX).await;
+                    self.text_fallback(card, &html, &tr!("reader-text-no-sandbox")).await;
                     return;
                 }
                 let frame = gtk::Box::builder()
@@ -375,7 +368,7 @@ impl Inner {
                 let notice = protection::notice(unreadable);
                 if unreadable.retry() {
                     let retry = gtk::Button::builder()
-                        .label("Try Again")
+                        .label(tr!("reader-try-again"))
                         .valign(gtk::Align::Center)
                         .css_classes(["sw-control"])
                         .build();
@@ -396,13 +389,13 @@ impl Inner {
             Body::Empty => {
                 card.widgets
                     .body
-                    .append(&page::notice("This message has no text."));
+                    .append(&page::notice(&tr!("reader-notice-empty")));
                 card.body = ShownBody::Empty;
             }
             Body::NotDownloaded => {
-                card.widgets.body.append(&page::notice(
-                    "The rest of this message hasn't been downloaded yet.",
-                ));
+                card.widgets
+                    .body
+                    .append(&page::notice(&tr!("reader-notice-not-downloaded")));
                 card.body = ShownBody::NotDownloaded;
             }
         }
@@ -430,7 +423,7 @@ impl Inner {
             message = id.0,
             "reader: a message of the conversation is gone"
         );
-        let notice = page::notice("This message is no longer here.");
+        let notice = page::notice(&tr!("reader-notice-gone"));
         self.with_page(key, |page| {
             if let Some(item) = page.item_mut(id) {
                 item.expanded = false;

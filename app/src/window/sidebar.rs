@@ -54,14 +54,14 @@ pub enum FolderRole {
 }
 
 impl FolderRole {
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::Inbox => "Inbox",
-            Self::Drafts => "Drafts",
-            Self::Sent => "Sent",
-            Self::Archive => "Archive",
-            Self::Junk => "Junk",
-            Self::Trash => "Trash",
+            Self::Inbox => tr!("folder-role-inbox"),
+            Self::Drafts => tr!("folder-role-drafts"),
+            Self::Sent => tr!("folder-role-sent"),
+            Self::Archive => tr!("folder-role-archive"),
+            Self::Junk => tr!("folder-role-junk"),
+            Self::Trash => tr!("folder-role-trash"),
         }
     }
 
@@ -108,16 +108,16 @@ pub enum AccountStatus {
 }
 
 impl AccountStatus {
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::Synced => "synced",
-            Self::Syncing => "syncing…",
-            Self::Offline => "offline",
-            Self::NeedsSignIn => "needs sign-in",
-            Self::CertificateChanged => "bad certificate",
-            Self::AddAgain => "needs adding again",
-            Self::SendingOff => "sending off",
-            Self::QuotaFull => "mailbox full",
+            Self::Synced => tr!("sidebar-status-synced"),
+            Self::Syncing => tr!("sidebar-status-syncing"),
+            Self::Offline => tr!("sidebar-status-offline"),
+            Self::NeedsSignIn => tr!("sidebar-status-needs-sign-in"),
+            Self::CertificateChanged => tr!("sidebar-status-bad-certificate"),
+            Self::AddAgain => tr!("sidebar-status-add-again"),
+            Self::SendingOff => tr!("sidebar-status-sending-off"),
+            Self::QuotaFull => tr!("sidebar-status-quota-full"),
         }
     }
 
@@ -184,10 +184,10 @@ impl SidebarFolder {
     }
 
     /// The name shown: the role's ("Sent" for a server's "Sendt"), else the folder's own.
-    pub fn title(&self) -> &str {
+    pub fn title(&self) -> String {
         match self.role {
             Some(role) => role.label(),
-            None => &self.name,
+            None => self.name.clone(),
         }
     }
 
@@ -195,8 +195,8 @@ impl SidebarFolder {
     pub fn count_text(&self) -> Option<String> {
         match (self.count, self.role) {
             (0, _) => None,
-            (count, Some(FolderRole::Drafts)) => Some(format!("{count} drafts")),
-            (count, _) => Some(format!("{count} unread")),
+            (count, Some(FolderRole::Drafts)) => Some(tr!("sidebar-count-drafts", count = count)),
+            (count, _) => Some(tr!("sidebar-count-unread", count = count)),
         }
     }
 
@@ -229,11 +229,15 @@ impl SidebarFolder {
     fn accessible_label(&self, folded: bool) -> String {
         let shown = self.shown_count(folded);
         if shown > self.count {
-            return format!("{}, {shown} unread with its subfolders", self.title());
+            return tr!(
+                "sidebar-folder-unread-below",
+                name = self.title(),
+                count = shown
+            );
         }
         match self.count_text() {
-            Some(count) => format!("{}, {count}", self.title()),
-            None => self.title().to_owned(),
+            Some(count) => tr!("sidebar-folder-count", name = self.title(), count = count),
+            None => self.title(),
         }
     }
 }
@@ -344,31 +348,30 @@ impl SidebarModel {
     /// The footer: "2 accounts · all synced".
     pub fn summary(&self) -> String {
         let accounts = match self.accounts.len() {
-            0 => return "No accounts".to_owned(),
-            1 => "1 account".to_owned(),
-            count => format!("{count} accounts"),
+            0 => return tr!("sidebar-no-accounts"),
+            count => tr!("sidebar-accounts", count = count),
         };
         let has = |status| self.accounts.iter().any(|account| account.status == status);
         let state = if has(AccountStatus::CertificateChanged) {
-            "bad certificate"
+            tr!("sidebar-status-bad-certificate")
         } else if has(AccountStatus::NeedsSignIn) {
-            "sign-in needed"
+            tr!("sidebar-summary-sign-in")
         } else if has(AccountStatus::AddAgain) {
-            "adding again needed"
+            tr!("sidebar-summary-add-again")
         } else if has(AccountStatus::SendingOff) {
-            "sending off"
+            tr!("sidebar-status-sending-off")
         } else if has(AccountStatus::QuotaFull) {
-            "mailbox full"
+            tr!("sidebar-status-quota-full")
         } else if has(AccountStatus::Offline) {
-            "offline"
+            tr!("sidebar-status-offline")
         } else if has(AccountStatus::Syncing) {
-            "syncing…"
+            tr!("sidebar-status-syncing")
         } else if self.accounts.len() == 1 {
-            "synced"
+            tr!("sidebar-status-synced")
         } else {
-            "all synced"
+            tr!("sidebar-summary-all-synced")
         };
-        format!("{accounts} · {state}")
+        tr!("sidebar-summary", accounts = accounts, state = state)
     }
 
     /// The list pane's title and subtitle for `key`: "Inbox", "12 unread · Personal".
@@ -377,22 +380,23 @@ impl SidebarModel {
             if self.accounts.is_empty() {
                 return None;
             }
-            let accounts = match self.accounts.len() {
-                1 => "1 account".to_owned(),
-                count => format!("{count} accounts"),
-            };
+            let accounts = tr!("sidebar-accounts", count = self.accounts.len());
             let subtitle = match self.all_inboxes_unread() {
                 0 => accounts,
-                unread => format!("{unread} unread · {accounts}"),
+                unread => tr!("sidebar-unread-accounts", unread = unread, accounts = accounts),
             };
-            return Some(("All Inboxes".to_owned(), subtitle));
+            return Some((tr!("sidebar-all-inboxes"), subtitle));
         }
         let (account, folder) = self.find(key)?;
         let subtitle = match folder.count_text() {
-            Some(count) => format!("{count} · {}", account.name),
+            Some(count) => tr!(
+                "sidebar-count-account",
+                count = count,
+                account = account.name.as_str()
+            ),
             None => account.name.clone(),
         };
-        Some((folder.title().to_owned(), subtitle))
+        Some((folder.title(), subtitle))
     }
 }
 
@@ -475,12 +479,12 @@ type MarkRead = (Rc<dyn Fn(&str) -> bool>, Rc<dyn Fn(&str)>);
 /// Whether Empty Trash applies to a folder key, and what it does.
 type EmptyTrash = (Rc<dyn Fn(&str) -> bool>, Rc<dyn Fn(&str)>);
 type FolderCommands = (
-    Rc<dyn Fn(ActionId, &str) -> Result<(), &'static str>>,
+    Rc<dyn Fn(ActionId, &str) -> Result<(), String>>,
     Rc<dyn Fn(ActionId, &str)>,
 );
 type EditAccount = Rc<dyn Fn(&str)>;
 type ApplyRules = (
-    Rc<dyn Fn(&str) -> Result<(), &'static str>>,
+    Rc<dyn Fn(&str) -> Result<(), String>>,
     Rc<dyn Fn(&str)>,
 );
 type CollapseChanged = Rc<dyn Fn(&str, bool)>;
@@ -496,10 +500,10 @@ pub struct SearchCommands {
 impl Sidebar {
     /// `tooltips` names the keys of the buttons that run a registry command.
     pub fn new(tiling: bool, tooltips: &Tooltips) -> Rc<Self> {
-        let (compose, compose_label) = compose_button("New message");
+        let (compose, compose_label) = compose_button(&tr!("window-new-message"));
         let compose = named(compose, "compose");
         compose.set_hexpand(true);
-        tooltips.add(&compose, "New message", ActionId::Compose);
+        tooltips.add(&compose, &tr!("window-new-message"), ActionId::Compose);
         let bar = PaneBar::new(tiling, None, &["sw-sidebar-bar"]);
         bar.content.append(&compose);
         bar.show_controls(true, false);
@@ -513,12 +517,17 @@ impl Sidebar {
             ),
             "folder-list",
         );
-        list.update_property(&[gtk::accessible::Property::Label("Folders")]);
+        list.update_property(&[gtk::accessible::Property::Label(&tr!("window-folders"))]);
+        // Two lines before it is cut short: a translation can be longer than "2 accounts ·
+        // all synced" (a pseudo-locale run found it cut short on one line).
         let summary = named(
             classed(
                 gtk::Label::builder()
                     .xalign(0.0)
                     .hexpand(true)
+                    .wrap(true)
+                    .wrap_mode(gtk::pango::WrapMode::WordChar)
+                    .lines(2)
                     .ellipsize(gtk::pango::EllipsizeMode::End)
                     .build(),
                 &["sw-sidebar-summary"],
@@ -953,7 +962,7 @@ impl Sidebar {
     /// why not (the item is then insensitive, its tooltip the reason); `activate` runs it.
     pub fn connect_folder_commands(
         &self,
-        applies: impl Fn(ActionId, &str) -> Result<(), &'static str> + 'static,
+        applies: impl Fn(ActionId, &str) -> Result<(), String> + 'static,
         activate: impl Fn(ActionId, &str) + 'static,
     ) {
         self.folder_commands
@@ -985,11 +994,12 @@ impl Sidebar {
 
     /// Adds Apply Rules to This Folder to every folder row's menu (M9, ADR-020): `applies` says
     /// whether it applies to the folder's key, or why not; `activate` runs it.
-    pub fn connect_apply_rules(
+    pub fn connect_apply_rules<E: Into<String>>(
         &self,
-        applies: impl Fn(&str) -> Result<(), &'static str> + 'static,
+        applies: impl Fn(&str) -> Result<(), E> + 'static,
         activate: impl Fn(&str) + 'static,
     ) {
+        let applies = move |key: &str| applies(key).map_err(Into::into);
         self.apply_rules
             .replace(Some((Rc::new(applies), Rc::new(activate))));
     }
@@ -1167,7 +1177,7 @@ impl Sidebar {
             items.push(MenuItem {
                 name: "folder-menu-mark-read",
                 label: ActionId::MarkFolderRead.title(),
-                why_not: (!enabled).then_some("Nothing here is unread"),
+                why_not: (!enabled).then(|| tr!("sidebar-why-nothing-unread")),
                 activate: Rc::new(move || activate(&key)),
             });
         }
@@ -1178,7 +1188,7 @@ impl Sidebar {
                 (
                     ActionId::NewFolder,
                     "folder-menu-new",
-                    "New Subfolder…".to_owned(),
+                    tr!("sidebar-new-subfolder"),
                 ),
                 (
                     ActionId::RenameFolder,
@@ -1294,7 +1304,7 @@ impl Sidebar {
                 ),
                 item.name,
             );
-            button.set_tooltip_text(item.why_not);
+            button.set_tooltip_text(item.why_not.as_deref());
             let activate = item.activate;
             button.connect_clicked(glib::clone!(
                 #[weak]
@@ -1525,7 +1535,7 @@ impl Sidebar {
                 RowKind::Header(key) => within = key == account,
                 RowKind::Folder(key) if within && row.widget.get_visible() => {
                     if let Some((_, folder)) = model.find(key) {
-                        shown.push((folder.title().to_owned(), row.ancestors.len()));
+                        shown.push((folder.title(), row.ancestors.len()));
                     }
                 }
                 _ => {}
@@ -1727,7 +1737,7 @@ impl Sidebar {
         self.rail_items.append(&rail_folder(
             &all_inboxes(&model),
             ALL_INBOXES_ICONS,
-            "All Inboxes",
+            &tr!("sidebar-all-inboxes"),
             false,
         ));
         self.rail_items.append(&rail_separator());
@@ -1735,7 +1745,11 @@ impl Sidebar {
             self.rail_items.append(&rail_folder(
                 folder,
                 folder.role.map_or(FOLDER_ICONS, FolderRole::icons),
-                &format!("{} · {}", folder.title(), current.name),
+                &tr!(
+                    "sidebar-rail-folder",
+                    folder = folder.title(),
+                    account = current.name.as_str()
+                ),
                 folder.count_stands_out(),
             ));
         }
@@ -1788,16 +1802,16 @@ pub(super) fn compose_button(label: &str) -> (gtk::Button, gtk::Label) {
             .build(),
         &["sw-compose"],
     );
-    button.update_property(&[gtk::accessible::Property::Label("New message")]);
+    button.update_property(&[gtk::accessible::Property::Label(&tr!("window-new-message"))]);
     (button, text)
 }
 
 fn config_button(tooltips: &Tooltips, class: &str) -> gtk::Button {
-    let button = icon_button(CONFIG_ICONS, "Open config.toml");
+    let button = icon_button(CONFIG_ICONS, &tr!("sidebar-open-config"));
     button.remove_css_class("sw-icon-button");
     button.add_css_class(class);
     button.set_action_name(Some(OPEN_CONFIG_ACTION));
-    tooltips.add(&button, "Open config.toml", ActionId::Preferences);
+    tooltips.add(&button, &tr!("sidebar-open-config"), ActionId::Preferences);
     button
 }
 
@@ -1806,7 +1820,7 @@ fn config_button(tooltips: &Tooltips, class: &str) -> gtk::Button {
 fn all_inboxes(model: &SidebarModel) -> SidebarFolder {
     SidebarFolder {
         key: ALL_INBOXES.to_owned(),
-        name: "All Inboxes".to_owned(),
+        name: tr!("sidebar-all-inboxes"),
         role: None,
         count: model.all_inboxes_unread(),
         children: Vec::new(),
@@ -1830,7 +1844,7 @@ struct MenuItem {
     name: &'static str,
     label: String,
     /// Why it doesn't apply, its tooltip; the item is insensitive then.
-    why_not: Option<&'static str>,
+    why_not: Option<String>,
     activate: Rc<dyn Fn()>,
 }
 
@@ -1961,7 +1975,7 @@ fn searches_heading() -> Row {
     let content = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     content.append(&classed(
         gtk::Label::builder()
-            .label("Searches")
+            .label(tr!("sidebar-searches"))
             .xalign(0.0)
             .hexpand(true)
             .build(),
@@ -1980,7 +1994,7 @@ fn searches_heading() -> Row {
         ),
         "searches-heading",
     );
-    widget.update_property(&[gtk::accessible::Property::Label("Searches")]);
+    widget.update_property(&[gtk::accessible::Property::Label(&tr!("sidebar-searches"))]);
     Row {
         widget,
         kind: RowKind::SearchesHeading,
@@ -2009,8 +2023,9 @@ fn search_row(index: usize, name: &str) -> Row {
         ),
         &format!("search:{index}"),
     );
-    widget.update_property(&[gtk::accessible::Property::Label(&format!(
-        "Saved search {name}"
+    widget.update_property(&[gtk::accessible::Property::Label(&tr!(
+        "sidebar-saved-search",
+        name = name
     ))]);
     Row {
         widget,
@@ -2075,7 +2090,7 @@ fn header_row(account: &SidebarAccount, collapsed: bool) -> Row {
     }
     content.append(&named(
         classed(
-            gtk::Label::new(Some(account.status.label())),
+            gtk::Label::new(Some(&account.status.label())),
             &["sw-account-status"],
         ),
         &format!("status-text:{}", account.key),
@@ -2095,10 +2110,20 @@ fn header_row(account: &SidebarAccount, collapsed: bool) -> Row {
         ),
         &format!("heading:{}", account.key),
     );
-    let mut label = format!("{}, {}", account.name, account.status.label());
-    if collapsed && unread > 0 {
-        label.push_str(&format!(", {unread} unread"));
-    }
+    let label = if collapsed && unread > 0 {
+        tr!(
+            "sidebar-account-label-unread",
+            name = account.name.as_str(),
+            status = account.status.label(),
+            unread = unread
+        )
+    } else {
+        tr!(
+            "sidebar-account-label",
+            name = account.name.as_str(),
+            status = account.status.label()
+        )
+    };
     widget.update_property(&[gtk::accessible::Property::Label(&label)]);
     let row = Row {
         widget,
@@ -2117,7 +2142,7 @@ fn more_row(account: &SidebarAccount, open: bool) -> Row {
     content.append(&arrow);
     content.append(
         &gtk::Label::builder()
-            .label("More folders")
+            .label(tr!("sidebar-more-folders"))
             .xalign(0.0)
             .hexpand(true)
             .build(),
@@ -2129,9 +2154,9 @@ fn more_row(account: &SidebarAccount, open: bool) -> Row {
             .build(),
         &["sw-sidebar-row", "sw-more-row"],
     );
-    widget.update_property(&[gtk::accessible::Property::Label(&format!(
-        "More folders in {}",
-        account.name
+    widget.update_property(&[gtk::accessible::Property::Label(&tr!(
+        "sidebar-more-folders-in",
+        account = account.name.as_str()
     ))]);
     let row = Row {
         widget,
@@ -2179,7 +2204,7 @@ fn rail_folder(
         ));
     }
     let label = match folder.count_text() {
-        Some(count) => format!("{name}, {count}"),
+        Some(count) => tr!("sidebar-folder-count", name = name, count = count),
         None => name.to_owned(),
     };
     let button = named(
@@ -2230,10 +2255,20 @@ fn rail_account(account: &SidebarAccount) -> gtk::Button {
         dot.set_valign(gtk::Align::End);
         overlay.add_overlay(&dot);
     }
-    let mut label = format!("{}, {}", account.name, account.status.label());
-    if unread > 0 {
-        label.push_str(&format!(", {unread} unread"));
-    }
+    let label = if unread > 0 {
+        tr!(
+            "sidebar-account-label-unread",
+            name = account.name.as_str(),
+            status = account.status.label(),
+            unread = unread
+        )
+    } else {
+        tr!(
+            "sidebar-account-label",
+            name = account.name.as_str(),
+            status = account.status.label()
+        )
+    };
     let target = account
         .inbox()
         .or_else(|| account.folders.first())
@@ -2315,7 +2350,7 @@ mod tests {
     #[test]
     fn role_folders_show_in_role_order_with_their_role_names() {
         let model = model();
-        let titles: Vec<&str> = model.accounts[0]
+        let titles: Vec<String> = model.accounts[0]
             .role_folders()
             .into_iter()
             .map(SidebarFolder::title)

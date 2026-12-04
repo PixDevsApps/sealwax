@@ -164,6 +164,11 @@ fn the_pseudo_locale_accents_lengthens_and_brackets_only_the_catalogs_words() {
         "<b>Ŝéàľŵàẋ</b> &amp; màïľ"
     );
     assert_eq!(pseudo_wrap("Sealwax"), "[Sealwax ~~]");
+    // A message inside another isn't lengthened twice.
+    assert_eq!(
+        pseudo_wrap("[1 account ~~] · all synced"),
+        "[[1 account ~~] · all synced ~~~]"
+    );
 }
 
 #[test]

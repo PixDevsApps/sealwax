@@ -124,8 +124,8 @@ impl Toolbar {
             .build();
         position.set_widget_name("reader-position");
         root.append(&position);
-        let previous = icon_button(&["go-up-symbolic"], "Previous message");
-        let next = icon_button(&["go-down-symbolic"], "Next message");
+        let previous = icon_button(&["go-up-symbolic"], &tr!("reader-previous"));
+        let next = icon_button(&["go-down-symbolic"], &tr!("reader-next"));
         previous.set_widget_name("reader-previous");
         next.set_widget_name("reader-next");
         for button in [&previous, &next] {
@@ -174,13 +174,13 @@ impl Toolbar {
         self.previous.set_tooltip_text(Some(&tooltip(
             keymap,
             ActionId::PreviousMessage,
-            "Previous message",
+            &tr!("reader-previous"),
             None,
         )));
         self.next.set_tooltip_text(Some(&tooltip(
             keymap,
             ActionId::NextMessage,
-            "Next message",
+            &tr!("reader-next"),
             None,
         )));
     }
@@ -221,7 +221,7 @@ impl Toolbar {
         let old = self.commands.borrow_mut().insert(id, new.clone());
         if old.as_ref() != Some(&new) {
             if id == ActionId::Junk && old.as_ref().map(|(title, _)| title) != Some(&new.0) {
-                self.set_junk_icon(new.0 == "Not Junk");
+                self.set_junk_icon(new.0 == tr!("triage-not-junk"));
             }
             self.refresh_command(id);
         }
@@ -258,7 +258,11 @@ impl Toolbar {
         self.at.set(position);
         match position {
             Some(Position { index, total }) => {
-                self.position.set_text(&format!("{} of {total}", index + 1));
+                self.position.set_text(&tr!(
+                    "reader-position",
+                    number = index + 1,
+                    total = total
+                ));
                 self.position.set_visible(true);
             }
             None => self.position.set_visible(false),
@@ -303,13 +307,13 @@ fn more_button(open_with: &gio::Menu) -> gtk::MenuButton {
     }
     let button = gtk::MenuButton::builder()
         .icon_name("view-more-symbolic")
-        .tooltip_text("More")
+        .tooltip_text(tr!("reader-more"))
         .menu_model(&menu)
         .valign(gtk::Align::Center)
         .css_classes(["flat", "sw-icon-button"])
         .build();
     button.set_widget_name("reader-more");
-    button.update_property(&[gtk::accessible::Property::Label("More")]);
+    button.update_property(&[gtk::accessible::Property::Label(&tr!("reader-more"))]);
     button
 }
 
@@ -319,10 +323,10 @@ pub fn tooltip(keymap: &Keymap, id: ActionId, title: &str, reason: Option<&str>)
     let named = if keys.is_empty() {
         title.to_owned()
     } else {
-        format!("{title} ({keys})")
+        tr!("reader-tooltip-keys", title = title, keys = keys.as_str())
     };
     match reason {
-        Some(reason) => format!("{named} — {reason}"),
+        Some(reason) => tr!("reader-tooltip-reason", named = named, reason = reason),
         None => named,
     }
 }

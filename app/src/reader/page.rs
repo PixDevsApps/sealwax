@@ -154,6 +154,9 @@ fn sender_block(header: &Header<'_>) -> (gtk::Box, gtk::Button, gtk::ToggleButto
     let when = label(&date_text, &["sw-small", "sw-secondary", "numeric"]);
     when.set_widget_name("reader-date");
     when.set_valign(gtk::Align::Center);
+    // The date whole, the names cut short instead: a translation's date line can be longer
+    // than "09:30 (2 h ago)" (a pseudo-locale run found it cut short).
+    when.set_ellipsize(gtk::pango::EllipsizeMode::None);
     when.set_tooltip_text(Some(&format::full_date(date, &zone)));
     let details = gtk::Revealer::builder()
         .transition_type(gtk::RevealerTransitionType::SlideDown)
@@ -161,12 +164,12 @@ fn sender_block(header: &Header<'_>) -> (gtk::Box, gtk::Button, gtk::ToggleButto
         .build();
     let toggle = gtk::ToggleButton::builder()
         .child(&icon(&["pan-down-symbolic"]))
-        .tooltip_text("Details")
+        .tooltip_text(tr!("reader-details"))
         .valign(gtk::Align::Center)
         .css_classes(["flat", "sw-icon-button"])
         .build();
     toggle.set_widget_name("reader-details-toggle");
-    toggle.update_property(&[gtk::accessible::Property::Label("Details")]);
+    toggle.update_property(&[gtk::accessible::Property::Label(&tr!("reader-details-label"))]);
     toggle
         .bind_property("active", &details, "reveal-child")
         .sync_create()
@@ -181,8 +184,10 @@ fn sender_block(header: &Header<'_>) -> (gtk::Box, gtk::Button, gtk::ToggleButto
         .css_classes(["flat", "sw-reader-card-header"])
         .build();
     button.set_widget_name("reader-card-header");
-    button.update_property(&[gtk::accessible::Property::Label(&format!(
-        "{name}, {date_text}, expanded"
+    button.update_property(&[gtk::accessible::Property::Label(&tr!(
+        "reader-card-header-label",
+        name = name.as_str(),
+        date = date_text.as_str()
     ))]);
     button.update_state(&[gtk::accessible::State::Expanded(Some(true))]);
     let row = gtk::Box::builder()
@@ -210,12 +215,12 @@ fn details_grid(detail: &MessageDetail, date: i64, zone: &glib::TimeZone) -> gtk
     grid.set_widget_name("reader-details");
     let headers = &detail.headers;
     let rows = [
-        ("From", format::address_list(&headers.from)),
-        ("Reply to", format::address_list(&headers.reply_to)),
-        ("To", format::address_list(&headers.to)),
-        ("Cc", format::address_list(&headers.cc)),
-        ("Date", format::full_date(date, zone)),
-        ("List", headers.list_id.clone().unwrap_or_default()),
+        (tr!("reader-details-from"), format::address_list(&headers.from)),
+        (tr!("reader-details-reply-to"), format::address_list(&headers.reply_to)),
+        (tr!("reader-details-to"), format::address_list(&headers.to)),
+        (tr!("reader-details-cc"), format::address_list(&headers.cc)),
+        (tr!("reader-details-date"), format::full_date(date, zone)),
+        (tr!("reader-details-list"), headers.list_id.clone().unwrap_or_default()),
     ];
     for (row, (title, value)) in rows
         .into_iter()
@@ -223,7 +228,7 @@ fn details_grid(detail: &MessageDetail, date: i64, zone: &glib::TimeZone) -> gtk
         .enumerate()
     {
         let row = row as i32;
-        grid.attach(&label(title, &["sw-small", "sw-secondary"]), 0, row, 1, 1);
+        grid.attach(&label(&title, &["sw-small", "sw-secondary"]), 0, row, 1, 1);
         let value = selectable(&value, &["sw-small"]);
         value.set_wrap(true);
         value.set_wrap_mode(gtk::pango::WrapMode::WordChar);

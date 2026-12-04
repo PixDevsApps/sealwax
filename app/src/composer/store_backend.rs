@@ -170,21 +170,21 @@ impl Context {
     fn state(&self) -> Result<Rc<AppState>, String> {
         self.state
             .upgrade()
-            .ok_or_else(|| "Sealwax is quitting".to_owned())
+            .ok_or_else(|| tr!("composer-error-quitting"))
     }
 
     fn store(&self) -> Result<Arc<Store>, String> {
         self.state()?
             .mailbox()
             .shared_store()
-            .ok_or_else(|| "The mail store isn't open.".to_owned())
+            .ok_or_else(|| tr!("composer-error-store-closed"))
     }
 
     fn blobs(&self) -> Result<BlobStore, String> {
         self.state()?
             .mailbox()
             .blobs()
-            .ok_or_else(|| "The mail store isn't open.".to_owned())
+            .ok_or_else(|| tr!("composer-error-store-closed"))
     }
 
     fn account(&self, id: Option<AccountId>) -> Result<Account, String> {
@@ -192,7 +192,7 @@ impl Context {
         id.and_then(|id| accounts.iter().find(|account| account.id == id))
             .or_else(|| accounts.first())
             .cloned()
-            .ok_or_else(|| "There's no account to send from. Add one first.".to_owned())
+            .ok_or_else(|| tr!("composer-error-no-account"))
     }
 
     fn senders(&self, account: &Account) -> Vec<Identity> {
@@ -242,14 +242,14 @@ impl Context {
             .message(message)
             .recv()
             .await
-            .map_err(|_| "The message couldn't be read.".to_owned())?
+            .map_err(|_| tr!("composer-error-message-unreadable"))?
             .value
-            .ok_or_else(|| "The message is gone.".to_owned())?;
+            .ok_or_else(|| tr!("composer-error-message-gone"))?;
         let folder = self
             .state()?
             .mailbox()
             .folder(detail.summary.folder)
-            .ok_or_else(|| "The message's folder is gone.".to_owned())?;
+            .ok_or_else(|| tr!("composer-error-folder-gone"))?;
         self.account(Some(folder.account))
     }
 
@@ -265,10 +265,10 @@ impl Context {
             })
             .recv()
             .await
-            .map_err(|_| "The draft couldn't be saved.".to_owned())?;
+            .map_err(|_| tr!("composer-error-draft-unsaved"))?;
         match saved {
             DraftSaved::Saved { id, .. } => Ok(id),
-            _ => Err("The draft couldn't be saved.".to_owned()),
+            _ => Err(tr!("composer-error-draft-unsaved")),
         }
     }
 
@@ -284,9 +284,9 @@ impl Context {
             .body_targets(vec![message])
             .recv()
             .await
-            .map_err(|_| "The message couldn't be read.".to_owned())?
+            .map_err(|_| tr!("composer-error-message-unreadable"))?
             .pop()
-            .ok_or_else(|| "The message is gone.".to_owned())?;
+            .ok_or_else(|| tr!("composer-error-message-gone"))?;
         let engine = self.state()?.engine();
         match target.body_state {
             BodyState::Full => {}
@@ -335,10 +335,7 @@ impl Context {
                 )
                 .await;
                 if fetched != Some(true) {
-                    return Err(
-                        "The message couldn't be downloaded. Try again when Sealwax is online."
-                            .to_owned(),
-                    );
+                    return Err(tr!("composer-error-download-failed"));
                 }
             }
         }
@@ -348,7 +345,7 @@ impl Context {
             .await
             .ok()
             .flatten()
-            .ok_or_else(|| "The message couldn't be read.".to_owned())
+            .ok_or_else(|| tr!("composer-error-message-unreadable"))
     }
 
     /// The bytes of `parts` of `message`, from [`crate::part_cache`] (the reader keeps the
@@ -446,11 +443,11 @@ fn store_part(
     Some(draft_part)
 }
 
-fn title(kind: ReplyKind) -> &'static str {
+fn title(kind: ReplyKind) -> String {
     match kind {
-        ReplyKind::Reply => "Reply",
-        ReplyKind::ReplyAll => "Reply all",
-        ReplyKind::Forward => "Forward",
+        ReplyKind::Reply => tr!("composer-title-reply"),
+        ReplyKind::ReplyAll => tr!("composer-title-reply-all"),
+        ReplyKind::Forward => tr!("composer-title-forward"),
     }
 }
 
@@ -467,7 +464,7 @@ async fn prepare(context: Context, request: ComposeRequest) -> Result<Prepared, 
             let sender = context.senders(&account).remove(0);
             let mut draft = compose::new_draft(account.id, &sender, message_id(&sender.address));
             draft.protection = context.protection(&account);
-            (account, draft, "New message".to_owned(), None)
+            (account, draft, tr!("composer-new-message"), None)
         }
         ComposeRequest::Mailto(mailto) => {
             let account = context.account(None)?;
@@ -475,12 +472,12 @@ async fn prepare(context: Context, request: ComposeRequest) -> Result<Prepared, 
             let mut draft = compose::new_draft(account.id, &sender, message_id(&sender.address));
             mailto.fill(&mut draft);
             draft.protection = context.protection(&account);
-            (account, draft, "New message".to_owned(), None)
+            (account, draft, tr!("composer-new-message"), None)
         }
         ComposeRequest::Reply { message, kind } => {
             let account = context.account_of(message).await?;
             let draft = answer(&context, &account, message, kind, "").await?;
-            (account, draft, title(kind).to_owned(), None)
+            (account, draft, title(kind), None)
         }
         ComposeRequest::QuickReply {
             message,
@@ -490,19 +487,19 @@ async fn prepare(context: Context, request: ComposeRequest) -> Result<Prepared, 
             let account = context.account_of(message).await?;
             let typed = compose::text::to_html(&text);
             let draft = answer(&context, &account, message, kind, &typed).await?;
-            (account, draft, title(kind).to_owned(), None)
+            (account, draft, title(kind), None)
         }
         ComposeRequest::ForwardAsAttachment(messages) => {
-            let first = *messages.first().ok_or_else(|| "No message to forward.".to_owned())?;
+            let first = *messages.first().ok_or_else(|| tr!("composer-error-no-forward"))?;
             let account = context.account_of(first).await?;
             let mut draft = forward_as_attachment(&context, &account, &messages).await?;
             draft.protection = context.protection(&account);
-            (account, draft, "Forward".to_owned(), None)
+            (account, draft, tr!("composer-title-forward"), None)
         }
         ComposeRequest::Draft(id) => {
             let stored = stored_draft(&context, id).await?;
             let account = context.account(Some(stored.draft.account))?;
-            (account, stored.draft, "Draft".to_owned(), Some(id))
+            (account, stored.draft, tr!("composer-title-draft"), Some(id))
         }
         ComposeRequest::ServerDraft(message) => {
             let store = context.store()?;
@@ -510,17 +507,17 @@ async fn prepare(context: Context, request: ComposeRequest) -> Result<Prepared, 
                 .draft_for_message(message)
                 .recv()
                 .await
-                .map_err(|_| "The draft couldn't be read.".to_owned())?;
+                .map_err(|_| tr!("composer-error-draft-unreadable"))?;
             match mine {
                 Some(id) => {
                     let stored = stored_draft(&context, id).await?;
                     let account = context.account(Some(stored.draft.account))?;
-                    (account, stored.draft, "Draft".to_owned(), Some(id))
+                    (account, stored.draft, tr!("composer-title-draft"), Some(id))
                 }
                 None => {
                     let account = context.account_of(message).await?;
                     let draft = server_draft(&context, &account, message).await?;
-                    (account, draft, "Draft".to_owned(), None)
+                    (account, draft, tr!("composer-title-draft"), None)
                 }
             }
         }
@@ -549,12 +546,10 @@ async fn stored_draft(context: &Context, id: DraftId) -> Result<StoredDraft, Str
         .draft(id)
         .recv()
         .await
-        .map_err(|_| "The draft couldn't be read.".to_owned())?
-        .ok_or_else(|| "This draft is gone: it was sent or discarded.".to_owned())?;
+        .map_err(|_| tr!("composer-error-draft-unreadable"))?
+        .ok_or_else(|| tr!("composer-error-draft-gone"))?;
     if stored.send.is_some() {
-        return Err(
-            "This message is being sent; Undo in the main window takes it back.".to_owned(),
-        );
+        return Err(tr!("composer-error-draft-sending"));
     }
     Ok(stored)
 }
@@ -591,7 +586,7 @@ async fn answer(
         (planned, parts, encrypted, signed)
     })
     .await
-    .map_err(|_| "The message couldn't be read.".to_owned())?;
+    .map_err(|_| tr!("composer-error-message-unreadable"))?;
     let (planned, mut parts, encrypted, signed) = planned;
     let defaults = context.protection(account);
     let protection = match kind {
@@ -648,7 +643,7 @@ async fn forward_as_attachment(
         .await
         .ok()
         .flatten()
-        .ok_or_else(|| "The message couldn't be attached.".to_owned())?;
+        .ok_or_else(|| tr!("composer-error-attach-message"))?;
         let (subject, blob, size) = stored;
         parts.push(DraftPart {
             name: eml_file_name(&subject),
@@ -696,9 +691,9 @@ async fn server_draft(
         Some((stored, parts))
     })
     .await
-    .map_err(|_| "The draft couldn't be read.".to_owned())?;
+    .map_err(|_| tr!("composer-error-draft-unreadable"))?;
     let (stored, parts) =
-        parsed.ok_or_else(|| "This message isn't a draft Sealwax can open.".to_owned())?;
+        parsed.ok_or_else(|| tr!("composer-error-not-a-draft"))?;
     let senders = context.senders(account);
     let from = stored
         .from
@@ -758,7 +753,7 @@ impl Backend for StoreBackend {
             .upgrade()
             .and_then(|state| state.mailbox().shared_store());
         Box::pin(async move {
-            let store = store.ok_or("the mail store isn't open")?;
+            let store = store.ok_or_else(|| tr!("composer-save-store-closed"))?;
             let saved = store
                 .save_draft(SaveDraft {
                     id: Some(id),
@@ -768,14 +763,14 @@ impl Backend for StoreBackend {
                 })
                 .recv()
                 .await
-                .map_err(|_| "the store failed".to_owned())?;
+                .map_err(|_| tr!("composer-save-store-failed"))?;
             match saved {
                 DraftSaved::Saved { .. } => {
                     tell_left(engine, left);
                     Ok(())
                 }
-                DraftSaved::NotEditable { .. } => Err("the draft is being sent".to_owned()),
-                DraftSaved::Gone => Err("the draft is gone".to_owned()),
+                DraftSaved::NotEditable { .. } => Err(tr!("composer-save-being-sent")),
+                DraftSaved::Gone => Err(tr!("composer-save-gone")),
             }
         })
     }
@@ -840,22 +835,22 @@ impl Backend for StoreBackend {
         let left = self.moved_to(id, draft.account);
         let engine = self.engine();
         Box::pin(async move {
-            let refuse = |text: &str| Refusal(text.to_owned());
+            let refuse = |text: String| Refusal(text);
             let size = mime::estimate(&draft);
             if let Some(limit) = limit.await.filter(|limit| size > *limit) {
-                return Err(Refusal(format!(
-                    "Not sent: {} is more than this account's server takes ({})",
-                    glib::format_size(size),
-                    glib::format_size(limit)
+                return Err(Refusal(tr!(
+                    "composer-not-sent-too-large",
+                    size = glib::format_size(size).to_string(),
+                    limit = glib::format_size(limit).to_string()
                 )));
             }
             let state = state
                 .upgrade()
-                .ok_or_else(|| refuse("Sealwax is quitting"))?;
+                .ok_or_else(|| refuse(tr!("composer-error-quitting")))?;
             let store = state
                 .mailbox()
                 .shared_store()
-                .ok_or_else(|| refuse("The mail store isn't open."))?;
+                .ok_or_else(|| refuse(tr!("composer-error-store-closed")))?;
             let saved = store
                 .save_draft(SaveDraft {
                     id: Some(id),
@@ -865,29 +860,25 @@ impl Backend for StoreBackend {
                 })
                 .recv()
                 .await
-                .map_err(|_| refuse("The draft couldn't be saved, so it wasn't sent."))?;
+                .map_err(|_| refuse(tr!("composer-error-send-unsaved")))?;
             if !matches!(saved, DraftSaved::Saved { .. }) {
-                return Err(refuse(
-                    "This draft can't be sent: it is being sent, or gone.",
-                ));
+                return Err(refuse(tr!("composer-error-send-not-allowed")));
             }
             tell_left(engine, left);
             let queued = store
                 .queue_send(id, now_ms() + UNDO_SEND_MS)
                 .recv()
                 .await
-                .map_err(|_| refuse("The message couldn't be queued."))?;
+                .map_err(|_| refuse(tr!("composer-error-queue-failed")))?;
             let refusal = match queued {
                 SendQueued::Queued { account, .. } => {
                     let _ = state.engine().send(Command::OutboxQueued { account });
                     crate::outbox::queued(&state, id, account);
                     return Ok(());
                 }
-                SendQueued::LocalAccount => {
-                    "Not sent: this account has no mail server to send from."
-                }
-                SendQueued::NotEditable(_) => "This message is already being sent.",
-                SendQueued::Gone => "This draft is gone: it was sent or discarded.",
+                SendQueued::LocalAccount => tr!("composer-error-no-server"),
+                SendQueued::NotEditable(_) => tr!("composer-error-already-sending"),
+                SendQueued::Gone => tr!("composer-error-draft-gone"),
             };
             // Still a draft in a window: keep it reopening after a crash.
             let _ = store
@@ -987,7 +978,7 @@ impl Backend for StoreBackend {
         let blobs = self.blobs();
         Box::pin(async move {
             let (Some(config), Some(blobs)) = (config, blobs) else {
-                return Err("the mail store isn't open yet".to_owned());
+                return Err(tr!("composer-signature-store-closed"));
             };
             gio::spawn_blocking(move || {
                 let loaded = signatures::load(&signatures::dir(&config), &path, &domain)
@@ -996,7 +987,7 @@ impl Backend for StoreBackend {
                 for image in loaded.images {
                     let blob = blobs
                         .put(&image.data)
-                        .map_err(|_| "its images couldn't be stored".to_owned())?;
+                        .map_err(|_| tr!("composer-signature-images-failed"))?;
                     images.push((
                         image.content_id,
                         InlineImage {
@@ -1011,7 +1002,7 @@ impl Backend for StoreBackend {
                     Some(styled) => {
                         let blob = blobs
                             .put(styled.as_bytes())
-                            .map_err(|_| "it couldn't be stored".to_owned())?;
+                            .map_err(|_| tr!("composer-signature-store-failed"))?;
                         let part = DraftPart {
                             name: "signature.html".to_owned(),
                             mime_type: identity::STYLED_SIGNATURE_TYPE.to_owned(),
@@ -1030,7 +1021,7 @@ impl Backend for StoreBackend {
                 })
             })
             .await
-            .map_err(|_| "the file couldn't be read".to_owned())?
+            .map_err(|_| tr!("composer-signature-file-failed"))?
         })
     }
 }

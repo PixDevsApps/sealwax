@@ -1,6 +1,7 @@
 //! The reader's words for dates, recipients and attachments (DESIGN.md "Reader": "to me" or the
 //! recipients, the date with relative time, attachment cards with a type badge, name and size).
 
+use crate::dates;
 use gtk4::glib;
 use sealwax_domain::model::Address;
 
@@ -13,21 +14,29 @@ pub(super) fn date_line(date: i64, now: i64, zone: &glib::TimeZone) -> String {
     let (Some(then), Some(today)) = (local(date, zone), local(now, zone)) else {
         return String::new();
     };
-    let format = |pattern: &str| {
-        then.format(pattern)
-            .map(|text| text.to_string())
-            .unwrap_or_default()
-    };
+    let time = dates::clock(&then);
     if date > now + MINUTE {
-        return format("%-d %b %Y, %H:%M");
+        return tr!(
+            "date-line-future",
+            date = dates::day_month_year(&then),
+            time = time
+        );
     }
     let days = day_number(&today) - day_number(&then);
     match days {
-        0 => format!("{} ({})", format("%H:%M"), ago(now - date)),
-        1 => format("Yesterday %H:%M"),
-        2..=6 => format("%a %H:%M"),
-        _ if then.year() == today.year() => format("%-d %b, %H:%M"),
-        _ => format("%-d %b %Y"),
+        0 => tr!("date-line-today", time = time, ago = ago(now - date)),
+        1 => tr!("date-line-yesterday", time = time),
+        2..=6 => tr!(
+            "date-line-week",
+            weekday = dates::weekday_short(&then),
+            time = time
+        ),
+        _ if then.year() == today.year() => tr!(
+            "date-line-year",
+            date = dates::day_month(&then),
+            time = time
+        ),
+        _ => dates::day_month_year(&then),
     }
 }
 
@@ -38,28 +47,33 @@ pub(super) fn short_date(date: i64, now: i64, zone: &glib::TimeZone) -> String {
     let (Some(then), Some(today)) = (local(date, zone), local(now, zone)) else {
         return String::new();
     };
-    let format = |pattern: &str| {
-        then.format(pattern)
-            .map(|text| text.to_string())
-            .unwrap_or_default()
-    };
     if date > now + MINUTE {
-        return format("%-d %b %Y");
+        return dates::day_month_year(&then);
     }
     match day_number(&today) - day_number(&then) {
-        0 => format("%H:%M"),
-        1 => "Yesterday".to_owned(),
-        2..=6 => format("%a"),
-        _ if then.year() == today.year() => format("%-d %b"),
-        _ => format("%-d %b %Y"),
+        0 => dates::clock(&then),
+        1 => tr!("date-yesterday"),
+        2..=6 => dates::weekday_short(&then),
+        _ if then.year() == today.year() => dates::day_month(&then),
+        _ => dates::day_month_year(&then),
     }
 }
 
 /// The date in the expanded details: `Sunday 4 October 2026, 09:30 (+02:00)`.
 pub(super) fn full_date(date: i64, zone: &glib::TimeZone) -> String {
     local(date, zone)
-        .and_then(|then| then.format("%A %-d %B %Y, %H:%M (%:z)").ok())
-        .map(|text| text.to_string())
+        .map(|then| {
+            tr!(
+                "date-full",
+                weekday = dates::weekday(&then),
+                date = dates::long_date(&then),
+                time = dates::clock(&then),
+                offset = then
+                    .format("%:z")
+                    .map(|text| text.to_string())
+                    .unwrap_or_default()
+            )
+        })
         .unwrap_or_default()
 }
 
@@ -83,11 +97,11 @@ fn day_number(date: &glib::DateTime) -> i64 {
 
 fn ago(seconds: i64) -> String {
     if seconds < MINUTE {
-        "just now".to_owned()
+        tr!("date-ago-now")
     } else if seconds < HOUR {
-        format!("{} min ago", seconds / MINUTE)
+        tr!("date-ago-minutes", minutes = seconds / MINUTE)
     } else {
-        format!("{} h ago", seconds / HOUR)
+        tr!("date-ago-hours", hours = seconds / HOUR)
     }
 }
 
@@ -107,7 +121,7 @@ pub(super) fn recipients_line(to: &[Address], cc: &[Address], mine: &[String]) -
         }
     }
     if recipients.is_empty() {
-        return "to undisclosed recipients".to_owned();
+        return tr!("reader-to-undisclosed");
     }
     let me = recipients
         .iter()
@@ -118,15 +132,15 @@ pub(super) fn recipients_line(to: &[Address], cc: &[Address], mine: &[String]) -
         .map(|address| address.display_name())
         .collect();
     const SHOWN: usize = 3;
-    let mut names: Vec<&str> = if me { vec!["me"] } else { Vec::new() };
+    let mut names: Vec<String> = if me {
+        vec![tr!("reader-to-me")]
+    } else {
+        Vec::new()
+    };
     let room = SHOWN - names.len();
-    names.extend(others.iter().take(room));
+    names.extend(others.iter().take(room).map(|name| (*name).to_owned()));
     let rest = others.len().saturating_sub(room);
-    match rest {
-        0 => format!("to {}", names.join(", ")),
-        1 => format!("to {} and 1 other", names.join(", ")),
-        _ => format!("to {} and {rest} others", names.join(", ")),
-    }
+    tr!("reader-to", names = names.join(", "), rest = rest)
 }
 
 /// Whether `email` is one of the user's own addresses (`sealwax_domain::address::same`).
@@ -175,7 +189,9 @@ pub(super) fn type_label(name: Option<&str>, mime_type: &str) -> String {
             _ => short(subtype),
         }
     });
-    extension.or(subtype).unwrap_or_else(|| "FILE".to_owned())
+    extension
+        .or(subtype)
+        .unwrap_or_else(|| tr!("reader-type-file"))
 }
 
 /// `1.4 MB`, `212 kB`, `84 bytes` (GLib's SI sizes, as Files shows them).
@@ -185,10 +201,7 @@ pub(super) fn size(bytes: u64) -> String {
 
 /// `2 attachments`.
 pub(super) fn attachment_count(count: usize) -> String {
-    match count {
-        1 => "1 attachment".to_owned(),
-        _ => format!("{count} attachments"),
-    }
+    tr!("reader-attachment-count", count = count)
 }
 
 #[cfg(test)]

@@ -1089,7 +1089,7 @@ async fn check(harness: &Harness, assertion: &str, args: &[String]) -> StepResul
             Ok(())
         }
         "assert-list-sections" => {
-            let labels = crate::list::sections::LABELS;
+            let labels = crate::list::sections::labels();
             let actual: Vec<String> = model
                 .section_counts()
                 .iter()
@@ -1104,7 +1104,7 @@ async fn check(harness: &Harness, assertion: &str, args: &[String]) -> StepResul
             let actual: Vec<String> = list
                 .group_section_counts()
                 .iter()
-                .zip(crate::list::sections::LABELS)
+                .zip(crate::list::sections::labels())
                 .filter(|(count, _)| **count > 0)
                 .map(|(count, label)| format!("{label}:{count}"))
                 .collect();

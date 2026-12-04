@@ -55,6 +55,7 @@ mod autostart;
 mod cli;
 mod compose_actions;
 mod config;
+mod dates;
 mod default_handler;
 mod desktop;
 mod engine;

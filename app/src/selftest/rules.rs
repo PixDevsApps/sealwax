@@ -287,7 +287,7 @@ fn check(harness: &Harness, assertion: &str, args: &[String]) -> StepResult {
             let shown = rules::dialog::current().ok_or("the Rules dialog isn't open")?;
             equal(
                 "why Save can't run",
-                shown.editor_problem().unwrap_or("none"),
+                shown.editor_problem().as_deref().unwrap_or("none"),
                 arg(0),
             )
         }

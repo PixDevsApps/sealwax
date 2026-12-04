@@ -39,13 +39,30 @@ struct Choice {
     detail: String,
 }
 
+/// What a row's spoken label starts with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Verb {
+    MoveTo,
+    GoTo,
+}
+
 impl Choice {
-    /// What a screen reader says for the row, after `verb` ("Move to").
-    fn spoken(&self, verb: &str) -> String {
-        if self.detail.is_empty() {
-            format!("{verb} {}", self.title)
-        } else {
-            format!("{verb} {}, {}", self.title, self.detail)
+    /// What a screen reader says for the row: `verb` ("Move to"), the title and the detail.
+    fn spoken(&self, verb: Verb) -> String {
+        let title = self.title.as_str();
+        match (verb, self.detail.is_empty()) {
+            (Verb::MoveTo, true) => tr!("move-spoken-move", title = title),
+            (Verb::MoveTo, false) => tr!(
+                "move-spoken-move-detail",
+                title = title,
+                detail = self.detail.as_str()
+            ),
+            (Verb::GoTo, true) => tr!("move-spoken-go", title = title),
+            (Verb::GoTo, false) => tr!(
+                "move-spoken-go-detail",
+                title = title,
+                detail = self.detail.as_str()
+            ),
         }
     }
 
@@ -96,7 +113,11 @@ impl Choice {
             choice.detail = if choice.detail.is_empty() {
                 account.to_owned()
             } else {
-                format!("{} — {account}", choice.detail)
+                tr!(
+                    "move-detail-account",
+                    detail = choice.detail.as_str(),
+                    account = account
+                )
             };
         }
         choice
@@ -113,7 +134,7 @@ type Pick = Rc<dyn Fn(Place)>;
 /// folder's name, and its widget name.
 struct Texts {
     title: String,
-    verb: &'static str,
+    verb: Verb,
     name: &'static str,
 }
 
@@ -124,7 +145,7 @@ struct Inner {
     scrolled: glib::WeakRef<gtk::ScrolledWindow>,
     choices: Vec<Choice>,
     shown: RefCell<Vec<Choice>>,
-    verb: &'static str,
+    verb: Verb,
     pick: Pick,
 }
 
@@ -150,17 +171,14 @@ pub(crate) fn present(
     count: u32,
     pick: impl Fn(FolderId) + 'static,
 ) -> MoveTo {
-    let title = match count {
-        1 => "Move 1 message to…".to_owned(),
-        count => format!("Move {count} messages to…"),
-    };
+    let title = tr!("move-title", count = count);
     let choices = folders
         .iter()
         .map(|folder| Choice::new(folder, known))
         .collect();
     let texts = Texts {
         title,
-        verb: "Move to",
+        verb: Verb::MoveTo,
         name: "move-to",
     };
     show(
@@ -187,8 +205,8 @@ pub(crate) fn present_go_to(
     pick: impl Fn(Place) + 'static,
 ) -> MoveTo {
     let texts = Texts {
-        title: "Go to folder…".to_owned(),
-        verb: "Go to",
+        title: tr!("move-go-title"),
+        verb: Verb::GoTo,
         name: "go-to-folder",
     };
     show(
@@ -204,7 +222,7 @@ fn go_to_choices(accounts: &[Account], known: &[Folder]) -> Vec<Choice> {
     if !accounts.is_empty() {
         choices.push(Choice {
             place: Place::AllInboxes,
-            title: "All Inboxes".to_owned(),
+            title: tr!("move-all-inboxes"),
             detail: String::new(),
         });
     }
@@ -255,9 +273,9 @@ impl MoveTo {
             .css_classes(["sw-palette-list", "sw-move-to-list"])
             .build();
         list.set_widget_name(&format!("{name}-list"));
-        list.update_property(&[gtk::accessible::Property::Label("Folders")]);
+        list.update_property(&[gtk::accessible::Property::Label(&tr!("move-list"))]);
         let empty = gtk::Label::builder()
-            .label("No matching folder")
+            .label(tr!("move-empty"))
             .css_classes(["sw-palette-empty", "sw-secondary"])
             .build();
         list.set_placeholder(Some(&empty));
@@ -448,7 +466,7 @@ impl Inner {
     }
 }
 
-fn row(choice: &Choice, verb: &str) -> gtk::ListBoxRow {
+fn row(choice: &Choice, verb: Verb) -> gtk::ListBoxRow {
     let title = gtk::Label::builder()
         .label(&choice.title)
         .xalign(0.0)
@@ -517,7 +535,7 @@ mod tests {
             (receipts.title.as_str(), receipts.detail.as_str()),
             ("Kvitteringer", "Inbox")
         );
-        assert_eq!(receipts.spoken("Move to"), "Move to Kvitteringer, Inbox");
+        assert_eq!(receipts.spoken(Verb::MoveTo), "Move to Kvitteringer, Inbox");
         let acme = choice(3);
         assert_eq!(
             (acme.title.as_str(), acme.detail.as_str()),
@@ -572,7 +590,7 @@ mod tests {
         );
         assert_eq!(choices[0].place, Place::AllInboxes);
         assert_eq!(choices[2].place, Place::Folder(FolderId(1)));
-        assert_eq!(choices[4].spoken("Go to"), "Go to Kunder, Work");
+        assert_eq!(choices[4].spoken(Verb::GoTo), "Go to Kunder, Work");
         let one = go_to_choices(&accounts[1..], &known[..3]);
         assert_eq!(one[3].detail, "", "one account: no account name");
         assert!(go_to_choices(&[], &known).is_empty());

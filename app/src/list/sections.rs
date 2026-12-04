@@ -7,14 +7,23 @@
 use gtk4::glib;
 use std::time::Duration;
 
-pub(crate) const LABELS: [&str; SECTIONS] = [
-    "Pinned",
-    "Today",
-    "Yesterday",
-    "This week",
-    "This month",
-    "Older",
-];
+/// The name of section `section`, in the language in use.
+pub(crate) fn label(section: usize) -> String {
+    match section {
+        PINNED => tr!("list-section-pinned"),
+        1 => tr!("list-section-today"),
+        2 => tr!("list-section-yesterday"),
+        3 => tr!("list-section-this-week"),
+        4 => tr!("list-section-this-month"),
+        _ => tr!("list-section-older"),
+    }
+}
+
+/// The sections' names, in order.
+#[cfg(feature = "test-hooks")]
+pub(crate) fn labels() -> [String; SECTIONS] {
+    std::array::from_fn(label)
+}
 pub(crate) const SECTIONS: usize = 6;
 pub(crate) const PINNED: usize = 0;
 pub(crate) const OLDER: usize = SECTIONS - 1;

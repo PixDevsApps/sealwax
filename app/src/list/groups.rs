@@ -14,7 +14,7 @@
 
 use super::place;
 use super::row::time_text;
-use super::sections::{Bounds, LABELS, PINNED, Thresholds};
+use super::sections::{Bounds, PINNED, Thresholds};
 use super::splice::{runs, splice};
 use gtk4 as gtk;
 use gtk4::prelude::*;
@@ -275,7 +275,9 @@ impl Groups {
                 header.child().and_downcast::<gtk::Label>(),
                 header_items.upgrade(),
             ) {
-                label.set_text(&LABELS[items.section_at(header.start())].to_uppercase());
+                label.set_text(
+                    &super::sections::label(items.section_at(header.start())).to_uppercase(),
+                );
             }
         });
         let view = gtk::ListView::builder()
@@ -287,7 +289,9 @@ impl Groups {
             .build();
         view.add_css_class("sw-message-list");
         view.set_widget_name("sender-groups");
-        view.update_property(&[gtk::accessible::Property::Label("Senders")]);
+        view.update_property(&[gtk::accessible::Property::Label(&tr!(
+            "list-groups-senders"
+        ))]);
         let scroller = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)
             .vexpand(true)
@@ -311,12 +315,12 @@ impl Groups {
             return;
         }
         let label = if conversations {
-            "Conversations"
+            tr!("list-groups-conversations")
         } else {
-            "Senders"
+            tr!("list-groups-senders")
         };
         self.view
-            .update_property(&[gtk::accessible::Property::Label(label)]);
+            .update_property(&[gtk::accessible::Property::Label(&label)]);
         self.bind_again(|_| true);
     }
 
@@ -643,7 +647,7 @@ fn sender_row() -> gtk::Box {
         .build();
     let pin = gtk::Image::builder()
         .icon_name("view-pin-symbolic")
-        .tooltip_text("Pinned")
+        .tooltip_text(tr!("list-pinned"))
         .visible(false)
         .build();
     pin.add_css_class("sw-pin");
@@ -727,7 +731,7 @@ fn conversation_row() -> gtk::Box {
     sender.set_hexpand(true);
     let pin = gtk::Image::builder()
         .icon_name("view-pin-symbolic")
-        .tooltip_text("Pinned sender")
+        .tooltip_text(tr!("list-pinned-sender"))
         .visible(false)
         .build();
     pin.add_css_class("sw-pin");
@@ -871,10 +875,10 @@ fn bind_conversation(list_item: &gtk::ListItem, row: &gtk::Box, group: &SenderGr
         day.year,
     );
     parts.time.set_text(&time);
-    parts.subject.set_text(if group.subject.is_empty() {
-        "(no subject)"
+    parts.subject.set_text(&if group.subject.is_empty() {
+        tr!("list-no-subject")
     } else {
-        &group.subject
+        group.subject.clone()
     });
     parts.snippet.set_text(&group.snippet);
     shown(&parts.star, group.starred);
@@ -885,31 +889,31 @@ fn bind_conversation(list_item: &gtk::ListItem, row: &gtk::Box, group: &SenderGr
 /// "Unread, Bjørn Dahl, Middag på fredag?, 10:32, conversation of 3 messages, 1 unread,
 /// starred": state in words as well as in weight and colour, as a message row says it.
 fn conversation_text(group: &SenderGroup, time: &str) -> String {
-    let mut text = String::new();
+    let mut parts = Vec::new();
     if group.unread > 0 {
-        text.push_str("Unread, ");
+        parts.push(tr!("list-row-unread"));
     }
-    text.push_str(&group.name);
-    text.push_str(", ");
-    text.push_str(if group.subject.is_empty() {
-        "no subject"
+    parts.push(group.name.clone());
+    parts.push(if group.subject.is_empty() {
+        tr!("list-row-no-subject")
     } else {
-        &group.subject
+        group.subject.clone()
     });
-    text.push_str(", ");
-    text.push_str(time);
-    text.push_str(", conversation of ");
-    text.push_str(&count_text(group.count, group.unread));
+    parts.push(time.to_owned());
+    parts.push(tr!(
+        "list-group-conversation-of",
+        counted = count_text(group.count, group.unread)
+    ));
     if group.pinned {
-        text.push_str(", pinned sender");
+        parts.push(tr!("list-row-pinned-sender"));
     }
     if group.starred {
-        text.push_str(", starred");
+        parts.push(tr!("list-row-starred"));
     }
     if group.attachments {
-        text.push_str(", has attachments");
+        parts.push(tr!("list-row-attachments"));
     }
-    text
+    parts.join(", ")
 }
 
 /// A group row's widgets, as `sender_row` makes them.
@@ -993,24 +997,31 @@ fn bind_sender(list_item: &gtk::ListItem, row: &gtk::Box, group: &SenderGroup, d
 
 /// "Anna Berg, anna@example.test, 2 messages, 1 unread, newest 10:32, pinned".
 fn accessible_text(group: &SenderGroup, count_text: &str, time: &str) -> String {
-    let pinned = if group.pinned { ", pinned" } else { "" };
-    format!(
-        "{}, {}, {count_text}, newest {time}{pinned}",
-        group.name, group.key
-    )
+    if group.pinned {
+        tr!(
+            "list-group-label-pinned",
+            name = group.name.as_str(),
+            key = group.key.as_str(),
+            counted = count_text,
+            time = time
+        )
+    } else {
+        tr!(
+            "list-group-label",
+            name = group.name.as_str(),
+            key = group.key.as_str(),
+            counted = count_text,
+            time = time
+        )
+    }
 }
 
 /// "12 messages, 3 unread".
 pub(super) fn count_text(count: u32, unread: u32) -> String {
-    let messages = if count == 1 {
-        "1 message".to_owned()
-    } else {
-        format!("{count} messages")
-    };
     if unread == 0 {
-        messages
+        tr!("list-group-count", count = count)
     } else {
-        format!("{messages}, {unread} unread")
+        tr!("list-group-count-unread", count = count, unread = unread)
     }
 }
 

@@ -158,7 +158,11 @@ impl Loaded {
                 tracing::warn!(file = file.name(), %error, "could not read a settings file");
                 update
                     .problems
-                    .push(format!("{} could not be read: {error}", file.name()));
+                    .push(tr!(
+                        "preferences-unreadable",
+                        file = file.name(),
+                        error = error.to_string()
+                    ));
                 None
             }
         }
@@ -181,13 +185,9 @@ impl Loaded {
 
 /// The toast for a file with mistakes: the first one, and how many more there are.
 fn problem(file: &str, errors: &[FileError]) -> String {
-    let more = match errors.len() {
-        0 | 1 => String::new(),
-        2 => " (and 1 more mistake)".to_owned(),
-        count => format!(" (and {} more mistakes)", count - 1),
-    };
+    let others = errors.len().saturating_sub(1) as i64;
     let first = errors.first().map_or_else(String::new, ToString::to_string);
-    format!("{file} not applied: {first}{more}")
+    tr!("preferences-not-applied", file = file, first = first, others = others)
 }
 
 type Listener = Rc<dyn Fn(&Update)>;
@@ -326,16 +326,23 @@ pub(crate) async fn open_in_editor(
 ) -> String {
     let created = match ensure_file(path.clone(), file).await {
         Ok(created) => created,
-        Err(error) => return format!("Could not create {}: {error}", file.name()),
+        Err(error) => {
+            return tr!(
+                "preferences-create-failed",
+                file = file.name(),
+                error = error.to_string()
+            );
+        }
     };
     let launcher = gtk::FileLauncher::new(Some(&gio::File::for_path(&path)));
     match launcher.launch_future(Some(window)).await {
-        Ok(()) if created => format!(
-            "Created {} with every default commented out; Sealwax applies it when you save",
-            file.name()
+        Ok(()) if created => tr!("preferences-created", file = file.name()),
+        Ok(()) => tr!("preferences-opened", file = file.name()),
+        Err(error) => tr!(
+            "preferences-open-failed",
+            path = path.display().to_string(),
+            error = error.message()
         ),
-        Ok(()) => format!("Opened {}; Sealwax applies it when you save", file.name()),
-        Err(error) => format!("Could not open {}: {}", path.display(), error.message()),
     }
 }
 
