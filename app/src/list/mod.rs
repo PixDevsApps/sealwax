@@ -269,6 +269,9 @@ struct Inner {
     /// Bumped by every groups request; older answers are dropped.
     groups_generation: Cell<u64>,
     groups_queued: Cell<bool>,
+    /// The scope of the groups shown; its folder's older mail is asked for at their end (#55).
+    groups_scope: Cell<Option<ViewScope>>,
+    end_queued: Cell<bool>,
     /// The group last reported selected, and its mail once read (issue #25).
     group_reported: RefCell<Option<String>>,
     group_mail: RefCell<Option<(String, GroupMail)>>,
@@ -509,6 +512,8 @@ impl MessageList {
                 opened_group: RefCell::new(None),
                 groups_generation: Cell::new(0),
                 groups_queued: Cell::new(false),
+                groups_scope: Cell::new(None),
+                end_queued: Cell::new(false),
                 group_reported: RefCell::new(None),
                 group_mail: RefCell::new(None),
                 group_next: RefCell::new(None),
@@ -579,7 +584,10 @@ impl MessageList {
         self.connect_selection_input();
         let weak = self.downgrade();
         inner.stack.connect_visible_child_name_notify(move |_| {
-            Self::with(&weak, |list| list.show_older_row());
+            Self::with(&weak, |list| {
+                list.show_older_row();
+                list.check_end();
+            });
         });
         let weak = self.downgrade();
         inner.context.set_quick(move |action, target| {
@@ -654,6 +662,12 @@ impl MessageList {
             .scroller
             .vadjustment()
             .connect_changed(move |_| Self::with(&weak, |list| list.check_end()));
+        // The groups of a folder end where its older mail would go, as its messages do (#55).
+        let groups = inner.groups.widget().vadjustment();
+        let weak = self.downgrade();
+        groups.connect_value_changed(move |_| Self::with(&weak, |list| list.queue_check_end()));
+        let weak = self.downgrade();
+        groups.connect_changed(move |_| Self::with(&weak, |list| list.queue_check_end()));
         let weak = self.downgrade();
         inner
             .scroller
@@ -1048,6 +1062,7 @@ impl MessageList {
                     .filter_map(|key| key.as_deref())
                     .collect();
                 inner.groups.set(groups, &wanted, list.day());
+                inner.groups_scope.set(Some(spec.scope));
                 if inner.groups.len() == 0 {
                     let title = match spec.filter {
                         ViewFilter::Unread => tr!("list-empty-unread-title"),
@@ -1073,6 +1088,7 @@ impl MessageList {
                 }
                 inner.groups_capped.set_visible(capped);
                 list.report_group(true);
+                list.check_end();
             });
         });
     }
@@ -1753,25 +1769,16 @@ impl MessageList {
     }
 
     /// Within a screenful of the end of a folder (never All Inboxes or search results), once all
-    /// its rows are in: asks for older mail, unless it was asked for, the server has none, or an
-    /// answer brought nothing since the folder was shown (ML-043).
+    /// its rows or groups are in: asks for older mail, unless it was asked for, the server has
+    /// none, or an answer brought nothing since the folder was shown (ML-043, #55).
     fn check_end(&self) {
         let inner = &self.inner;
-        let Content::View(ViewSpec {
-            scope: ViewScope::Folder(folder),
-            ..
-        }) = inner.model.content()
-        else {
+        let Some((folder, adjustment)) = self.folder_end() else {
             return;
         };
-        if self.is_growing()
-            || inner.model.is_pending()
-            || inner.older.borrow().contains_key(&folder)
-            || inner.stack.visible_child_name().as_deref() != Some("list")
-        {
+        if inner.older.borrow().contains_key(&folder) {
             return;
         }
-        let adjustment = inner.scroller.vadjustment();
         let page = adjustment.page_size();
         if page <= 0.0 || adjustment.value() + 2.0 * page < adjustment.upper() {
             return;
@@ -1781,6 +1788,50 @@ impl MessageList {
         let handlers = inner.handlers.older.borrow().clone();
         for handler in handlers {
             handler(folder);
+        }
+    }
+
+    /// [`Self::check_end`] once the groups are laid out: their adjustment changes while GTK
+    /// allocates them, and "Loading older messages…" shown then would never get its place.
+    fn queue_check_end(&self) {
+        if self.inner.end_queued.replace(true) {
+            return;
+        }
+        let weak = self.downgrade();
+        glib::idle_add_local_once(move || {
+            Self::with(&weak, |list| {
+                list.inner.end_queued.set(false);
+                list.check_end();
+            });
+        });
+    }
+
+    /// The folder whose end the list may show, and the scroll to measure it by: its messages once
+    /// all their rows are in, or its groups once read (#55). Groups cut at [`MAX_GROUPS`] never
+    /// ask: the newest are shown, and older mail would add none of them.
+    fn folder_end(&self) -> Option<(FolderId, gtk::Adjustment)> {
+        let inner = &self.inner;
+        match inner.stack.visible_child_name().as_deref() {
+            Some("list") => {
+                let Content::View(ViewSpec {
+                    scope: ViewScope::Folder(folder),
+                    ..
+                }) = inner.model.content()
+                else {
+                    return None;
+                };
+                (!self.is_growing() && !inner.model.is_pending())
+                    .then(|| (folder, inner.scroller.vadjustment()))
+            }
+            Some("groups") if self.grouped() => {
+                let scope = inner.scope.get();
+                let Some(ViewScope::Folder(folder)) = scope else {
+                    return None;
+                };
+                (inner.groups_scope.get() == scope && inner.groups.len() < MAX_GROUPS)
+                    .then(|| (folder, inner.groups.widget().vadjustment()))
+            }
+            _ => None,
         }
     }
 
@@ -1809,8 +1860,8 @@ impl MessageList {
         self.show_older_row();
     }
 
-    /// "Loading older messages…" shows while older mail is asked for and the list, not its
-    /// groups or the empty page, is shown.
+    /// "Loading older messages…" shows while older mail is asked for and the list or its groups,
+    /// not the empty page, is shown.
     fn show_older_row(&self) {
         let inner = &self.inner;
         let asking = inner
@@ -1818,8 +1869,11 @@ impl MessageList {
             .borrow()
             .values()
             .any(|state| *state == Older::Asked);
-        let list = inner.stack.visible_child_name().as_deref() == Some("list");
-        inner.older_row.set_visible(asking && list);
+        let shown = matches!(
+            inner.stack.visible_child_name().as_deref(),
+            Some("list" | "groups")
+        );
+        inner.older_row.set_visible(asking && shown);
     }
 
     /// Rows show their text again after a fast scroll.
