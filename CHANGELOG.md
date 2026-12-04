@@ -2,14 +2,15 @@
 
 Each release, newest first, in plain words. [INSTALL.md](INSTALL.md) says how to install, update and uninstall Sealwax.
 
-## Not released yet
+## 1.6.7 — 2026-12-04
 
-- **Older mail loads in a grouped list** ([issue #55](https://github.com/PixDevsApps/sealwax/issues/55), thanks @niksabaldun, who found the cause): grouped by conversation, sender or domain, scrolling to the end of a folder never loaded its older mail, so a folder whose first sync kept only its newest messages stayed that way. The end of a folder's groups now loads the next older messages as the plain list does, with "Loading older messages…" under the groups. A folder with more than 5,000 groups shows the newest 5,000 and doesn't load more; search finds older mail there.
+Sealwax speaks your language: English or Norwegian Bokmål, with more welcome. Older mail loads in a grouped list, and connections to your mail servers use post-quantum encryption where the server offers it.
+
 - **Choose Sealwax's language** ([issue #52](https://github.com/PixDevsApps/sealwax/issues/52)): **Language…** in the main menu chooses the language of Sealwax's menus and messages, or **System** to follow your desktop's language (on Omarchy, what `omarchy language` sets); it's saved as `language` under `[appearance]` in `config.toml` and used from Sealwax's next start. Sealwax speaks English and Norwegian Bokmål: all of its own words and its dates come from a translation catalog, and translations into other languages are welcome ([CONTRIBUTING.md](CONTRIBUTING.md#translating)).
+- **Older mail loads in a grouped list** ([issue #55](https://github.com/PixDevsApps/sealwax/issues/55), thanks @niksabaldun, who found the cause): grouped by conversation, sender or domain, scrolling to the end of a folder never loaded its older mail, so a folder whose first sync kept only its newest messages stayed that way. The end of a folder's groups now loads the next older messages as the plain list does, with "Loading older messages…" under the groups. A folder with more than 5,000 groups shows the newest 5,000 and doesn't load more; search finds older mail there.
+- **Post-quantum encryption to your mail servers:** Sealwax's connections now use the hybrid post-quantum key exchange `X25519MLKEM768` wherever the server offers it, so mail and passwords recorded in transit today can't be decrypted later by a quantum computer; servers without it connect as before. The TLS library gets its cryptography from AWS-LC instead of *ring* (rustls 0.23.48, [ADR-034](docs/DECISIONS.md#adr-034--tls-crypto-from-aws-lc-rs-with-post-quantum-key-exchange-2026-12-04)).
 - **The sidebar's footer** wraps to a second line instead of cutting its words short, and **the reader's date** is never cut short (a long sender name is, first).
 - **Updated libraries:** the TLS library Sealwax connects to mail servers with (rustls 0.23.48), its URL reader (url 2.5.9) and a list of certificate authorities that a library Sealwax links carries for other systems (webpki-root-certs 1.0.12; on Linux, Sealwax trusts the system's own list). The updates clear published advisories, none of which reached Sealwax; [SECURITY.md](docs/SECURITY.md) lists what was checked.
-
-- **Post-quantum encryption to your mail servers:** Sealwax's connections now use the hybrid post-quantum key exchange `X25519MLKEM768` wherever the server offers it, so mail and passwords recorded in transit today can't be decrypted later by a quantum computer; servers without it connect as before. The TLS library gets its cryptography from AWS-LC instead of *ring* (rustls 0.23.48, [ADR-034](docs/DECISIONS.md#adr-034--tls-crypto-from-aws-lc-rs-with-post-quantum-key-exchange-2026-12-04)).
 
 ## 1.6.6 — 2026-12-03
 

@@ -104,6 +104,13 @@
   </screenshots>
 
   <releases>
+    <release version="1.6.7" date="2026-12-04" type="stable">
+      <url type="details">https://github.com/PixDevsApps/sealwax/releases/tag/v1.6.7</url>
+      <description>
+        <p>Sealwax can now speak your language: Language… in the main menu chooses English or Norwegian Bokmål, or follows your desktop's language, and translations into other languages are welcome.</p>
+        <p>Grouped by conversation, sender or domain, the end of a folder now loads its older mail, as the plain list does. Connections to mail servers use post-quantum key exchange wherever the server offers it, and updated libraries clear published advisories.</p>
+      </description>
+    </release>
     <release version="1.6.6" date="2026-12-03" type="stable">
       <url type="details">https://github.com/PixDevsApps/sealwax/releases/tag/v1.6.6</url>
       <description>
