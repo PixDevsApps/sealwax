@@ -2029,3 +2029,11 @@ GTK 4.24.2 (installed here 2026-11-26) still gets the patched daemon: its NEWS l
 **Alternatives:** gettext (`.po`/`.mo`: the GNOME standard and GTK's own, but English strings as keys, plural rules in a header, and `.mo` files to install and find in two packagings); `include_str!` of gettext files with a Rust reader (no tooling gain over Fluent); switching language live (every widget rebuilt, and GTK's words would stay); a language per account; translating the settings files' comments (one file shared by everyone who edits it, and the docs quote them in English).
 
 **Consequences:** every new user-facing string needs an English message, and a translation falls behind until its translator catches up (English shows meanwhile). The binary grows with each catalog. The self-tests stay English, so a translation's layout is checked through the pseudo-locale, not each language. Reviewing a catalog needs someone who reads the language: Norwegian the owner, zh-CN the contributor. The dialog is the first place the app writes `config.toml`.
+
+### ADR-033 amendment — Norwegian Bokmål reviewed and kept complete (2026-12-04)
+
+**Status:** Accepted — the owner, 2026-12-04 ("The nb looks good! … just be sure it's future proof").
+
+**Decision:** `nb.ftl` is the owner's reviewed catalog, no longer a draft. It is **kept complete**: `i18n::COMPLETE` lists it, and `the_complete_catalogs_have_every_english_message` fails when `en.ftl` has a message it lacks, so a change that adds a word adds its Norwegian too (a contributor who doesn't write Norwegian puts the English there and says so; the maintainer translates it before merging, CONTRIBUTING.md). Other catalogs (zh-CN when it comes) may leave messages out and show English for them. The "# Note:" lines in `nb.ftl` say where a phrase goes into another sentence.
+
+**Consequences:** every pull request that adds a user-facing word touches `nb.ftl`. English can't silently show in a Norwegian window for a word added later.

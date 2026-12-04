@@ -109,6 +109,24 @@ fn every_catalog_reads_and_holds_only_englishs_messages_with_its_variables() {
 }
 
 #[test]
+fn the_complete_catalogs_have_every_english_message() {
+    let english = messages(Language::English);
+    for language in COMPLETE {
+        let translated = messages(language);
+        let missing: Vec<&String> = english
+            .keys()
+            .filter(|id| !translated.contains_key(*id))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "{} is kept complete (i18n::COMPLETE); add these to ui-model/i18n/{}.ftl: {missing:?}",
+            language.tag(),
+            language.tag()
+        );
+    }
+}
+
+#[test]
 fn every_language_tag_is_a_language_identifier() {
     for language in Language::ALL {
         if language != Language::Pseudo {

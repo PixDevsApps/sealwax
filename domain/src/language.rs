@@ -7,7 +7,7 @@
 pub enum Language {
     #[default]
     English,
-    /// Norwegian Bokmål (a draft for review, ADR-033).
+    /// Norwegian Bokmål, kept complete by the maintainer (ADR-033).
     NorwegianBokmal,
     /// English, accented and lengthened, inside brackets (`[Ŝéàľŵàẋ ~~]`): for finding words
     /// that don't come from a catalog and labels too narrow for longer translations. Never

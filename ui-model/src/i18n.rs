@@ -21,8 +21,13 @@ pub type Args<'a> = FluentArgs<'a>;
 /// The English catalog, the source of every other one.
 pub const ENGLISH: &str = include_str!("../i18n/en.ftl");
 
-/// Norwegian Bokmål: a draft for review (ADR-033).
+/// Norwegian Bokmål (ADR-033).
 pub const NORWEGIAN_BOKMAL: &str = include_str!("../i18n/nb.ftl");
+
+/// The catalogs the maintainer keeps complete: the catalog tests fail when English has a
+/// message one of them lacks, so a new word can't fall back to English unnoticed. Other
+/// catalogs may leave messages out (English shows for them).
+pub const COMPLETE: [Language; 1] = [Language::NorwegianBokmal];
 
 /// The catalog's source for `language`; the pseudo-locale is English, rewritten as it is
 /// formatted.

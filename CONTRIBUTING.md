@@ -20,6 +20,7 @@ Sealwax's words are [Fluent](https://projectfluent.org/fluent/guide/) catalogs, 
 - Plurals and word order are yours: where your language needs plural forms, use a selector (`{ $count -> [one] … *[other] … }`) with your language's [plural categories](https://www.unicode.org/cldr/charts/latest/supplemental/language_plural_rules.html).
 - Keys (Ctrl+R), the search words (`from:`, `is:unread`) and file names stay as they are.
 - A new language also needs its entry in `domain/src/language.rs` and `ui-model/src/i18n.rs`; the maintainer can add those. `cargo test -p sealwax-ui-model` checks that your file reads, uses only English's ids and their variables.
+- **Changing Sealwax's words in code:** every word a user sees goes through `tr!("id", name = value)` with its message in `en.ftl` (whole sentences, one message per sentence with a number or a name); the tests fail on a `tr!` without its message and on a message nothing uses. Norwegian Bokmål is kept complete (`i18n::COMPLETE`), so a new message needs its line in `nb.ftl` too; if you don't write Norwegian, put the English there and say so in the pull request, and the maintainer translates it before merging.
 
 ## Before a pull request
 

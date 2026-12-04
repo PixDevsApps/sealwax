@@ -601,7 +601,7 @@ Sealwax follows your **live Omarchy theme**. Its colours come from the current t
 
 ## Language
 
-Sealwax's menus, buttons, messages and dates follow your desktop's language when Sealwax has it, and are in English otherwise. Sealwax speaks English and Norwegian Bokmål (`nb`; a first draft, being reviewed); more languages are on the way.
+Sealwax's menus, buttons, messages and dates follow your desktop's language when Sealwax has it, and are in English otherwise. Sealwax speaks English and Norwegian Bokmål (`nb`); more languages are on the way.
 
 - **Choosing one:** **Language…** in the main menu (or the palette) lists **System**, with the language your desktop gives Sealwax now, and every language Sealwax has. Choose one and **Save**: Sealwax writes it into `config.toml` as `language` under `[appearance]`, keeping the rest of the file, and uses it **from its next start** (Quit with Ctrl+Q and start it again; closing the window isn't enough while Sealwax runs in the background).
 - **System** follows `LANGUAGE`, `LC_ALL`, `LC_MESSAGES` and `LANG`, as other programs do; on Omarchy, `omarchy language` sets them. A language Sealwax doesn't have yet gives English.

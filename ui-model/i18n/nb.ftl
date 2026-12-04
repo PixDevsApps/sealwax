@@ -1,5 +1,8 @@
-# Sealwax på norsk bokmål (ADR-033). UTKAST: maskinoversatt utgangspunkt til gjennomlesing; linjer merket «# REVIEW:» trenger et blikk ekstra.
-# Draft for review: a machine-made starting point; lines marked "# REVIEW:" need a second look.
+# Sealwax på norsk bokmål (ADR-033), gjennomlest av vedlikeholderen 2026-12-04. Holdes komplett:
+# en ny engelsk melding trenger en norsk i samme endring (ui-model/src/i18n/tests.rs sjekker det).
+# Norwegian Bokmål, reviewed by the maintainer; kept complete: a new English message needs its
+# Norwegian in the same change (the catalog tests check). "# Note:" lines say where a phrase is
+# put into another sentence, for whoever changes it next.
 
 ## The command registry: the main menu, the command palette and the keyboard shortcuts
 
@@ -117,9 +120,9 @@ action-quit = Avslutt
 action-pinned-senders = Festede avsendere…
 action-edit-rules = Regler…
 action-new-rule-from-message = Lag regel fra melding…
-# REVIEW: long for a menu item; meaning: always treat messages from this sender as junk.
+# Note: long for a menu item; meaning: always treat messages from this sender as junk.
 action-junk-sender = Alltid søppelpost fra avsender
-# REVIEW: meaning: never treat messages from this sender as junk.
+# Note: meaning: never treat messages from this sender as junk.
 action-trust-sender = Aldri søppelpost fra avsender
 action-apply-rules = Bruk regler på denne mappen
 
@@ -142,7 +145,7 @@ language-choice = Språk
 language-system = System ({ $language })
 language-saved = Språket er lagret
 language-saved-restart = Sealwax blir på { $language } fra neste start
-# REVIEW: "på { $language }" depends on the language name's form (e.g. "på norsk bokmål"); check how names are passed.
+# Note: "på { $language }" depends on the language name's form (e.g. "på norsk bokmål"); check how names are passed.
 language-file-mistakes = config.toml har feil; rett dem, og velg språket på nytt
 language-not-saved = Språket kunne ikke lagres i config.toml
 
@@ -236,7 +239,7 @@ date-full = { $weekday } { $date } kl. { $time } ({ $offset })
 ## The reader's header: recipients, attachments (app/src/reader/format.rs)
 
 reader-to-undisclosed = til skjulte mottakere
-# REVIEW: English reads "to me, Leah Kim"; here "til meg, Leah Kim".
+# Note: English reads "to me, Leah Kim"; here "til meg, Leah Kim".
 reader-to-me = meg
 reader-to = { $rest ->
     [0] til { $names }
@@ -344,7 +347,7 @@ folder-deleted = Slettet «{ $name }»
 folder-delete-failed = Kunne ikke slette «{ $name }»: { $why }
 folder-no-engine = Ikke koblet til e-postmotoren
 folder-delete-heading = Slette «{ $name }» og alt i den?
-# REVIEW: { $place } is "local" or "server"; { $held } / { $under } are phrases from folder-the-messages / folder-its-subfolders.
+# Note: { $place } is "local" or "server"; { $held } / { $under } are phrases from folder-the-messages / folder-its-subfolders.
 folder-delete-empty = { $place ->
     [local] Sealwax sletter «{ $name }» fra denne datamaskinen for godt. Den inneholder ingen meldinger.
    *[server] Tjeneren sletter «{ $name }» for godt. Den inneholder ingen meldinger.
@@ -361,7 +364,7 @@ folder-delete-all = { $place ->
     [local] Sealwax sletter «{ $name }», { $under } og { $held } i dem fra denne datamaskinen for godt.
    *[server] Tjeneren sletter «{ $name }», { $under } og { $held } i dem for godt.
 }
-# REVIEW: spliced into folder-delete-* sentences ("og undermappen", "og de 3 undermappene"); check the grammar reads naturally.
+# Note: spliced into folder-delete-* sentences ("og undermappen", "og de 3 undermappene"); check the grammar reads naturally.
 folder-its-subfolders = { $count ->
     [one] undermappen
    *[other] de { $count } undermappene
@@ -454,7 +457,7 @@ triage-conversation-messages = { $count ->
     [one] { $count } melding i samtalen
    *[other] { $count } meldinger i samtalen
 }
-# REVIEW: these toasts splice { $n } ("3 meldinger") into sentences; check word order and the definite forms ("til innboksen").
+# Note: these toasts splice { $n } ("3 meldinger") into sentences; check word order and the definite forms ("til innboksen").
 triage-done-read = Merket { $n } som lest
 triage-done-unread = Merket { $n } som ulest
 triage-done-star = Stjernemerket { $n }
@@ -502,7 +505,7 @@ triage-left-as-was = { $count ->
 }
 triage-folder-nothing-unread = Ingenting i { $name } var ulest
 triage-folder-read = Merket { $n } i { $name } som lest
-# REVIEW: "{ $account }s papirkurv" (genitive s on the account's name) may read oddly for some names.
+# Note: "{ $account }s papirkurv" (genitive s on the account's name) may read oddly for some names.
 triage-trash-empty = Papirkurven til { $account } er allerede tom
 triage-trash-emptied = Tømte papirkurven til { $account } — { $n } slettet for godt
 triage-undone = Angret
@@ -605,7 +608,7 @@ mailbox-account-number = Konto { $number }
 app-background-title = Sealwax kjører videre
 app-background-quit-key = Åpne Sealwax og trykk { $key } for å avslutte.
 app-background-quit-menu = Åpne Sealwax og velg Avslutt i menyen for å avslutte.
-# REVIEW: "Quit" is the menu item's label in the app; check it matches the Norwegian main menu ("Avslutt").
+# Note: "Quit" is the menu item's label in the app; check it matches the Norwegian main menu ("Avslutt").
 app-background-body = E-posten synkroniseres videre, og du får fortsatt varsler om ny e-post mens vinduet er lukket. { $quit } For å avslutte når vinduet lukkes, sett enabled = false under [background] i config.toml.
 
 ## The main window: panes, buttons and empty states (window/mod.rs, window/empty.rs, window/tooltips.rs)
@@ -654,7 +657,7 @@ banner-sign-in-browser-body = Microsoft avsluttet økten. Sealwax beholder e-pos
 banner-sign-in-password-body = Tjeneren godtar ikke lenger passordet Sealwax har. Sealwax beholder e-posten din; ingenting synkroniseres før du skriver det inn igjen.
 banner-add-again-title = { $name } må legges til på nytt
 banner-add-again-body = En tjener som er lagret for kontoen, er ikke en av Microsofts, og Sealwax bruker Microsoft-pålogging bare mot Microsofts tjenere, så det kobler ikke til der. Fjern kontoen (Fjern konto, i hovedmenyen) og legg den til på nytt.
-# REVIEW: "Remove Account" is a menu item name; check it matches the Norwegian command label.
+# Note: "Remove Account" is a menu item name; check it matches the Norwegian command label.
 banner-sending-off-title = Sending er slått av for { $name }
 banner-sending-off-body = Microsoft 365 har slått av SMTP AUTH, som e-postprogrammer sender med, for denne postboksen eller organisasjonen, så meldingene dine venter i utboksen. Be administratoren i organisasjonen din om å slå det på for postboksen din; Sealwax prøver igjen av seg selv.
 banner-quota-title = Postboksen til { $name } er full
@@ -722,7 +725,7 @@ sidebar-why-nothing-unread = Ingenting her er ulest
 sidebar-new-subfolder = Ny undermappe…
 sidebar-open-config = Åpne config.toml
 sidebar-searches = Søk
-# REVIEW: heading above saved searches; "Lagrede søk" may be clearer.
+# Note: heading above saved searches; "Lagrede søk" may be clearer.
 sidebar-saved-search = Lagret søk { $name }
 sidebar-more-folders = Flere mapper
 sidebar-more-folders-in = Flere mapper i { $account }
@@ -799,7 +802,7 @@ list-empty-starred-title = Ingen meldinger med stjerne
 list-empty-starred = Meldinger med stjerne vises her.
 list-empty-attachments-title = Ingen vedlegg
 list-empty-attachments = Meldinger med vedlegg vises her.
-# REVIEW: the English reads oddly ("Conversations of messages here appear here"); I translated the evident intent.
+# Note: the English reads oddly ("Conversations of messages here appear here"); I translated the evident intent.
 list-empty-conversations = Samtaler med meldinger herfra vises her.
 list-empty-senders = Avsendere av meldinger herfra vises her.
 list-group-by = Grupper etter
@@ -863,7 +866,7 @@ reader-retry = Prøv igjen
 reader-try-again = Prøv igjen
 reader-text-fallback = Denne meldingen vises som tekst: den formaterte visningen er ikke tilgjengelig.
 reader-text-no-sandbox = Denne meldingen vises som tekst: i denne Flatpak-pakken kan ikke WebKit holde den formaterte visningen i en egen sandkasse, så Sealwax bruker den ikke.
-# REVIEW: "sandbox" translated as "sandkasse"; check the term.
+# Note: "sandbox" translated as "sandkasse"; check the term.
 reader-download-offline = Denne meldingen kunne ikke lastes ned: får ikke kontakt med e-posttjeneren.
 reader-download-sign-in = Denne meldingen kunne ikke lastes ned: kontoen krever at du logger inn på nytt.
 reader-download-gone = Denne meldingen finnes ikke lenger på tjeneren.
@@ -918,7 +921,7 @@ reader-quick-reply-to-others = { $rest ->
 }
 reader-quick-expand = Utvid til hele skriveviduet
 reader-quick-expand-keys = Utvid til hele skriveviduet med { $keys }
-# REVIEW: "full composer" translated as "skrivevinduet"; check the term used elsewhere.
+# Note: "full composer" translated as "skrivevinduet"; check the term used elsewhere.
 reader-quick-send = Send
 reader-quick-send-label = Send
 reader-quick-send-tooltip = Send
@@ -971,7 +974,7 @@ attachment-not-a-message = Kunne ikke lese den som en melding. Lagre den for å 
 attachment-copy-failed = Kunne ikke åpne den: den kunne ikke kopieres på denne datamaskinen.
 attachment-download-failed = Kunne ikke laste den ned. { $reason }.
 attachment-get-failed = Kunne ikke hente den. { $reason }.
-# REVIEW: { $reason } arrives as a Norwegian sentence starting with a capital and without a full stop (from the reader-reason-* style messages).
+# Note: { $reason } arrives as a Norwegian sentence starting with a capital and without a full stop (from the reader-reason-* style messages).
 attachment-saved-none = Ingen vedlegg ble lagret
 attachment-saved-all = { $saved ->
     [one] Lagret { $saved } vedlegg i { $place }
@@ -1287,7 +1290,7 @@ outbox-decide-body =
     { $cause } Se i Sendt-mappen din, eller spør en mottaker.
 
     Send på nytt sender den samme meldingen, som mottakerne da kan få to ganger. Den ble sendt arkiverer den som sendt. Tilbake til utkast åpner den, slik at du kan endre eller sende den senere.
-# REVIEW: { $what } is substituted into the sentences above ("mens { $what } ble sendt"); check that the three outbox-described-* and outbox-subject-* forms read well there, e.g. «Kvartalsrapport» fra Jobb (i dag kl. 14:32).
+# Note: { $what } is substituted into the sentences above ("mens { $what } ble sendt"); check that the three outbox-described-* and outbox-subject-* forms read well there, e.g. «Kvartalsrapport» fra Jobb (i dag kl. 14:32).
 outbox-subject-quoted = «{ $subject }»
 outbox-subject-none = en melding uten emne
 outbox-described-account-when = { $subject } fra { $account } ({ $when })
@@ -1317,7 +1320,7 @@ rules-field-reply-to = Reply-To
 rules-field-header = En topptekst …
 rules-field-size = Størrelse
 
-# REVIEW: operators are shown after the field in one line ("Fra inneholder kari@example.test"); check they read well in all fields, including "Størrelse".
+# Note: operators are shown after the field in one line ("Fra inneholder kari@example.test"); check they read well in all fields, including "Størrelse".
 rules-operator-contains = inneholder
 rules-operator-not-contains = inneholder ikke
 rules-operator-is = er
@@ -1433,7 +1436,7 @@ rules-dialog-back = Tilbake
 rules-editor-name = Navn
 rules-editor-conditions = Vilkår
 rules-editor-actions = Handlinger
-# REVIEW: the sentence "If [all] of the following:" is three pieces around a menu; Norwegian word order ("Hvis [alle] av følgende:") works the same, but check it reads well.
+# Note: the sentence "If [all] of the following:" is three pieces around a menu; Norwegian word order ("Hvis [alle] av følgende:") works the same, but check it reads well.
 rules-editor-if = Hvis
 rules-editor-all = alle
 rules-editor-any = noen
@@ -1506,7 +1509,7 @@ rules-rename-not-followed = Regler som arkiverer til «{ $folder }» bruker fort
 ## Keyboard shortcut file problems (ui-model/src/keymap.rs): shown when keys.toml has mistakes
 
 # What can't take a key. Used in "never reaches Sealwax: { $by } takes it".
-# REVIEW: the phrase "{ $by } takes it" is built from these; check it reads naturally with "tar den" or similar in keymap-fault-grabbed.
+# Note: the phrase "{ $by } takes it" is built from these; check it reads naturally with "tar den" or similar in keymap-fault-grabbed.
 keymap-grabber-input-method = fcitx5s bytte av inndatametode
 keymap-grabber-unicode-entry = fcitx5s Unicode-inntasting
 keymap-grabber-preedit = fcitx5s innebygde forhåndsvisning av tekst
@@ -1519,14 +1522,14 @@ keymap-grabber-virtual-terminals = bytte av virtuelle terminaler
 keymap-layout-us = US
 keymap-layout-norwegian = norsk
 # One layout, or two: "on the US layout", "on the US and Norwegian layouts".
-# REVIEW: "på US-oppsettet" / "på US- og norsk oppsett" needs a gender-neutral phrase; check the sentence these fill.
+# Note: "på US-oppsettet" / "på US- og norsk oppsett" needs a gender-neutral phrase; check the sentence these fill.
 keymap-layouts-one = { $name }-oppsettet
 keymap-layouts-two = { $first }- og { $second }-oppsettene
 
 # What is wrong with one key. { $key } is the key as the user wrote it in keys.toml, in
 # quotes; { $layout } is a layout's name.
 keymap-fault-super = «{ $key }» bruker Super, som tilhører Hyprland
-# REVIEW: { $layout } is substituted as "US-oppsettet"/"norsk" etc.; "på { $layout }" may need a different form.
+# Note: { $layout } is substituted as "US-oppsettet"/"norsk" etc.; "på { $layout }" may need a different form.
 keymap-fault-altgr = «{ $key }» krever AltGr på { $layout }; velg en tast som både det amerikanske og det norske oppsettet skriver uten den
 keymap-fault-missing = «{ $key }» finnes ikke på { $layout }
 keymap-fault-shifted-symbol = «{ $key }» legger Shift til et siffer eller et symbol, noe som skriver et annet symbol; skriv selve symbolet, for eksempel question for ?
@@ -1542,7 +1545,7 @@ keymap-unknown-action = ukjent handling { $name }{ $hint }
 keymap-hint-without-group = ; skriv den uten gruppen, som { $name }
 keymap-not-a-list = { $name } tar en liste med taster i klammer, slik: { $name } = ["<Control>k"]
 # { $found } is what was there instead, with its article: "an integer".
-# REVIEW: { $found } comes with an English article ("an integer") from code; its Norwegian form needs the code side translated too.
+# Note: { $found } comes with an English article ("an integer") from code; its Norwegian form needs the code side translated too.
 keymap-not-a-string = en tast er en tekststreng i anførselstegn, som "e" eller "<Control>e", ikke { $found }
 keymap-not-a-key = «{ $written }» er ikke en tast; taster ser slik ut: e, <Shift>i, <Control>r, F5 eller g i
 keymap-too-many-keys = «{ $written }» har flere enn to taster; en sekvens er to, som g i
@@ -1787,7 +1790,7 @@ updates-available-title = Sealwax { $latest } er tilgjengelig
 updates-available-body-key = Du har { $running }. For å oppdatere, kopier denne kommandoen, lim den inn i en terminal og trykk Enter; den ber om passordet til datamaskinen din. Trykk deretter { $key } i Sealwax og start Sealwax på nytt. E-posten, kontoene og innstillingene dine forblir som de er.
 # The same when Quit has no key.
 updates-available-body-menu = Du har { $running }. For å oppdatere, kopier denne kommandoen, lim den inn i en terminal og trykk Enter; den ber om passordet til datamaskinen din. Velg deretter Avslutt i Sealwax' meny og start Sealwax på nytt. E-posten, kontoene og innstillingene dine forblir som de er.
-# REVIEW: "Avslutt" must match the Quit menu item's translation elsewhere.
+# Note: "Avslutt" must match the Quit menu item's translation elsewhere.
 updates-close = Lukk
 # The button that copies the update command; it then reads updates-copied.
 updates-copy = Kopier kommando
@@ -1829,7 +1832,7 @@ pgp-own-key-several = Du har flere nøkler for { $from }: angi den som skal bruk
 pgp-not-sent = Ikke sendt: { $reason }
 # These continue "Not sent: " (and stand alone under the composer's fields); in English they
 # begin in lower case. { $addresses } are email addresses, separated by commas.
-# REVIEW: kept lower case at the start, like the English; product names flatpak/gnupg/sealwax are lower case here too.
+# Note: kept lower case at the start, like the English; product names flatpak/gnupg/sealwax are lower case here too.
 pgp-reason-flatpak = i flatpak kan ikke sealwax nå gnupg-nøkkelringen din
 pgp-reason-install = installer gnupg for å signere eller kryptere
 pgp-reason-missing = det finnes ingen nøkkel å kryptere til for { $addresses }. Importer den i GnuPG, eller slå av Krypter for å sende uten kryptering
@@ -1855,7 +1858,7 @@ setup-the-provider = Leverandøren
 # Wrong password: a title above its explanation. { $server } is one of the setup-server- messages;
 # { $provider } the provider's name, or setup-this-provider.
 setup-wrong-login-title = Feil brukernavn eller passord
-# REVIEW: "Wrong username or password" then "didn't accept them": "dem" refers to brukernavn og passord.
+# Note: "Wrong username or password" then "didn't accept them": "dem" refers to brukernavn og passord.
 setup-wrong-login-app-password = { $server } godtok dem ikke. { $provider } trenger et app-passord her, ikke kontopassordet ditt.
 setup-wrong-login = { $server } godtok dem ikke. Sjekk begge og prøv igjen.
 setup-app-password-required-title = Tjeneren ba om et app-passord
@@ -1919,7 +1922,7 @@ setup-keep-address = Behold { $address }
 
 # A note under "Waiting for the browser…" after a minute.
 setup-still-waiting = Venter fortsatt på Microsoft. Hvis nettleseren viser «Need admin approval», må organisasjonen din godkjenne Sealwax først: se brukerveiledningen.
-# REVIEW: "Need admin approval" is Microsoft's English dialog text; Norwegian Microsoft pages may show it translated.
+# Note: "Need admin approval" is Microsoft's English dialog text; Norwegian Microsoft pages may show it translated.
 setup-microsoft-unavailable = Microsoft-pålogging er ikke tilgjengelig i denne versjonen av Sealwax ennå.
 # client_id, [oauth.microsoft] and config.toml are a setting and a file: not translated.
 setup-microsoft-client-id-hint = Den trenger en Microsoft-klient-ID: angi client_id under [oauth.microsoft] i config.toml (Innstillinger åpner den). docs/OAUTH-SETUP.md viser hvordan du registrerer en.
