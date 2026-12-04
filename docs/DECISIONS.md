@@ -2039,6 +2039,14 @@ GTK 4.24.2 (installed here 2026-11-26) still gets the patched daemon: its NEWS l
 
 **Consequences:** every pull request that adds a user-facing word touches `nb.ftl`. English can't silently show in a Norwegian window for a word added later.
 
+### ADR-033 amendment — Simplified Chinese, a contributor's catalog (2026-12-04)
+
+**Status:** Accepted — the owner, 2026-12-04 ("Please merge now, and bump the version", after the review of PR #56).
+
+**Decision:** `zh-CN.ftl` (Simplified Chinese, by @Infinifar, [PR #56](https://github.com/PixDevsApps/sealwax/pull/56)) is the third catalog, with every message `en.ftl` had when it came. It is **not** on `i18n::COMPLETE`: words added later show in English until a translation comes. "System" takes Simplified Chinese from `zh` alone and from `zh_CN`, `zh_SG` and the `Hans` script; `zh_TW`, `zh_HK` and the `Hant` script stay English, since there is no Traditional Chinese catalog. GTK's own words follow through `LANGUAGE=zh_CN:zh`.
+
+**Consequences:** the maintainer doesn't review Chinese wording; a correction comes as a pull request from someone who reads it.
+
 ## ADR-034 — TLS crypto from aws-lc-rs, with post-quantum key exchange (2026-12-04)
 
 **Status:** Accepted — the owner, 2026-12-04 ("perfect, I go with your recommendations"), on the recommendation made with the dependency update of the same day: rustls 0.23.48 deprecates `rustls::crypto::ring::default_provider()` ("*ring* does not support post-quantum algorithms"), so Sealwax stopped at 0.23.47. Replaces `ring` in ADR-007's lettre features and in [SECURITY.md](SECURITY.md#transport).
