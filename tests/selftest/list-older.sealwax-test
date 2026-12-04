@@ -2,7 +2,8 @@
 # Inboxes) asks the engine to sync it now; at the end of its first-sync window the list asks for
 # older mail and shows a quiet "Loading older messages…" row until the engine answers. An answer
 # with nothing pauses the asking until the folder is shown again; once the server has nothing
-# older, nothing more is asked. Every message is fictional.
+# older, nothing more is asked. Grouped by conversation, sender or domain, the end of a folder's
+# groups asks the same way, with the row under the groups (issue #55). Every message is fictional.
 # Run: tools/headless.sh 31 target/debug/sealwax-selftest --self-test tests/selftest/list-older.sealwax-test
 
 desktop tiling
@@ -62,3 +63,117 @@ engine-expect none
 folder all-inboxes
 list-scroll-end
 engine-expect none
+
+# Grouped by conversation (issue #55: from 1.0 to 1.6.6 the groups never asked): sixty
+# conversations, more than the view holds, so the end of the groups isn't in view at first.
+mail-add Older:inbox 1d "Hilsen fra Anna (1)" "from=Anna 1" address=anna1@example.test read
+mail-add Older:inbox 2d "Hilsen fra Bjørn (1)" "from=Bjørn 1" address=bjorn1@example.test read
+mail-add Older:inbox 3d "Hilsen fra Cecilie (1)" "from=Cecilie 1" address=cecilie1@example.test read
+mail-add Older:inbox 4d "Hilsen fra Dag (1)" "from=Dag 1" address=dag1@example.test read
+mail-add Older:inbox 5d "Hilsen fra Eli (1)" "from=Eli 1" address=eli1@example.test read
+mail-add Older:inbox 6d "Hilsen fra Frode (1)" "from=Frode 1" address=frode1@example.test read
+mail-add Older:inbox 7d "Hilsen fra Guri (1)" "from=Guri 1" address=guri1@example.test read
+mail-add Older:inbox 8d "Hilsen fra Halvor (1)" "from=Halvor 1" address=halvor1@example.test read
+mail-add Older:inbox 9d "Hilsen fra Ingrid (1)" "from=Ingrid 1" address=ingrid1@example.test read
+mail-add Older:inbox 10d "Hilsen fra Jon (1)" "from=Jon 1" address=jon1@example.test read
+mail-add Older:inbox 11d "Hilsen fra Kari (1)" "from=Kari 1" address=kari1@example.test read
+mail-add Older:inbox 12d "Hilsen fra Lars (1)" "from=Lars 1" address=lars1@example.test read
+mail-add Older:inbox 13d "Hilsen fra Marit (1)" "from=Marit 1" address=marit1@example.test read
+mail-add Older:inbox 14d "Hilsen fra Nils (1)" "from=Nils 1" address=nils1@example.test read
+mail-add Older:inbox 15d "Hilsen fra Oda (1)" "from=Oda 1" address=oda1@example.test read
+mail-add Older:inbox 16d "Hilsen fra Per (1)" "from=Per 1" address=per1@example.test read
+mail-add Older:inbox 17d "Hilsen fra Ragnhild (1)" "from=Ragnhild 1" address=ragnhild1@example.test read
+mail-add Older:inbox 18d "Hilsen fra Sverre (1)" "from=Sverre 1" address=sverre1@example.test read
+mail-add Older:inbox 19d "Hilsen fra Tone (1)" "from=Tone 1" address=tone1@example.test read
+mail-add Older:inbox 20d "Hilsen fra Ulf (1)" "from=Ulf 1" address=ulf1@example.test read
+mail-add Older:inbox 21d "Hilsen fra Anna (2)" "from=Anna 2" address=anna2@example.test read
+mail-add Older:inbox 22d "Hilsen fra Bjørn (2)" "from=Bjørn 2" address=bjorn2@example.test read
+mail-add Older:inbox 23d "Hilsen fra Cecilie (2)" "from=Cecilie 2" address=cecilie2@example.test read
+mail-add Older:inbox 24d "Hilsen fra Dag (2)" "from=Dag 2" address=dag2@example.test read
+mail-add Older:inbox 25d "Hilsen fra Eli (2)" "from=Eli 2" address=eli2@example.test read
+mail-add Older:inbox 26d "Hilsen fra Frode (2)" "from=Frode 2" address=frode2@example.test read
+mail-add Older:inbox 27d "Hilsen fra Guri (2)" "from=Guri 2" address=guri2@example.test read
+mail-add Older:inbox 28d "Hilsen fra Halvor (2)" "from=Halvor 2" address=halvor2@example.test read
+mail-add Older:inbox 29d "Hilsen fra Ingrid (2)" "from=Ingrid 2" address=ingrid2@example.test read
+mail-add Older:inbox 30d "Hilsen fra Jon (2)" "from=Jon 2" address=jon2@example.test read
+mail-add Older:inbox 31d "Hilsen fra Kari (2)" "from=Kari 2" address=kari2@example.test read
+mail-add Older:inbox 32d "Hilsen fra Lars (2)" "from=Lars 2" address=lars2@example.test read
+mail-add Older:inbox 33d "Hilsen fra Marit (2)" "from=Marit 2" address=marit2@example.test read
+mail-add Older:inbox 34d "Hilsen fra Nils (2)" "from=Nils 2" address=nils2@example.test read
+mail-add Older:inbox 35d "Hilsen fra Oda (2)" "from=Oda 2" address=oda2@example.test read
+mail-add Older:inbox 36d "Hilsen fra Per (2)" "from=Per 2" address=per2@example.test read
+mail-add Older:inbox 37d "Hilsen fra Ragnhild (2)" "from=Ragnhild 2" address=ragnhild2@example.test read
+mail-add Older:inbox 38d "Hilsen fra Sverre (2)" "from=Sverre 2" address=sverre2@example.test read
+mail-add Older:inbox 39d "Hilsen fra Tone (2)" "from=Tone 2" address=tone2@example.test read
+mail-add Older:inbox 40d "Hilsen fra Ulf (2)" "from=Ulf 2" address=ulf2@example.test read
+mail-add Older:inbox 41d "Hilsen fra Anna (3)" "from=Anna 3" address=anna3@example.test read
+mail-add Older:inbox 42d "Hilsen fra Bjørn (3)" "from=Bjørn 3" address=bjorn3@example.test read
+mail-add Older:inbox 43d "Hilsen fra Cecilie (3)" "from=Cecilie 3" address=cecilie3@example.test read
+mail-add Older:inbox 44d "Hilsen fra Dag (3)" "from=Dag 3" address=dag3@example.test read
+mail-add Older:inbox 45d "Hilsen fra Eli (3)" "from=Eli 3" address=eli3@example.test read
+mail-add Older:inbox 46d "Hilsen fra Frode (3)" "from=Frode 3" address=frode3@example.test read
+mail-add Older:inbox 47d "Hilsen fra Guri (3)" "from=Guri 3" address=guri3@example.test read
+mail-add Older:inbox 48d "Hilsen fra Halvor (3)" "from=Halvor 3" address=halvor3@example.test read
+mail-add Older:inbox 49d "Hilsen fra Ingrid (3)" "from=Ingrid 3" address=ingrid3@example.test read
+mail-add Older:inbox 50d "Hilsen fra Jon (3)" "from=Jon 3" address=jon3@example.test read
+mail-add Older:inbox 51d "Hilsen fra Kari (3)" "from=Kari 3" address=kari3@example.test read
+mail-add Older:inbox 52d "Hilsen fra Lars (3)" "from=Lars 3" address=lars3@example.test read
+mail-add Older:inbox 53d "Hilsen fra Marit (3)" "from=Marit 3" address=marit3@example.test read
+mail-add Older:inbox 54d "Hilsen fra Nils (3)" "from=Nils 3" address=nils3@example.test read
+mail-add Older:inbox 55d "Hilsen fra Oda (3)" "from=Oda 3" address=oda3@example.test read
+mail-add Older:inbox 56d "Hilsen fra Per (3)" "from=Per 3" address=per3@example.test read
+mail-add Older:inbox 57d "Hilsen fra Ragnhild (3)" "from=Ragnhild 3" address=ragnhild3@example.test read
+mail-add Older:inbox 58d "Hilsen fra Sverre (3)" "from=Sverre 3" address=sverre3@example.test read
+mail-add Older:inbox 59d "Hilsen fra Tone (3)" "from=Tone 3" address=tone3@example.test read
+mail-add Older:inbox 60d "Hilsen fra Ulf (3)" "from=Ulf 3" address=ulf3@example.test read
+action win.group-by-conversation
+folder inbox Older
+engine-expect folder-opened
+assert-list-groups 60
+engine-expect none
+assert-shown list-older false
+
+# Scrolled to the end, the groups ask for older mail and the row shows under them.
+list-scroll-end
+engine-expect load-older
+assert-shown list-older true
+assert-label list-older "Loading older messages…"
+sleep 300
+screenshot $DIR/../../.local/selftest/list-older-grouped.png
+
+# Older mail arrives as change events; the groups take it and ask for the next batch until the
+# server has none.
+engine-reply older-loaded 1 more
+mail-add Older:inbox 200d "Gammel hilsen" "from=Vigdis" address=vigdis@example.test read
+wait-until assert-list-groups 61
+engine-expect load-older
+engine-reply older-loaded 0 complete
+wait-until assert-shown list-older false
+list-scroll-end
+engine-expect none
+
+# By sender and by domain alike: a short folder's groups ask at once.
+mail-add Older:junk 2d "Vinn en premie" from=Kampanje address=premie@kampanje.example
+mail-add Older:junk 4d "Siste sjanse" from=Kampanje address=sjanse@kampanje.example
+action win.group-by-sender
+folder junk Older
+engine-expect folder-opened
+assert-list-groups 2
+engine-expect load-older
+wait-until assert-shown list-older true
+engine-reply older-loaded 0 complete
+wait-until assert-shown list-older false
+mail-add Older:trash 3d "Gammel avtale" from=Kontoret address=post@kontor.example
+action win.group-by-domain
+folder trash Older
+engine-expect folder-opened
+assert-list-groups 1
+engine-expect load-older
+engine-reply older-loaded 0 complete
+wait-until assert-shown list-older false
+
+# Grouped, All Inboxes never asks either.
+folder all-inboxes
+list-scroll-end
+engine-expect none
+action win.dont-group

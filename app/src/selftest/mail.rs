@@ -251,6 +251,11 @@ pub(super) async fn run(harness: &Harness, command: &str, args: &[String]) -> Op
             (_, Err(_)) => Err(format!("expected pixels, got {}", arg(0))),
         },
         "list-scroll-end" => match list(harness) {
+            Ok(list) if list.shown_groups().is_some() => {
+                let adjustment = list.shown_scroller().vadjustment();
+                adjustment.set_value(adjustment.upper() - adjustment.page_size());
+                settled(harness).await
+            }
             Ok(list) => {
                 let total = list.model().total();
                 if total > 0 {

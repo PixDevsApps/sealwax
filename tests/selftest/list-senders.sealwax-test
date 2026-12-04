@@ -33,8 +33,10 @@ action win.group-by-sender
 assert-action-state win.group-by-sender true
 assert-action-state win.dont-group false
 assert-list-groups 4
-# No "Loading older messages…" under the groups (from 1.1.0 to 1.1.6 the plain list's row stayed).
-assert-shown list-older false
+# The plain list's ask is still unanswered, and the groups end where its older mail would go:
+# "Loading older messages…" shows under them too (issue #55; from 1.1.0 to 1.1.6 the plain list's
+# row stayed under groups that never asked).
+assert-shown list-older true
 assert-list-group 0 nytt@post.butikk.example 1 1
 assert-list-group 1 ordre@butikk.example 1 0
 assert-list-group 2 anna@example.test 1 1
