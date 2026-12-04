@@ -12,8 +12,11 @@ workspace = true
 [dependencies]
 sealwax-domain.workspace = true
 toml.workspace = true
+fluent-bundle.workspace = true
 
 [dev-dependencies]
+fluent-syntax.workspace = true
+unic-langid.workspace = true
 insta.workspace = true
 proptest.workspace = true
 

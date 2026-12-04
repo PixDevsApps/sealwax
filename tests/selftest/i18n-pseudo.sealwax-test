@@ -1,0 +1,36 @@
+# The pseudo-locale (ADR-033): Sealwax's English words accented, lengthened by about a third and
+# put in brackets ("[Ŝéàľŵàẋ ~~]"), so a word that never went through the catalogs stands out,
+# and a label too narrow for a longer translation is cut short where it shows. Each part of the
+# window joins this script as its words move into the catalogs: for now the command registry's
+# places, the main menu, the command palette, the keyboard shortcuts dialog and the Language
+# dialog. Keys (Ctrl+F) aren't translated, so the menu's accelerators, the palette's keys column
+# and the dialog's keycaps are skipped, as are libadwaita's own close buttons. Every message is
+# fictional.
+# Run: tools/headless.sh 71 target/debug/sealwax-selftest --self-test tests/selftest/i18n-pseudo.sealwax-test
+
+desktop tiling
+language pseudo
+fixtures --count 12 --seed 5
+resize 1440 900
+list-wait
+
+# The main menu and its Help submenu.
+menu-open list-menu
+assert-translated list-menu accelerator
+menu-close list-menu
+
+# The command palette, its rows with their category; the keys column holds keys.
+action win.command-palette
+assert-translated dialog sw-palette-keys close
+key Escape
+
+# The keyboard shortcuts dialog: sections, titles and where the keys work. The keys
+# themselves, and the search field, are libadwaita's.
+action app.shortcuts
+assert-translated dialog keycap search close
+key Escape
+
+# The Language dialog.
+action app.language
+assert-translated dialog close
+key Escape

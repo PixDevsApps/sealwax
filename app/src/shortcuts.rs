@@ -15,7 +15,7 @@ pub(crate) fn dialog(keymap: &Keymap, available: &dyn Fn(ActionId) -> bool) -> a
     dialog.add_css_class("sw-shortcuts");
     let mut titles = Vec::new();
     for category in Category::ALL {
-        let section = adw::ShortcutsSection::new(Some(category.label()));
+        let section = adw::ShortcutsSection::new(Some(&category.label()));
         let mut empty = true;
         for id in ActionId::ALL
             .into_iter()
@@ -25,7 +25,7 @@ pub(crate) fn dialog(keymap: &Keymap, available: &dyn Fn(ActionId) -> bool) -> a
             if label.is_empty() {
                 continue;
             }
-            let item = adw::ShortcutsItem::new(id.title(), &label);
+            let item = adw::ShortcutsItem::new(&id.title(), &label);
             item.set_subtitle(&subtitle(id, keymap, available(id)));
             section.add(item);
             empty = false;
@@ -45,7 +45,7 @@ pub(crate) fn dialog(keymap: &Keymap, available: &dyn Fn(ActionId) -> bool) -> a
             let title = list
                 .ancestor(adw::PreferencesGroup::static_type())
                 .map(|group| group.property::<String>("title"))
-                .filter(|title| titles.contains(&title.as_str()));
+                .filter(|title| titles.contains(title));
             if let Some(title) = title {
                 list.update_property(&[gtk::accessible::Property::Label(&title)]);
             }
@@ -76,12 +76,13 @@ pub fn present(
     dialog
 }
 
+/// Where scoped keys work, as the catalogs' `$place` names it.
 fn place(scopes: &[Scope]) -> &'static str {
     match scopes {
-        [Scope::List, Scope::Reader] => "the message list and the reader",
-        [Scope::List] => "the message list",
-        [Scope::Reader] => "the reader",
-        _ => "the composer",
+        [Scope::List, Scope::Reader] => "mail",
+        [Scope::List] => "list",
+        [Scope::Reader] => "reader",
+        _ => "composer",
     }
 }
 
@@ -104,16 +105,16 @@ pub(crate) fn subtitle(id: ActionId, keymap: &Keymap, available: bool) -> String
     if !scoped.is_empty() {
         let place = place(id.spec().key_scopes);
         if anywhere || !list.is_empty() {
-            parts.push(format!("{} in {place}", keys(&scoped)));
+            parts.push(tr!("shortcuts-keys-in", keys = keys(&scoped), place = place));
         } else {
-            parts.push(format!("In {place}"));
+            parts.push(tr!("shortcuts-in", place = place));
         }
     }
     if !list.is_empty() {
-        parts.push(format!("{} in the message list", keys(&list)));
+        parts.push(tr!("shortcuts-keys-in", keys = keys(&list), place = "list"));
     }
     if !available {
-        parts.push("Not available yet".to_owned());
+        parts.push(tr!("shortcuts-not-available"));
     }
     parts.join(" · ")
 }

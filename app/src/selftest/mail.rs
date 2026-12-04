@@ -117,7 +117,7 @@ pub(super) fn before_start(steps: &[Step], dirs: &mut SealwaxDirs) -> Result<(),
     let mut chosen = false;
     for step in steps {
         match step.command.as_str() {
-            "desktop" => {}
+            "desktop" | "language" => {}
             "store-dir" | "fixtures" if !leading => {
                 return Err(format!(
                     "line {}: {} must come before the window's steps",

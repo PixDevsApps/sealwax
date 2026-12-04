@@ -14,6 +14,7 @@ use std::ops::Range;
 use toml::de::DeValue;
 
 use crate::actions::{ActionId, Category, Scope};
+use crate::i18n::Language;
 use sealwax_domain::settings_file::{FileError, article, did_you_mean, entries, parse_toml};
 
 /// A single key with its modifiers, as GTK spells accelerators: `<Control><Shift>r`.
@@ -1200,7 +1201,7 @@ pub fn default_keys_file() -> String {
          # The message list's own keys (Up, Down) can't be changed.\n",
     );
     for category in Category::ALL {
-        out.push_str(&format!("\n# {}\n", category.label()));
+        out.push_str(&format!("\n# {}\n", category.label_in(Language::English)));
         for id in ActionId::ALL
             .into_iter()
             .filter(|id| id.category() == category)
@@ -1213,10 +1214,12 @@ pub fn default_keys_file() -> String {
                 .collect();
             let setting = format!("{} = [{}]", id.name(), keys.join(", "));
             let list: Vec<String> = Keymap::list_keys(id).iter().map(Binding::display).collect();
+            // The file is written in English, as config.toml is, whatever the language.
+            let title = id.title_in(Language::English);
             let note = if list.is_empty() {
-                id.title().to_owned()
+                title
             } else {
-                format!("{}; the list's own {} stays", id.title(), list.join(", "))
+                format!("{title}; the list's own {} stays", list.join(", "))
             };
             out.push_str(&format!("# {setting:<48} # {note}\n"));
         }
@@ -1244,8 +1247,8 @@ pub fn markdown_table() -> String {
         };
         out.push_str(&format!(
             "| {} | {} | {keys} | {} | `{}` |\n",
-            id.category().label(),
-            id.title(),
+            id.category().label_in(Language::English),
+            id.title_in(Language::English),
             places(id, &keymap),
             id.name()
         ));

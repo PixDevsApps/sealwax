@@ -60,6 +60,31 @@ const STEP_TIMEOUT_ENV: &str = "SEALWAX_SELFTEST_STEP_TIMEOUT";
 /// Pixels a measured size may differ from the wanted one.
 const TOLERANCE: f32 = 1.0;
 
+/// Sets the run's language before Sealwax chooses one (ADR-033): the script's `language` step,
+/// else English, so the scripts' words match whatever the desktop's language is. A language
+/// already in `SEALWAX_TEST_LANGUAGE` stays, for running a script in another one by hand; the
+/// Sealwaxes a script starts inherit it.
+pub(crate) fn pin_language(script_path: &Path) {
+    let name = crate::language::TEST_LANGUAGE_ENV;
+    if std::env::var_os(name).is_some() {
+        return;
+    }
+    let tag = fs::read_to_string(script_path)
+        .ok()
+        .and_then(|text| {
+            text.lines().find_map(|line| {
+                let mut words = line.split_whitespace();
+                (words.next() == Some("language"))
+                    .then(|| words.next().map(str::to_owned))
+                    .flatten()
+            })
+        })
+        .unwrap_or_else(|| "en".to_owned());
+    // SAFETY: Sealwax has one thread here (GTK, WebKit, the logger and the engine start
+    // theirs later), so nothing else reads or writes the environment meanwhile.
+    unsafe { std::env::set_var(name, tag) };
+}
+
 pub(crate) fn run(script_path: &Path, started: Instant) -> glib::ExitCode {
     if std::env::var_os("GTK_A11Y").is_some_and(|backend| backend == "none") {
         // SAFETY: nothing else runs yet; the first thread (the Broadway client) starts below.
@@ -306,6 +331,14 @@ impl Harness {
         match step.command.as_str() {
             // Applied before the app started (see `run`).
             "desktop" => Ok(()),
+            "language" => {
+                let used = sealwax_ui_model::i18n::language().tag();
+                if used == arg(0) {
+                    Ok(())
+                } else {
+                    Err(format!("the language is {used}, not {}", arg(0)))
+                }
+            }
             "resize" => self.resize(number(arg(0))?, number(arg(1))?).await,
             "action" => {
                 self.activate(arg(0))?;

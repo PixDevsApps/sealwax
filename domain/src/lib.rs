@@ -19,6 +19,7 @@ pub mod folders;
 pub mod fuzz;
 pub mod html_depth;
 pub mod html_scan;
+pub mod language;
 pub mod links;
 pub mod mailto;
 pub mod message;

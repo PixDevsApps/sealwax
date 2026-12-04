@@ -26,6 +26,7 @@
 //! | `assert-web-focus MESSAGE SELECTOR\|none` | In MESSAGE's HTML body (a sample name), the element with the keyboard focus matches SELECTOR, or nothing in the page has it |
 //! | `assert-shortcut TITLE built\|"not built"` | The open Keyboard Shortcuts dialog lists command TITLE as built, or as "Not available yet" |
 //! | `assert-announced TEXT\|none` | What was announced to screen readers since the last check, joined by ` \| ` |
+//! | `assert-translated window\|dialog\|composer\|all\|NAME [CLASS…]` | Under the pseudo-locale (`language pseudo`, ADR-033): every label on screen (under the named widget NAME, its popover too) and every control's accessible name came through the catalogs (holds a `[… ~]` message) and no such label is cut short (ellipsized). Widgets with one of the CSS classes (or CSS names) CLASS, and what is inside them, hold data, keys or GTK's own words and are skipped. Lists each offender |
 
 use super::{Harness, StepResult, broadway, equal, number};
 use gtk4 as gtk;
@@ -53,6 +54,7 @@ pub(super) const COMMANDS: &[(&str, usize, usize)] = &[
     ("assert-dialog", 1, 1),
     ("assert-announced", 1, 1),
     ("assert-shortcut", 2, 2),
+    ("assert-translated", 1, 9),
     ("menu-open", 1, 1),
     ("menu-close", 1, 1),
     ("assert-menu-nested", 2, 2),
@@ -85,6 +87,20 @@ pub(super) async fn step(harness: &Harness, command: &str, args: &[String]) -> S
             let mut problems = Vec::new();
             for root in roots(harness, args.first().map_or("window", String::as_str))? {
                 problems.extend(audit(&root));
+            }
+            if problems.is_empty() {
+                Ok(())
+            } else {
+                Err(problems.join("\n"))
+            }
+        }
+        "assert-translated" => {
+            let skip = &args[1..];
+            let mut problems = Vec::new();
+            let roots =
+                roots(harness, arg(0)).or_else(|_| named(harness, arg(0)).map(|w| vec![w]))?;
+            for root in roots {
+                problems.extend(untranslated(&root, skip));
             }
             if problems.is_empty() {
                 Ok(())
@@ -793,6 +809,53 @@ fn audit(root: &gtk::Widget) -> Vec<String> {
 
 /// Calls `visit` for every widget on screen under `root`, popovers included, the hidden ones'
 /// insides not.
+/// Whether `text` holds a pseudo-locale message, `[Ŝéàľŵàẋ ~~]`.
+fn from_catalog(text: &str) -> bool {
+    text.contains('[') && text.contains("~]")
+}
+
+/// The words under `root` that didn't come through the catalogs, and the catalogs' labels
+/// that are cut short, outside the widgets with a CSS class in `skip`.
+fn untranslated(root: &gtk::Widget, skip: &[String]) -> Vec<String> {
+    let mut problems = Vec::new();
+    let skipped = |widget: &gtk::Widget| {
+        let mut current = Some(widget.clone());
+        while let Some(widget) = current {
+            if skip
+                .iter()
+                .any(|class| widget.has_css_class(class) || widget.css_name() == class.as_str())
+            {
+                return true;
+            }
+            current = widget.parent();
+        }
+        false
+    };
+    walk(root, &mut |widget| {
+        if gtk_internal(widget) || skipped(widget) {
+            return;
+        }
+        let label = widget.downcast_ref::<gtk::Label>();
+        let text = match label {
+            Some(label) => Some(label.text().to_string()),
+            None if is_control(widget) => name(widget),
+            None => None,
+        };
+        let Some(text) = text.filter(|text| text.chars().any(char::is_alphabetic)) else {
+            return;
+        };
+        if !from_catalog(&text) {
+            problems.push(format!(
+                "{}: {text:?} isn't from the catalogs",
+                describe(widget)
+            ));
+        } else if label.is_some_and(|label| label.layout().is_ellipsized()) {
+            problems.push(format!("{}: {text:?} is cut short", describe(widget)));
+        }
+    });
+    problems
+}
+
 fn walk(widget: &gtk::Widget, visit: &mut impl FnMut(&gtk::Widget)) {
     if !widget.is_mapped() || state_value(widget, gtk::AccessibleState::Hidden) == "true" {
         return;

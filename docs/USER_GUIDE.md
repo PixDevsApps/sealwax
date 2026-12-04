@@ -544,6 +544,7 @@ The full keymap, with each command's name in `keys.toml` (a test keeps this tabl
 | General | Keyboard Shortcuts | ?, h, Ctrl+? | ?, h: list and reader; Ctrl+?: anywhere | `shortcuts` |
 | General | Preferences (config.toml) | Ctrl+, | anywhere | `preferences` |
 | General | Customize Shortcuts (keys.toml) | — |  | `customize-shortcuts` |
+| General | Language… | — |  | `language` |
 | General | Rebuild Search Index | — |  | `rebuild-search-index` |
 | General | Start Sealwax at Login | — |  | `start-at-login` |
 | General | Make Sealwax the Default Mail App… | — |  | `default-mail-app` |
@@ -598,6 +599,16 @@ Sealwax follows your **live Omarchy theme**. Its colours come from the current t
 - **Avatars** are initials on a colour from the theme. Sealwax never fetches pictures (no Gravatar, BIMI or favicons).
 - **Account colours** are the one colour you choose rather than the theme: eight fixed, muted hues. Their lightness follows the theme, so an account's name reads as well on a light theme as on a dark one.
 
+## Language
+
+Sealwax's menus, buttons and messages follow your desktop's language when Sealwax has it, and are in English otherwise. Sealwax is in English for now; more languages are on the way.
+
+- **Choosing one:** **Language…** in the main menu (or the palette) lists **System**, with the language your desktop gives Sealwax now, and every language Sealwax has. Choose one and **Save**: Sealwax writes it into `config.toml` as `language` under `[appearance]`, keeping the rest of the file, and uses it **from its next start** (Quit with Ctrl+Q and start it again; closing the window isn't enough while Sealwax runs in the background).
+- **System** follows `LANGUAGE`, `LC_ALL`, `LC_MESSAGES` and `LANG`, as other programs do; on Omarchy, `omarchy language` sets them. A language Sealwax doesn't have yet gives English.
+- **GTK's own words** (in file choosers, for example) follow the language you choose too.
+- **Not translated:** your mail, keys (Ctrl+R), the search words (`from:`, `is:unread`), command names in `keys.toml`, and the settings files and their comments. A reply's "On … wrote:" line and a forward's header lines stay in English for now.
+- **Helping translate:** see [CONTRIBUTING.md](../CONTRIBUTING.md#translating).
+
 ## Settings files
 
 Sealwax has no settings window: its settings are three plain files in `~/.config/sealwax/` (`$XDG_CONFIG_HOME/sealwax/`). None of them ever holds a password or token.
@@ -613,6 +624,7 @@ Sealwax has no settings window: its settings are three plain files in `~/.config
 | | `chrome_font` | `"omarchy"` | `"omarchy"` (the Omarchy font) or `"sans"` |
 | | `reading_font` | `"sans"` | `"sans"` or `"mono"` |
 | | `dark_styled_mail` | `false` | `true`: mail with a design of its own shows in dark colours under a dark theme ([above](#theme-fonts-and-corners)) |
+| | `language` | `"system"` | `"system"` (your desktop's language) or `"en"`: the language of Sealwax's menus and messages ([below](#language)), from Sealwax's next start |
 | `[oauth.microsoft]` | `client_id` | the build's, if any | The Microsoft client ID for Sign in with Microsoft ([above](#outlookcom-hotmail-and-microsoft-365-sign-in-with-microsoft)) |
 | `[storage]` | `cache_size` | `"2 GiB"` | Disk space for downloaded messages: a size such as `"2 GiB"` or `"500 MB"` (at least 100 MiB), or `"unlimited"`. When it is full, the messages opened longest ago keep only their headers and preview, and download again when opened. POP3 mail and drafts are never removed this way |
 | | `prefetch_days` | `14` | Inbox mail from this many days downloads in the background, so it opens without waiting; 0 to 365, 0 turns it off |

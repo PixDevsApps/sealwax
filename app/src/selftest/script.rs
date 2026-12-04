@@ -34,6 +34,9 @@ impl fmt::Display for ParseError {
 pub(super) const COMMANDS: &[(&str, usize, usize)] = &[
     // Before the app starts: `tiling` (no window controls, as on Hyprland) or `other`.
     ("desktop", 1, 1),
+    // The language of the run (ADR-033), read before the app starts: `en` (the default without
+    // this step) or `pseudo`; where it stands, it checks the language in use.
+    ("language", 1, 1),
     // The window.
     ("resize", 2, 2),
     ("action", 1, 1),

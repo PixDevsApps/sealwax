@@ -529,7 +529,7 @@ impl Harness {
             return self.report.failed.get() + 1;
         };
         let shown = palette.shown();
-        let titles: Vec<&str> = shown.iter().map(|id| id.title()).collect();
+        let titles: Vec<String> = shown.iter().map(|id| id.title()).collect();
         println!("     the palette lists: {}", titles.join(", "));
         r.check(
             "the palette lists the enabled commands and nothing else",
@@ -559,7 +559,7 @@ impl Harness {
         })
         .await;
         let filtered = palette.shown();
-        let titles: Vec<&str> = filtered.iter().map(|id| id.title()).collect();
+        let titles: Vec<String> = filtered.iter().map(|id| id.title()).collect();
         println!("     \"arch\" lists: {}", titles.join(", "));
         r.check(
             "typing filters the commands, best match first",

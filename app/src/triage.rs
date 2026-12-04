@@ -162,7 +162,7 @@ pub(crate) struct Availability {
     /// Why it applies to none, for the tooltip.
     pub reason: Option<&'static str>,
     /// The command's title here: Move to Junk is Not Junk in a Junk folder.
-    pub title: &'static str,
+    pub title: String,
 }
 
 impl Availability {
@@ -194,22 +194,22 @@ pub(crate) fn all_in_junk(targets: &[Target], folders: &[Folder]) -> bool {
 
 /// How `id`, one of [`COMMANDS`], applies to `targets`.
 pub(crate) fn availability(id: ActionId, targets: &[Target], folders: &[Folder]) -> Availability {
-    let title = match id {
-        ActionId::Junk if all_in_junk(targets, folders) => "Not Junk",
-        ActionId::Star if star_action(targets) == Triage::Star(false) => "Unstar",
-        ActionId::Star => "Star",
+    let title = || match id {
+        ActionId::Junk if all_in_junk(targets, folders) => tr!("triage-not-junk"),
+        ActionId::Star if star_action(targets) == Triage::Star(false) => tr!("triage-unstar"),
+        ActionId::Star => tr!("triage-star"),
         other => other.title(),
     };
     let none = |reason| Availability {
         applies: 0,
         reason: Some(reason),
-        title,
+        title: title(),
     };
     if targets.is_empty() {
         return Availability {
             applies: 0,
             reason: None,
-            title,
+            title: title(),
         };
     }
     let action = match id {
@@ -224,7 +224,7 @@ pub(crate) fn availability(id: ActionId, targets: &[Target], folders: &[Folder])
                 applies => Availability {
                     applies,
                     reason: None,
-                    title,
+                    title: title(),
                 },
             };
         }
@@ -235,7 +235,7 @@ pub(crate) fn availability(id: ActionId, targets: &[Target], folders: &[Folder])
                 applies => Availability {
                     applies,
                     reason: None,
-                    title,
+                    title: title(),
                 },
             };
         }
@@ -245,7 +245,7 @@ pub(crate) fn availability(id: ActionId, targets: &[Target], folders: &[Folder])
                 Ok(_) => Availability {
                     applies: targets.len(),
                     reason: None,
-                    title,
+                    title: title(),
                 },
                 Err(reason) => none(reason),
             };
@@ -269,7 +269,7 @@ pub(crate) fn availability(id: ActionId, targets: &[Target], folders: &[Folder])
     Availability {
         applies,
         reason,
-        title,
+        title: title(),
     }
 }
 

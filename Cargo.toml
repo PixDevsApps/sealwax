@@ -62,6 +62,9 @@ lettre = { version = "0.11.24", default-features = false, features = ["smtp-tran
 socket2 = "0.6.5"
 base64 = "0.22.1"
 url = "2.5.8"
+fluent-bundle = "0.16.0"
+fluent-syntax = "0.12.0"
+unic-langid = "0.9.6"
 rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "pem", "ring"] }
 
 # The lint policy (ADR-025): each crate opts in with `[lints] workspace = true`; `tools/ci.sh` runs

@@ -19,7 +19,7 @@ use std::rc::Rc;
 struct Item {
     id: ActionId,
     title: String,
-    category: &'static str,
+    category: String,
     keys: String,
 }
 
@@ -30,7 +30,7 @@ impl Item {
 
     /// What a screen reader says for the row: the command, its category, its keys.
     fn spoken(&self) -> String {
-        [self.title.as_str(), self.category, self.keys.as_str()]
+        [self.title.as_str(), self.category.as_str(), self.keys.as_str()]
             .into_iter()
             .filter(|part| !part.is_empty())
             .collect::<Vec<_>>()
@@ -73,7 +73,7 @@ fn items(
         .filter(|id| id.spec().palette && is_enabled(window, composer, *id))
         .map(|id| Item {
             id,
-            title: titles(id).unwrap_or_else(|| id.title().to_owned()),
+            title: titles(id).unwrap_or_else(|| id.title()),
             category: id.category().label(),
             keys: keymap.display(id),
         })
@@ -114,21 +114,21 @@ impl Palette {
     ) -> Self {
         let window = window.as_ref();
         let entry = gtk::SearchEntry::builder()
-            .placeholder_text("Type a command")
+            .placeholder_text(tr!("palette-placeholder"))
             .search_delay(0)
             .hexpand(true)
             .css_classes(["sw-palette-search"])
             .build();
         entry.set_widget_name("palette-search");
-        entry.update_property(&[gtk::accessible::Property::Label("Command palette")]);
+        entry.update_property(&[gtk::accessible::Property::Label(&tr!("palette-entry"))]);
         let list = gtk::ListBox::builder()
             .selection_mode(gtk::SelectionMode::Browse)
             .css_classes(["sw-palette-list"])
             .build();
         list.set_widget_name("palette-list");
-        list.update_property(&[gtk::accessible::Property::Label("Commands")]);
+        list.update_property(&[gtk::accessible::Property::Label(&tr!("palette-list"))]);
         let empty = gtk::Label::builder()
-            .label("No matching command")
+            .label(tr!("palette-empty"))
             .css_classes(["sw-palette-empty", "sw-secondary"])
             .build();
         list.set_placeholder(Some(&empty));
@@ -144,7 +144,7 @@ impl Palette {
         content.add_top_bar(&header);
         content.set_content(Some(&scrolled));
         let dialog = adw::Dialog::builder()
-            .title("Command Palette")
+            .title(ActionId::CommandPalette.title())
             .content_width(560)
             .content_height(460)
             .child(&content)
@@ -408,7 +408,7 @@ fn row(item: &Item) -> gtk::ListBoxRow {
         .css_classes(["sw-palette-title"])
         .build();
     let category = gtk::Label::builder()
-        .label(item.category)
+        .label(&item.category)
         .xalign(0.0)
         .hexpand(true)
         .ellipsize(gtk::pango::EllipsizeMode::End)

@@ -2,6 +2,10 @@
 
 Each release, newest first, in plain words. [INSTALL.md](INSTALL.md) says how to install, update and uninstall Sealwax.
 
+## Not released yet
+
+- **Choose Sealwax's language** ([issue #52](https://github.com/PixDevsApps/sealwax/issues/52)): **Language…** in the main menu chooses the language of Sealwax's menus and messages, or **System** to follow your desktop's language (on Omarchy, what `omarchy language` sets); it's saved as `language` under `[appearance]` in `config.toml` and used from Sealwax's next start. Sealwax is in English for now: the menus, the command palette and the keyboard shortcuts come from a translation catalog already, the rest follows, and translations into other languages are welcome ([CONTRIBUTING.md](CONTRIBUTING.md#translating)).
+
 ## 1.6.6 — 2026-12-03
 
 Mail with a dark design of its own is readable under a dark theme.

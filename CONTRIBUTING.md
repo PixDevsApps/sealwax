@@ -9,7 +9,17 @@ Thank you for helping. Sealwax is a small project with one maintainer, so a litt
 - **Have a question?** Ask in [Discussions → Q&A](https://github.com/PixDevsApps/sealwax/discussions/categories/q-a), or read the [user guide](https://pixdevs.com/guides/sealwax/) first.
 - **No GitHub account?** Write to **support@pixdevs.com**. **Help → Contact Support…** in Sealwax gives you the address and the lines that help.
 - **A security problem?** Never in a public issue, pull request or discussion: follow the [security policy](SECURITY.md).
+- **Speak another language?** Sealwax can be translated: see [Translating](#translating).
 - **Tried Sealwax with a provider, distribution or architecture we don't list?** Say how it went in an issue or a discussion. Reports like that have shaped several releases.
+
+## Translating
+
+Sealwax's words are [Fluent](https://projectfluent.org/fluent/guide/) catalogs, one file per language in `ui-model/i18n/`, built into the program ([ADR-033](docs/DECISIONS.md#adr-033--a-language-choice-fluent-catalogs-built-into-the-binary-2026-12-04)). `en.ftl` is the source: open an issue first to say which language you'll do, so two people don't start the same one.
+
+- Copy `en.ftl` to your language's tag (`nb.ftl`, `zh-CN.ftl`), translate the text after each `=`, and keep each message's id and its `{ $variables }`. Leave out what you haven't translated yet: English shows for it.
+- Plurals and word order are yours: where your language needs plural forms, use a selector (`{ $count -> [one] … *[other] … }`) with your language's [plural categories](https://www.unicode.org/cldr/charts/latest/supplemental/language_plural_rules.html).
+- Keys (Ctrl+R), the search words (`from:`, `is:unread`) and file names stay as they are.
+- A new language also needs its entry in `domain/src/language.rs` and `ui-model/src/i18n.rs`; the maintainer can add those. `cargo test -p sealwax-ui-model` checks that your file reads, uses only English's ids and their variables.
 
 ## Before a pull request
 

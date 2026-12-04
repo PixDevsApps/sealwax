@@ -95,7 +95,7 @@ impl Toolbar {
         root.set_widget_name("reader-actions");
         let mut buttons = Vec::new();
         for (index, (id, icons)) in ACTIONS.into_iter().enumerate() {
-            let button = icon_button(icons, id.title());
+            let button = icon_button(icons, &id.title());
             button.add_css_class("sw-icon-button");
             button.set_action_name(Some(&id.detailed_name()));
             button.set_widget_name(&format!("reader-{}", id.name()));
@@ -245,12 +245,12 @@ impl Toolbar {
         let commands = self.commands.borrow();
         let (title, reason) = commands
             .get(&id)
-            .map_or((id.title(), None), |(title, reason)| {
-                (title.as_str(), reason.as_deref())
+            .map_or_else(|| (id.title(), None), |(title, reason)| {
+                (title.clone(), reason.as_deref())
             });
-        let text = tooltip(&self.keymap.borrow(), id, title, reason);
+        let text = tooltip(&self.keymap.borrow(), id, &title, reason);
         button.set_tooltip_text(Some(&text));
-        button.update_property(&[gtk::accessible::Property::Label(title)]);
+        button.update_property(&[gtk::accessible::Property::Label(&title)]);
     }
 
     /// Shows "n of N", or nothing; previous and next follow it.
@@ -294,7 +294,7 @@ fn more_button(open_with: &gio::Menu) -> gtk::MenuButton {
     for (index, section) in MORE.into_iter().enumerate() {
         let items = gio::Menu::new();
         for id in section {
-            items.append(Some(id.title()), Some(&id.detailed_name()));
+            items.append(Some(&id.title()), Some(&id.detailed_name()));
         }
         menu.append_section(None, &items);
         if index == OPEN_WITH_AFTER {

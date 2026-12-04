@@ -70,12 +70,12 @@ const EDIT: Spec = (
 );
 
 /// A card button's accessible label.
-fn button_label(action: ActionId, all: bool) -> &'static str {
+fn button_label(action: ActionId, all: bool) -> String {
     replies(all)
         .iter()
         .chain([&EDIT])
         .find(|(id, _, _)| *id == action)
-        .map_or(action.title(), |(_, _, label)| label)
+        .map_or_else(|| action.title(), |(_, _, label)| (*label).to_owned())
 }
 
 /// The quick reply's label when it answers `everyone`: "Reply to Tomas Berg and 2 others";
@@ -588,7 +588,7 @@ impl Inner {
                 for item in page.items() {
                     for (action, button) in item.card.iter().flat_map(|card| &card.replies) {
                         let label = button_label(*action, self.reply_all.get());
-                        button.set_tooltip_text(Some(&tooltip(keymap, *action, label, None)));
+                        button.set_tooltip_text(Some(&tooltip(keymap, *action, &label, None)));
                     }
                 }
                 if let Some(quick) = &page.quick {

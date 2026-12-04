@@ -10,6 +10,7 @@ use toml::Spanned;
 use toml::de::{DeTable, DeValue};
 
 use crate::account::AccountKey;
+use crate::language::{Language, LanguageChoice};
 use crate::open_with::{self, OpenWith};
 use crate::settings_file::{article, did_you_mean, entries, parse_toml};
 
@@ -145,6 +146,9 @@ pub struct ComposeSettings {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Config {
     pub appearance: Appearance,
+    /// `[appearance] language`: the language of Sealwax's own words (ADR-033), applied at the
+    /// next start.
+    pub language: LanguageChoice,
     pub oauth: OAuth,
     pub storage: Storage,
     pub notifications: Notifications,
@@ -156,11 +160,12 @@ pub struct Config {
     pub open_with: Vec<OpenWith>,
 }
 
-const APPEARANCE_SETTINGS: [&str; 4] = [
+const APPEARANCE_SETTINGS: [&str; 5] = [
     "corner_radius",
     "chrome_font",
     "reading_font",
     "dark_styled_mail",
+    "language",
 ];
 const STORAGE_SETTINGS: [&str; 2] = ["cache_size", "prefetch_days"];
 const NOTIFICATION_SETTINGS: [&str; 2] = ["enabled", "show"];
@@ -256,7 +261,12 @@ impl Reader<'_> {
         table
     }
 
-    fn appearance(&mut self, table: &DeTable<'_>, appearance: &mut Appearance) {
+    fn appearance(
+        &mut self,
+        table: &DeTable<'_>,
+        appearance: &mut Appearance,
+        language: &mut LanguageChoice,
+    ) {
         for (key, value) in entries(table) {
             let name = key.get_ref().as_ref();
             let span = value.span();
@@ -299,6 +309,17 @@ impl Reader<'_> {
                         appearance.dark_styled_mail = dark;
                     }
                 }
+                "language" => match value.get_ref().as_str().and_then(LanguageChoice::from_tag) {
+                    Some(choice) => *language = choice,
+                    None => self.error(
+                        span,
+                        format!(
+                            "language is {}, not {}",
+                            language_choices(),
+                            shown(value.get_ref())
+                        ),
+                    ),
+                },
                 _ => self.error(
                     key.span(),
                     format!(
@@ -743,6 +764,20 @@ fn shown(value: &DeValue<'_>) -> String {
     }
 }
 
+/// The values `language` takes, quoted: `"system" or "en"`, `"system", "en" or "nb"`.
+fn language_choices() -> String {
+    let mut tags = vec!["\"system\"".to_owned()];
+    tags.extend(
+        Language::LISTED
+            .iter()
+            .map(|language| format!("\"{}\"", language.tag())),
+    );
+    match tags.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
+        _ => tags.join(""),
+    }
+}
+
 impl Config {
     /// Reads `config.toml`. Every mistake is listed, in the order of the file.
     pub fn parse(text: &str) -> Result<Self, Vec<FileError>> {
@@ -757,7 +792,7 @@ impl Config {
             match name {
                 "appearance" => {
                     if let Some(table) = reader.table(value, name) {
-                        reader.appearance(table, &mut config.appearance);
+                        reader.appearance(table, &mut config.appearance, &mut config.language);
                     }
                 }
                 "oauth" => {
@@ -824,9 +859,85 @@ impl Config {
     }
 }
 
+/// `text` with `[appearance] language` set to `choice` (the Language dialog, ADR-033): the
+/// commented-out line of the default file is taken in where there is one, and the rest of the
+/// file, comments too, stays as it is. A file with mistakes isn't changed, as it isn't applied
+/// either; `None` for a missing file starts from the default file.
+pub fn set_language(text: Option<&str>, choice: LanguageChoice) -> Result<String, Vec<FileError>> {
+    let text = text.map_or_else(default_config_file, str::to_owned);
+    let config = Config::parse(&text)?;
+    if config.language == choice && text_names_language(&text) {
+        return Ok(text);
+    }
+    let line = format!("language = \"{}\"", choice.tag());
+    // The default file's `# language = "system"`, while nothing else sets the language.
+    if !text_names_language(&text) {
+        let mut in_appearance = false;
+        let mut lines: Vec<String> = Vec::new();
+        let mut done = false;
+        for raw in text.split_inclusive('\n') {
+            let trimmed = raw.trim();
+            if trimmed.starts_with('[') {
+                in_appearance = trimmed == "[appearance]";
+            }
+            if !done
+                && in_appearance
+                && trimmed
+                    .strip_prefix('#')
+                    .map(str::trim_start)
+                    .is_some_and(|rest| rest.starts_with("language ="))
+            {
+                lines.push(format!("{line}{}", &raw[raw.trim_end().len()..]));
+                done = true;
+            } else {
+                lines.push(raw.to_owned());
+            }
+        }
+        let edited: String = lines.concat();
+        if done && Config::parse(&edited).is_ok_and(|config| config.language == choice) {
+            return Ok(edited);
+        }
+    }
+    let mut document: toml_edit::DocumentMut = text
+        .parse()
+        .map_err(|_| parse_toml(&text).err().into_iter().collect::<Vec<_>>())?;
+    let appearance = document
+        .entry("appearance")
+        .or_insert_with(|| toml_edit::Item::Table(toml_edit::Table::new()));
+    match appearance.as_table_like_mut() {
+        Some(table) => {
+            table.insert("language", toml_edit::value(choice.tag()));
+        }
+        None => {
+            return Err(vec![FileError::at(&text, 0, "appearance is not a table")]);
+        }
+    }
+    let edited = document.to_string();
+    match Config::parse(&edited) {
+        Ok(config) if config.language == choice => Ok(edited),
+        Ok(_) => Err(vec![FileError::at(
+            &text,
+            0,
+            "the language couldn't be set",
+        )]),
+        Err(errors) => Err(errors),
+    }
+}
+
+/// Whether a line outside comments sets `language` (in `[appearance]` or as `appearance.language`).
+fn text_names_language(text: &str) -> bool {
+    text.lines().any(|line| {
+        let line = line.trim_start();
+        !line.starts_with('#')
+            && (line.starts_with("language") || line.starts_with("appearance.language"))
+            && line.contains('=')
+    })
+}
+
 /// The `config.toml` that Preferences creates: every setting commented out with its default,
 /// so the file changes nothing until a line is uncommented.
 pub fn default_config_file() -> String {
+    let languages = language_choices();
     format!(
         "# Sealwax settings (config.toml). Uncomment a line and change it; Sealwax applies the\n\
          # file when you save it. A mistake is shown with its line and column, and the previous\n\
@@ -843,6 +954,9 @@ pub fn default_config_file() -> String {
          # Newsletters and other mail with a design of its own keep it on a light card. true\n\
          # shows them in dark colours when your theme is dark.\n\
          # dark_styled_mail = false\n\
+         # The language of Sealwax's menus and messages: {languages}; \"system\" follows\n\
+         # your desktop's language. Sealwax changes to it when it next starts.\n\
+         # language = \"system\"\n\
          \n\
          # Your own OAuth client for Sign in with Microsoft, in place of the one Sealwax was\n\
          # built with (docs/OAUTH-SETUP.md).\n\
@@ -1030,6 +1144,73 @@ mod tests {
         assert!(found[0].starts_with("line 2,"), "{found:?}");
         let found = errors("[appearance]\nchrome_font = \"sans\"\nchrome_font = \"sans\"\n");
         assert!(found[0].starts_with("line 3,"), "{found:?}");
+    }
+
+    #[test]
+    fn language_is_system_or_a_catalog() {
+        assert_eq!(Config::default().language, LanguageChoice::System);
+        let language = |text: &str| Config::parse(text).unwrap().language;
+        assert_eq!(
+            language("[appearance]\nlanguage = \"system\"\n"),
+            LanguageChoice::System
+        );
+        assert_eq!(
+            language("[appearance]\nlanguage = \"EN\"\n"),
+            LanguageChoice::Fixed(Language::English)
+        );
+        assert_eq!(
+            language("[appearance]\nlanguage = \"pseudo\"\n"),
+            LanguageChoice::Fixed(Language::Pseudo)
+        );
+        assert_eq!(
+            errors("[appearance]\nlanguage = \"xx\"\n"),
+            ["line 2, column 12: language is \"system\" or \"en\", not \"xx\""]
+        );
+        assert_eq!(
+            errors("language = \"en\"\n"),
+            ["line 1, column 1: language belongs in [appearance]; put it under that line"]
+        );
+    }
+
+    #[test]
+    fn the_language_dialog_writes_one_line_and_keeps_the_rest() {
+        let chosen = LanguageChoice::Fixed(Language::Pseudo);
+        // A missing file is the default file with the commented line taken in.
+        let written = set_language(None, chosen).unwrap();
+        assert!(written.contains("\nlanguage = \"pseudo\"\n"), "{written}");
+        assert!(!written.contains("# language ="));
+        assert_eq!(Config::parse(&written).unwrap().language, chosen);
+        assert_eq!(
+            written.lines().count(),
+            default_config_file().lines().count()
+        );
+        // And back: the line is changed where it is.
+        let back = set_language(Some(&written), LanguageChoice::System).unwrap();
+        assert_eq!(
+            Config::parse(&back).unwrap().language,
+            LanguageChoice::System
+        );
+        assert!(back.contains("\nlanguage = \"system\"\n"));
+        // A hand-written file keeps its comments and gains the line in [appearance].
+        let own =
+            "# mine\n[appearance]\ncorner_radius = 4 # round\n\n[storage]\nprefetch_days = 3\n";
+        let edited = set_language(Some(own), chosen).unwrap();
+        assert!(edited.starts_with("# mine\n[appearance]\ncorner_radius = 4 # round\n"));
+        assert!(edited.contains("[storage]\nprefetch_days = 3\n"));
+        let config = Config::parse(&edited).unwrap();
+        assert_eq!((config.language, config.storage.prefetch_days), (chosen, 3));
+        // No [appearance] yet; a dotted key; an inline table.
+        for text in [
+            "[storage]\nprefetch_days = 3\n",
+            "appearance.corner_radius = 2\n",
+            "appearance = { corner_radius = 2 }\n",
+        ] {
+            let edited = set_language(Some(text), chosen).unwrap();
+            assert_eq!(Config::parse(&edited).unwrap().language, chosen, "{edited}");
+        }
+        // A file with mistakes isn't written.
+        assert!(set_language(Some("[appearance]\ncorner_radius = 900\n"), chosen).is_err());
+        assert!(set_language(Some("[appearance\n"), chosen).is_err());
     }
 
     #[test]

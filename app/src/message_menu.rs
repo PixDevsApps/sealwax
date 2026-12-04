@@ -74,14 +74,14 @@ fn sections(state: &AppState, targets: &[Target]) -> Vec<Vec<Entry>> {
     let folders = state.mailbox().folders();
     let plain = |id: ActionId| Entry {
         id,
-        title: id.title().to_owned(),
+        title: id.title(),
         why_not: None,
     };
     let triaged = |id: ActionId| {
         let availability = triage::availability(id, targets, &folders);
         Entry {
             id,
-            title: availability.title.to_owned(),
+            title: availability.title.clone(),
             why_not: availability.reason,
         }
     };
@@ -99,7 +99,7 @@ fn sections(state: &AppState, targets: &[Target]) -> Vec<Vec<Entry>> {
     let replies = if crate::compose_actions::reply_kind(state) == ReplyKind::ReplyAll {
         vec![
             Entry {
-                title: ActionId::ReplyAll.title().to_owned(),
+                title: ActionId::ReplyAll.title(),
                 ..plain(ActionId::Reply)
             },
             plain(ActionId::ReplySender),
@@ -134,7 +134,7 @@ fn sections(state: &AppState, targets: &[Target]) -> Vec<Vec<Entry>> {
         vec![
             rules(
                 ActionId::NewRuleFromMessage,
-                ActionId::NewRuleFromMessage.title().to_owned(),
+                ActionId::NewRuleFromMessage.title(),
             ),
             rules(
                 ActionId::JunkSender,
@@ -152,7 +152,7 @@ fn sections(state: &AppState, targets: &[Target]) -> Vec<Vec<Entry>> {
 fn pins(state: &AppState) -> Vec<Entry> {
     let entry = |id: ActionId| Entry {
         id,
-        title: id.title().to_owned(),
+        title: id.title(),
         why_not: crate::pins::applies(state, id).err(),
     };
     if crate::pins::applies(state, ActionId::UnpinSender).is_ok() {

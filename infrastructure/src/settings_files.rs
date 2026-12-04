@@ -1,12 +1,19 @@
-//! Reading `config.toml` and `keys.toml` (ADR-009), and creating them with commented defaults
-//! when the palette opens one that does not exist yet.
+//! Reading `config.toml` and `keys.toml` (ADR-009), creating them with commented defaults
+//! when the palette opens one that does not exist yet, and the one line of `config.toml` the
+//! app writes: the Language dialog's (ADR-033).
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
+use crate::accounts::replace_unless_changed;
 use crate::xdg::ensure_private_dir;
+use sealwax_domain::config::{self, FileError};
+use sealwax_domain::language::LanguageChoice;
+
+/// How often a write starts over when the file changed while it was being written.
+const ATTEMPTS: usize = 3;
 
 /// Settings files larger than this are refused rather than read.
 pub const MAX_BYTES: u64 = 1024 * 1024;
@@ -52,6 +59,36 @@ pub fn create_if_missing(path: &Path, text: &str) -> io::Result<bool> {
     file.write_all(text.as_bytes())?;
     file.sync_all()?;
     Ok(true)
+}
+
+/// Why the language wasn't written to `config.toml`.
+#[derive(Debug, thiserror::Error)]
+pub enum LanguageWriteError {
+    #[error("{0}")]
+    Io(#[from] io::Error),
+    /// The file has mistakes, which are fixed by hand first.
+    #[error("config.toml has {} mistake(s); the first: {}", .0.len(), .0.first().map(ToString::to_string).unwrap_or_default())]
+    Invalid(Vec<FileError>),
+    #[error("config.toml kept changing while Sealwax wrote it")]
+    Busy,
+}
+
+/// Sets `[appearance] language` in the `config.toml` at `path` to `choice`, creating the file
+/// from the defaults when it is missing. The write is atomic and keeps the rest of the file;
+/// a file changed meanwhile is read again.
+pub fn write_language(path: &Path, choice: LanguageChoice) -> Result<(), LanguageWriteError> {
+    for _ in 0..ATTEMPTS {
+        let before = read_optional(path)?;
+        let text =
+            config::set_language(before.as_deref(), choice).map_err(LanguageWriteError::Invalid)?;
+        if before.as_deref() == Some(text.as_str()) {
+            return Ok(());
+        }
+        if replace_unless_changed(path, &text, Some(before.as_deref()))? {
+            return Ok(());
+        }
+    }
+    Err(LanguageWriteError::Busy)
 }
 
 #[cfg(test)]
@@ -106,5 +143,36 @@ mod tests {
         fs::write(&path, "quit = []\n").unwrap();
         assert!(!create_if_missing(&path, "# defaults\n").unwrap());
         assert_eq!(fs::read_to_string(&path).unwrap(), "quit = []\n");
+    }
+
+    #[test]
+    fn the_language_is_written_into_the_file_and_a_faulty_file_is_left_alone() {
+        use sealwax_domain::language::Language;
+        let root = scratch();
+        let dirs = SealwaxDirs::under(root.path());
+        let path = dirs.config_file();
+        let pseudo = LanguageChoice::Fixed(Language::Pseudo);
+        write_language(&path, pseudo).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert_eq!(config::Config::parse(&text).unwrap().language, pseudo);
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        write_language(&path, LanguageChoice::System).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert_eq!(
+            config::Config::parse(&text).unwrap().language,
+            LanguageChoice::System
+        );
+        fs::write(&path, "[appearance]\ncorner_radius = 900\n").unwrap();
+        assert!(matches!(
+            write_language(&path, pseudo),
+            Err(LanguageWriteError::Invalid(_))
+        ));
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "[appearance]\ncorner_radius = 900\n"
+        );
     }
 }

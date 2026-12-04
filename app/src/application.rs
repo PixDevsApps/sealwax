@@ -1074,6 +1074,12 @@ impl AppState {
                 default_handler::run(&window, &state.config.app_id);
             }
         });
+        let weak = Rc::downgrade(self);
+        app_actions.connect(ActionId::Language, move || {
+            if let Some(state) = weak.upgrade() {
+                crate::language::present(&state);
+            }
+        });
         support::install(self, &app_actions, &self.config.app_id);
         let weak_app = app.downgrade();
         let weak = Rc::downgrade(self);
@@ -2091,12 +2097,12 @@ impl AppState {
             let availability = triage::availability(id, &targets, &folders);
             actions.set_applies(id, availability.enabled());
             if let Some(reader) = &reader {
-                reader.set_command(id, availability.title, availability.reason);
+                reader.set_command(id, &availability.title, availability.reason);
             }
             window.batch_page().set_command(
                 id,
-                availability.title,
-                &reader::tooltip(&keymap, id, availability.title, availability.reason),
+                &availability.title,
+                &reader::tooltip(&keymap, id, &availability.title, availability.reason),
             );
         }
         let one = matches!(list.reported(), Selected::One(_));
@@ -3037,7 +3043,7 @@ fn quick_tooltips(keymap: &Keymap) -> Vec<(Quick, String)> {
         .into_iter()
         .map(|quick| {
             let id = quick.action();
-            (quick, reader::tooltip(keymap, id, id.title(), None))
+            (quick, reader::tooltip(keymap, id, &id.title(), None))
         })
         .collect()
 }

@@ -635,7 +635,7 @@ fn build(editor: &Editor, keymap: &Keymap) -> (gtk::Box, Widgets) {
     let attach = named(
         icon_button(
             &["mail-attachment-symbolic", "paperclip-symbolic"],
-            ActionId::AttachFile.title(),
+            &ActionId::AttachFile.title(),
         ),
         "composer-attach",
     );
@@ -657,7 +657,7 @@ fn build(editor: &Editor, keymap: &Keymap) -> (gtk::Box, Widgets) {
     };
     let sign = toggle(
         &["document-edit-symbolic", "emblem-ok-symbolic"],
-        ActionId::SignMessage.title(),
+        &ActionId::SignMessage.title(),
         "composer-sign",
     );
     let encrypt = toggle(
@@ -666,11 +666,11 @@ fn build(editor: &Editor, keymap: &Keymap) -> (gtk::Box, Widgets) {
             "security-high-symbolic",
             "changes-prevent-symbolic",
         ],
-        ActionId::EncryptMessage.title(),
+        &ActionId::EncryptMessage.title(),
         "composer-encrypt",
     );
     let discard = named(
-        icon_button(&["user-trash-symbolic"], ActionId::DiscardDraft.title()),
+        icon_button(&["user-trash-symbolic"], &ActionId::DiscardDraft.title()),
         "composer-discard",
     );
     discard.set_action_name(Some(&ActionId::DiscardDraft.detailed_name()));
@@ -838,14 +838,14 @@ fn build(editor: &Editor, keymap: &Keymap) -> (gtk::Box, Widgets) {
                 classed(
                     gtk::Button::builder()
                         .child(&icon(icons))
-                        .tooltip_text(crate::reader::tooltip(keymap, *id, id.title(), None))
+                        .tooltip_text(crate::reader::tooltip(keymap, *id, &id.title(), None))
                         .focus_on_click(false)
                         .build(),
                     &["sw-icon-button", "sw-composer-format"],
                 ),
                 &format!("composer-{}", id.name()),
             );
-            button.update_property(&[gtk::accessible::Property::Label(id.title())]);
+            button.update_property(&[gtk::accessible::Property::Label(&id.title())]);
             button.set_action_name(Some(&id.detailed_name()));
             toolbar.append(&button);
             format.push((*id, button));
@@ -868,7 +868,7 @@ fn build(editor: &Editor, keymap: &Keymap) -> (gtk::Box, Widgets) {
                 .tooltip_text(crate::reader::tooltip(
                     keymap,
                     ActionId::ComposerUndo,
-                    ActionId::ComposerUndo.title(),
+                    &ActionId::ComposerUndo.title(),
                     None,
                 ))
                 .focus_on_click(false)
@@ -957,7 +957,7 @@ fn build(editor: &Editor, keymap: &Keymap) -> (gtk::Box, Widgets) {
                 .tooltip_text(crate::reader::tooltip(
                     keymap,
                     ActionId::Send,
-                    ActionId::Send.title(),
+                    &ActionId::Send.title(),
                     None,
                 ))
                 .valign(gtk::Align::Center)
@@ -1473,11 +1473,12 @@ impl Inner {
             // Set before the handler can see it: `set_protection` finds no change.
             button.set_active(on);
             button.set_sensitive(available || on);
-            button.set_tooltip_text(Some(if available {
+            let tooltip = if available {
                 id.title()
             } else {
-                crate::pgp::unavailable()
-            }));
+                crate::pgp::unavailable().to_owned()
+            };
+            button.set_tooltip_text(Some(&tooltip));
         }
         self.actions.set_applies(ActionId::SignMessage, available);
         self.actions.set_applies(ActionId::EncryptMessage, available);

@@ -1175,7 +1175,11 @@ impl Sidebar {
             && let Some((applies, activate)) = self.folder_commands.borrow().clone()
         {
             for (id, name, label) in [
-                (ActionId::NewFolder, "folder-menu-new", "New Subfolder…"),
+                (
+                    ActionId::NewFolder,
+                    "folder-menu-new",
+                    "New Subfolder…".to_owned(),
+                ),
                 (
                     ActionId::RenameFolder,
                     "folder-menu-rename",
@@ -1279,7 +1283,7 @@ impl Sidebar {
             name,
         );
         for item in items {
-            let label = gtk::Label::builder().label(item.label).xalign(0.0).build();
+            let label = gtk::Label::builder().label(&item.label).xalign(0.0).build();
             let button = named(
                 classed(
                     gtk::Button::builder()
@@ -1824,7 +1828,7 @@ const INDENT: i32 = 16;
 /// One item of a folder row's or an account heading's menu.
 struct MenuItem {
     name: &'static str,
-    label: &'static str,
+    label: String,
     /// Why it doesn't apply, its tooltip; the item is insensitive then.
     why_not: Option<&'static str>,
     activate: Rc<dyn Fn()>,

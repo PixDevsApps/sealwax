@@ -171,7 +171,7 @@ pub fn replace(path: &Path, text: &str) -> io::Result<()> {
 
 /// `replace`, but only when the file still holds `expected` just before the rename (when
 /// `expected` is given). Returns whether it replaced the file.
-fn replace_unless_changed(
+pub(crate) fn replace_unless_changed(
     path: &Path,
     text: &str,
     expected: Option<Option<&str>>,
