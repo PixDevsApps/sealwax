@@ -2,6 +2,10 @@
 
 Each release, newest first, in plain words. [INSTALL.md](INSTALL.md) says how to install, update and uninstall Sealwax.
 
+## Not released yet
+
+- **Updated libraries:** the TLS library Sealwax connects to mail servers with (rustls 0.23.47), its URL reader (url 2.5.9) and a list of certificate authorities that a library Sealwax links carries for other systems (webpki-root-certs 1.0.12; on Linux, Sealwax trusts the system's own list). The updates clear published advisories, none of which reached Sealwax; [SECURITY.md](docs/SECURITY.md) lists what was checked.
+
 ## 1.6.6 — 2026-12-03
 
 Mail with a dark design of its own is readable under a dark theme.
