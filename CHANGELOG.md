@@ -2,6 +2,13 @@
 
 Each release, newest first, in plain words. [INSTALL.md](INSTALL.md) says how to install, update and uninstall Sealwax.
 
+## 1.6.9 — 2026-12-05
+
+Two fixes, both found and fixed by @lama7.
+
+- **Signed and encrypted messages are sent** ([#50](https://github.com/PixDevsApps/sealwax/issues/50), [PR #57](https://github.com/PixDevsApps/sealwax/pull/57), thanks @lama7): since sending them came in 1.6.1, every signed or encrypted message was refused before it reached the server, and came back to your drafts saying the server refused it. GnuPG's signature and encrypted text now use the same line ends as the rest of the message.
+- **A message that couldn't be sent gets its copy in the Drafts folder** ([#49](https://github.com/PixDevsApps/sealwax/issues/49), [PR #58](https://github.com/PixDevsApps/sealwax/pull/58), thanks @lama7): when the server refuses a message for good, it goes back to your drafts, and now its copy goes to the account's Drafts folder on the server too, as when you close a draft yourself. Encrypted drafts still stay off the server.
+
 ## 1.6.8 — 2026-12-04
 
 Sealwax speaks Simplified Chinese.

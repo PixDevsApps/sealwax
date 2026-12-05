@@ -104,6 +104,12 @@
   </screenshots>
 
   <releases>
+    <release version="1.6.9" date="2026-12-05" type="stable">
+      <url type="details">https://github.com/PixDevsApps/sealwax/releases/tag/v1.6.9</url>
+      <description>
+        <p>Signed and encrypted messages are sent again instead of coming back to the drafts. A message the server refuses for good now also gets its copy in the account's Drafts folder.</p>
+      </description>
+    </release>
     <release version="1.6.8" date="2026-12-04" type="stable">
       <url type="details">https://github.com/PixDevsApps/sealwax/releases/tag/v1.6.8</url>
       <description>
