@@ -80,6 +80,27 @@ Each milestone's exit criteria are the acceptance list. Results go here as dated
 
 ## Results
 
+### 1.6.9 — 2026-12-05
+
+This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3). The changes since 1.6.8: signed and encrypted messages sent with CRLF line ends ([issue #50](https://github.com/PixDevsApps/sealwax/issues/50), [PR #57](https://github.com/PixDevsApps/sealwax/pull/57) by @lama7, `0f2f082`, merged as `f49d161`); a send that failed for good sends its draft's copy to the Drafts folder ([issue #49](https://github.com/PixDevsApps/sealwax/issues/49), [PR #58](https://github.com/PixDevsApps/sealwax/pull/58) by @lama7, `e51fd19`, merged as `dce167f`); the version commit `caa7971` (Cargo.toml 1.6.9, both lock files with only Sealwax's own crates, CHANGELOG "1.6.9 — 2026-12-05", the metainfo's 1.6.9 release, README's version). The PRs' own descriptions list the contributor's runs on their machine.
+
+| Check | Result | Verdict |
+| --- | --- | --- |
+| `SEALWAX_CI_DISPLAY=71 bash tools/ci.sh --ui` on `0f2f082` and (display 72) on `e51fd19` without a locale set (`nb_NO.UTF-8`) | Both stopped at `composer-attachments` step 67, `290,0 kB` for `290.0` (the `LC_NUMERIC` issue known since 1.6.6) | Not the PRs' |
+| `LC_ALL=C.UTF-8 SEALWAX_CI_DISPLAY=71 bash tools/ci.sh --ui` on `0f2f082` (PR #57) | Exit 0: 1,626 passed, 0 failed, 93 ignored; 106 scripts, 9,973 of 9,973 steps; hostile `production_failures=[] cases=60 dns=production=0 control=11 glib_criticals=0` | Pass |
+| `LC_ALL=C.UTF-8 SEALWAX_CI_DISPLAY=72 bash tools/ci.sh --ui` on `e51fd19` (PR #58) | 1,624 passed, 0 failed, 93 ignored; 38 scripts passed, then `list-search` dumped core at start (`object_ref: assertion '!object_already_finalized'`, the GTK crash seen in 1.6.6's run); the other 68 scripts run by hand with `ci.sh`'s command: 6,550 of 6,550 steps (`reply-outbox` 118 of 118, `window-focus` 72 of 72); hostile as above | Pass |
+| PR #57's tests against `main`'s `protect.rs` (the fix taken out) | `a_gpg_style_lf_only_signature_is_sent_with_crlf_line_ends` and `…_ciphertext_…` fail; in `infrastructure/tests/pgp.rs` `a_signed_message_checks_in_the_reader` and `an_encrypted_message_opens_for_each_recipient_and_hides_the_bcc` fail ("a bare CR or LF in the sealed message") | Pass (the tests catch #50) |
+| `reply-outbox` without PR #58's `wake` | 117 of 118: step 67 `outbox-expect drafts-changed`, "the app sent no drafts-changed" | Pass (the test catches #49) |
+| `LC_ALL=C.UTF-8 SEALWAX_CI_DISPLAY=71 bash tools/ci.sh --ui` on `caa7971` (the version commit, in the main checkout) | A first run: 1 failure, `keymap::tests::the_report_lists_the_registry_keymap`: the local working doc's keymap table lacked 1.6.7's **Language…** row (the test reads it only where it exists); the row added. The rerun: exit 0, 1,626 passed, 0 failed, 93 ignored; 106 scripts, 9,975 of 9,975 steps; hostile as above | Pass |
+| The push range (`b37fe8f..caa7971`) scanned | No working doc, no personal data, no co-author line | Pass |
+| `tools/flatpak-cargo-sources.py --check`; `appstreamcli validate` of the metainfo | Up to date; valid (pedantic 1, as before) | Pass |
+| `python3 tools/release.py build` on `v1.6.9` | Exit 0; `check()` 1,316 passed, 0 failed, 93 ignored; no compiler warning; package `38b1e16f…`; `SHA256SUMS` checks for all four files | Pass |
+| The clean-container install test (`sealwax-selftest` from `caa7971`) | `install-smoke` 16 of 16 steps in a fresh `archlinux:base` container (`.local/install-test/20261205-103615`) | Pass |
+| `python3 tools/flatpak.py build` on `v1.6.9` (flatpak-builder 1.4.12) | Exit 0; metainfo and desktop file valid; `/app/bin/sealwax` 27,608,800 bytes | Pass |
+| `tools/flatpak.py site`: the signed repository | Commit `dcfd2470…` (parent `bbfaa9d1…`, 1.6.8), signed by the repository key (`C3A84406A8A78141`) | Pass |
+| The release [v1.6.9](https://github.com/PixDevsApps/sealwax/releases/tag/v1.6.9) (`tools/release.py github`) | Six files, the `.flatpakref` among them; the latest release; `releases/latest/download/sealwax-x86_64.pkg.tar.zst` has the build's checksum (`38b1e16f…`), and the latest `.flatpakref` matches the site's | Pass |
+| The Flatpak repository (`tools/flatpak.py publish`, `sealwax-flatpak` `b2549f8`) | GitHub Pages served the 1.6.9 `summary` byte for byte on the second try, about 30 s after the push | Pass |
+
 ### 1.6.8 — 2026-12-04
 
 This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3). The changes since 1.6.7: Simplified Chinese ([PR #56](https://github.com/PixDevsApps/sealwax/pull/56) by @Infinifar, `6a45055`, merged as `a53ff9e`); the ADR-033 amendment (`83be75c`); the version commit `d642d9d` (Cargo.toml 1.6.8, both lock files with only Sealwax's own crates, CHANGELOG "1.6.8 — 2026-12-04", the metainfo's 1.6.8 release, README's version).
