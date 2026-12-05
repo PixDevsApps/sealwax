@@ -360,6 +360,18 @@ fn transmitted(draft: &Draft) -> Vec<u8> {
         .transmitted
 }
 
+/// Whether the message uses CRLF line ends only: every CR followed by an LF and every LF
+/// preceded by one. The submit check refuses a bare CR or a bare LF as malformed before the
+/// server sees the message, so the armour gpg writes (lone LF) has to become CRLF on the way
+/// out; a sealed message with a lone LF is what #50 was about.
+fn only_crlf(message: &[u8]) -> bool {
+    message.iter().enumerate().all(|(i, byte)| match byte {
+        b'\r' => message.get(i + 1) == Some(&b'\n'),
+        b'\n' => i > 0 && message[i - 1] == b'\r',
+        _ => true,
+    })
+}
+
 #[test]
 fn a_signed_message_checks_in_the_reader() {
     let Some(keyring) = Keyring::new() else {
@@ -371,6 +383,7 @@ fn a_signed_message_checks_in_the_reader() {
     let sealed = gpg
         .seal(&draft, &transmitted(&draft), None)
         .unwrap_or_else(|error| panic!("{error:?}"));
+    assert!(only_crlf(&sealed), "a bare CR or LF in the sealed message");
     let text = String::from_utf8_lossy(&sealed);
     assert!(
         text.contains("Content-Type: multipart/signed; micalg=pgp-sha"),
@@ -401,6 +414,7 @@ fn an_encrypted_message_opens_for_each_recipient_and_hides_the_bcc() {
     let sealed = gpg
         .seal(&draft, &message, None)
         .unwrap_or_else(|error| panic!("{error:?}"));
+    assert!(only_crlf(&sealed), "a bare CR or LF in the sealed message");
     assert!(
         sealed.len() as u64 <= mime::estimate(&draft),
         "the composer's size check counts the armour"

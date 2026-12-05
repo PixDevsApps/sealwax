@@ -228,6 +228,17 @@ fn built() -> Vec<u8> {
         .transmitted
 }
 
+/// Whether the message uses CRLF line ends only: every CR followed by an LF and every LF
+/// preceded by one. The submit check refuses a bare CR or a bare LF as malformed before the
+/// server sees the message, so gpg's LF-only armour has to become CRLF on the way out.
+fn only_crlf(message: &[u8]) -> bool {
+    message.iter().enumerate().all(|(i, byte)| match byte {
+        b'\r' => message.get(i + 1) == Some(&b'\n'),
+        b'\n' => i > 0 && message[i - 1] == b'\r',
+        _ => true,
+    })
+}
+
 #[test]
 fn the_content_is_cut_from_the_outer_fields() {
     let message = built();
@@ -268,6 +279,31 @@ fn a_signed_message_hands_the_reader_exactly_what_was_signed() {
         None,
         "a boundary found in the content is refused"
     );
+}
+
+#[test]
+fn a_gpg_style_lf_only_signature_is_sent_with_crlf_line_ends() {
+    let split = split(&built()).unwrap_or_else(|| panic!("no header end"));
+    let signature = b"-----BEGIN PGP SIGNATURE-----\n\ninline\n-----END PGP SIGNATURE-----\n";
+    let raw =
+        signed(&split, signature, "pgp-sha512", &boundary([3; 16])).unwrap_or_else(|| panic!());
+    assert!(only_crlf(&raw), "a bare CR or LF in the message");
+    assert!(raw.ends_with(b"\r\n"));
+    let text = String::from_utf8_lossy(&raw);
+    assert!(text.contains("-----BEGIN PGP SIGNATURE-----\r\n"));
+    assert!(!text.contains("-----BEGIN PGP SIGNATURE-----\n"));
+}
+
+#[test]
+fn a_gpg_style_lf_only_ciphertext_is_sent_with_crlf_line_ends() {
+    let split = split(&built()).unwrap_or_else(|| panic!("no header end"));
+    let ciphertext = b"-----BEGIN PGP MESSAGE-----\n\nhQEM\n-----END PGP MESSAGE-----\n";
+    let raw = encrypted(&split, ciphertext, &boundary([9; 16])).unwrap_or_else(|| panic!());
+    assert!(only_crlf(&raw), "a bare CR or LF in the message");
+    assert!(raw.ends_with(b"\r\n"));
+    let text = String::from_utf8_lossy(&raw);
+    assert!(text.contains("-----BEGIN PGP MESSAGE-----\r\n"));
+    assert!(!text.contains("-----BEGIN PGP MESSAGE-----\n"));
 }
 
 #[test]
