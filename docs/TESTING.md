@@ -81,6 +81,25 @@ Each milestone's exit criteria are the acceptance list. Results go here as dated
 
 ## Results
 
+### 1.7.0 — 2026-12-06
+
+This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3). The changes since 1.6.9: Load Older Mail… and `first_sync` per account ([issue #59](https://github.com/PixDevsApps/sealwax/issues/59), [ADR-035](DECISIONS.md#adr-035--load-older-mail-back-to-a-day-or-the-whole-folder-first_sync-per-account-2026-12-06); `71d5d50`, merged as `3c4dea0`); the version commit `1a64034` (Cargo.toml 1.7.0, both lock files with only Sealwax's own crates, CHANGELOG "1.7.0 — 2026-12-06", the metainfo's 1.7.0 release, README).
+
+| Check | Result | Verdict |
+| --- | --- | --- |
+| `LC_ALL=C.UTF-8 SEALWAX_CI_DISPLAY=84 bash tools/ci.sh --ui` on `71d5d50` (the worktree) | Exit 0: 1,634 passed, 0 failed, 93 ignored; 107 scripts, `older-mail` 78 of 78 and `setup-edit` 121 of 121 among them; hostile `production_failures=[]` | Pass |
+| The 133 self-test scripts on `71d5d50`, four headless lanes | 126 passed; the 7 others are outside CI: `testbed-*` ×4 (no testbed running), `perf-list` (stopped; needs a release build), `preview-m1-shell` (the compose button's 4.34:1 under catppuccin-latte), `preview-m7-search` (expects 7 search suggestions) | Not this change's |
+| `LC_ALL=C.UTF-8 SEALWAX_CI_DISPLAY=84 bash tools/ci.sh --ui` on `1a64034` (the version commit, in the main checkout, `docs/m1/actions.md` given the two new rows) | Exit 0: 1,634 passed, 0 failed, 93 ignored; 107 scripts, 10,072 of 10,072 steps; hostile `production_failures=[] cases=60 dns=production=0 control=11 glib_criticals=0` | Pass |
+| The push range (`487e8e5..1a64034`) scanned | No working doc, no personal data, no co-author line | Pass |
+| `tools/flatpak-cargo-sources.py --check`; `appstreamcli validate` of the metainfo | Up to date; valid (pedantic 1, as before) | Pass |
+| `python3 tools/release.py build` on `v1.7.0` | Exit 0; `check()` 1,323 passed, 0 failed, 93 ignored; no compiler warning; package `38201f7e…`; `SHA256SUMS` checks for all four files | Pass |
+| The clean-container install test (`sealwax-selftest` from `1a64034`) | `install-smoke` 16 of 16 steps in a fresh `archlinux:base` container (`.local/install-test/20261206-154557`) | Pass |
+| `python3 tools/flatpak.py build` on `v1.7.0` (flatpak-builder 1.4.12) | Exit 0; metainfo and desktop file valid; `/app/bin/sealwax` 27,702,200 bytes | Pass |
+| `tools/flatpak.py site`: the signed repository | Commit `f3204f15…` (parent `dcfd2470…`, 1.6.9), signed by the repository key (`C3A84406A8A78141`) | Pass |
+| The release [v1.7.0](https://github.com/PixDevsApps/sealwax/releases/tag/v1.7.0) (`tools/release.py github`) | Six files, the `.flatpakref` among them; the latest release; `releases/latest/download/sealwax-x86_64.pkg.tar.zst` has the build's checksum (`38201f7e…`), and the latest `.flatpakref` matches the site's | Pass |
+| The Flatpak repository (`tools/flatpak.py publish`, `sealwax-flatpak` `442e7bc`) | GitHub Pages served the 1.7.0 `summary` byte for byte on the second try, about 40 s after the push | Pass |
+| Load Older Mail… against the Docker testbed or a real server | Not run (not authorized for this work) | Not verified |
+
 ### 1.6.9 — 2026-12-05
 
 This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3). The changes since 1.6.8: signed and encrypted messages sent with CRLF line ends ([issue #50](https://github.com/PixDevsApps/sealwax/issues/50), [PR #57](https://github.com/PixDevsApps/sealwax/pull/57) by @lama7, `0f2f082`, merged as `f49d161`); a send that failed for good sends its draft's copy to the Drafts folder ([issue #49](https://github.com/PixDevsApps/sealwax/issues/49), [PR #58](https://github.com/PixDevsApps/sealwax/pull/58) by @lama7, `e51fd19`, merged as `dce167f`); the version commit `caa7971` (Cargo.toml 1.6.9, both lock files with only Sealwax's own crates, CHANGELOG "1.6.9 — 2026-12-05", the metainfo's 1.6.9 release, README's version). The PRs' own descriptions list the contributor's runs on their machine.
