@@ -100,6 +100,7 @@ fn without_a_keyring_secrets_stay_in_memory_and_the_app_hears_it_once() {
         signature_html: None,
         identities: Vec::new(),
         pgp: Default::default(),
+        first_sync: Default::default(),
     };
     engine
         .commands()

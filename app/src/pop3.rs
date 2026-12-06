@@ -69,6 +69,7 @@ mod tests {
             signature_html: None,
             identities: Vec::new(),
             pgp: Default::default(),
+            first_sync: Default::default(),
         }
     }
 

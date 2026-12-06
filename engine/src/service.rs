@@ -12,8 +12,8 @@
 
 use crate::accounts::{Accounts, secret_label};
 use crate::api::{
-    AccountError, Command, Event, FolderChange, FolderError, Password, RequestId, SendError,
-    UncertainReason,
+    AccountError, Command, Event, FolderChange, FolderError, OlderScope, OlderState, Password,
+    RequestId, SendError, UncertainReason,
 };
 use crate::autoconfig::{self, DetectOptions};
 use crate::imap::{self, Credentials, ImapError, Stop};
@@ -368,6 +368,7 @@ enum Job {
         key: AccountKey,
         label: Option<String>,
         color: Option<AccountColor>,
+        first_sync: sealwax_domain::sync::FirstSync,
     },
     /// A re-sign-in's tokens for the account in `settings`.
     SignedInAgain {
@@ -512,11 +513,13 @@ async fn run(shared: Arc<Shared>, commands: async_channel::Receiver<Command>) {
                 key,
                 label,
                 color,
+                first_sync,
             } => Job::Edit {
                 request,
                 key,
                 label,
                 color,
+                first_sync,
             },
             Command::UpdatePassword {
                 request,
@@ -569,6 +572,22 @@ async fn run(shared: Arc<Shared>, commands: async_channel::Receiver<Command>) {
             }
             Command::LoadOlder { folder } => {
                 tokio::spawn(older(shared.clone(), folder));
+                continue;
+            }
+            Command::LoadOlderTo { scope, to } => {
+                tokio::spawn(older_to(
+                    shared.clone(),
+                    scope,
+                    actor::Control::OlderTo { scope, to },
+                ));
+                continue;
+            }
+            Command::StopLoadingOlder { scope } => {
+                tokio::spawn(older_to(
+                    shared.clone(),
+                    scope,
+                    actor::Control::StopOlder(scope),
+                ));
                 continue;
             }
             // Without a running actor the ops, sends and drafts wait in the store for its start.
@@ -772,6 +791,31 @@ async fn older(shared: Arc<Shared>, folder: FolderId) {
     }
 }
 
+/// `LoadOlderTo` and `StopLoadingOlder`: to the actor of the folder's or the account's
+/// account. Without one nothing loads, and a folder's answer says it stopped.
+async fn older_to(shared: Arc<Shared>, scope: OlderScope, control: actor::Control) {
+    let account = match scope {
+        OlderScope::Folder(folder) => owner(&shared, folder).await,
+        OlderScope::Account(account) => Some(account),
+    };
+    let sent = account.is_some_and(|account| {
+        shared
+            .actors()
+            .values()
+            .find(|actor| actor.account() == Some(account))
+            .is_some_and(|actor| actor.control.try_send(control).is_ok())
+    });
+    if !sent && let (OlderScope::Folder(folder), Some(account)) = (scope, account) {
+        shared.send(Event::OlderProgress {
+            account,
+            folder,
+            stored: 0,
+            total: 0,
+            state: OlderState::Stopped,
+        });
+    }
+}
+
 async fn detect(shared: Arc<Shared>, request: RequestId, address: String) {
     let events = shared.events.clone();
     let detection = autoconfig::detect(&address, &shared.detect, |source| {
@@ -905,8 +949,9 @@ async fn lane(shared: Arc<Shared>, jobs: async_channel::Receiver<Job>) {
                 key,
                 label,
                 color,
+                first_sync,
             } => {
-                let result = accounts.edit(&key, label, color).await;
+                let result = accounts.edit(&key, label, color, first_sync).await;
                 shared.send(Event::AccountEdited { request, result });
             }
             Job::SignedInAgain {

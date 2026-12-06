@@ -717,9 +717,16 @@ impl Harness {
                 let text = if let Some(label) = widget.downcast_ref::<gtk::Label>() {
                     label.label().to_string()
                 } else if let Some(button) = widget.downcast_ref::<gtk::Button>() {
+                    // A button's own text, or the label it holds (the sidebar's menu items).
                     button
                         .label()
                         .map(|label| label.to_string())
+                        .or_else(|| {
+                            button
+                                .child()
+                                .and_downcast::<gtk::Label>()
+                                .map(|label| label.label().to_string())
+                        })
                         .unwrap_or_default()
                 } else {
                     return Err(format!("{} has no text", arg(0)));

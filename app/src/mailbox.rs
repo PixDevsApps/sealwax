@@ -172,6 +172,7 @@ pub(crate) fn sidebar_model(
                         .get(&account.id)
                         .copied()
                         .unwrap_or(AccountStatus::Synced),
+                    older: None,
                     folders: role_folders,
                     more,
                 }
@@ -382,6 +383,8 @@ pub struct Mailbox {
     blobs: RefCell<Option<BlobStore>>,
     /// What the engine last reported for each account.
     statuses: RefCell<HashMap<AccountId, AccountStatus>>,
+    /// How far each account's Load Older Mail… has come, in per cent (issue #59).
+    older: RefCell<HashMap<AccountId, u8>>,
     /// Each account's colour, as `accounts.toml` last said.
     colors: RefCell<HashMap<AccountKey, AccountColor>>,
     /// The accounts folded away in the sidebar, as the remembered layout says.
@@ -576,6 +579,11 @@ impl Mailbox {
             &self.more_open.borrow(),
             &self.folded.borrow(),
         );
+        let older = self.older.borrow();
+        for account in &mut model.accounts {
+            account.older = account_for_key(&account.key).and_then(|id| older.get(&id).copied());
+        }
+        drop(older);
         model.preferred = self
             .view
             .borrow()
@@ -623,6 +631,17 @@ impl Mailbox {
     /// Shows what the engine reported for `account` in the sidebar.
     pub fn set_status(self: &Rc<Self>, account: AccountId, status: AccountStatus) {
         if self.statuses.borrow_mut().insert(account, status) != Some(status) {
+            self.queue_sidebar();
+        }
+    }
+
+    /// Shows how far `account`'s Load Older Mail… has come (per cent), or that none runs.
+    pub fn set_older(self: &Rc<Self>, account: AccountId, percent: Option<u8>) {
+        let changed = match percent {
+            Some(percent) => self.older.borrow_mut().insert(account, percent) != Some(percent),
+            None => self.older.borrow_mut().remove(&account).is_some(),
+        };
+        if changed {
             self.queue_sidebar();
         }
     }

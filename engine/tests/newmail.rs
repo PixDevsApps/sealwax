@@ -216,6 +216,7 @@ impl Running {
             signature_html: None,
             identities: Vec::new(),
             pgp: Default::default(),
+            first_sync: Default::default(),
         };
         self.send(Command::AddAccount {
             request: 1,

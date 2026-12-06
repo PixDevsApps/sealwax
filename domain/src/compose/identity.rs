@@ -159,6 +159,7 @@ mod tests {
                 },
             ],
             pgp: Default::default(),
+            first_sync: Default::default(),
         }
     }
 

@@ -1,9 +1,10 @@
 //! Edit Account (the user's UI tweak, 2026-10-08): what Sealwax calls an account and its
-//! colour, for an account already set up. A dialog asks which account (when there are
-//! several), its "Account name" (the address when left empty) and its "Colour", then sends
-//! `Command::EditAccount`; the engine writes the account's `label` and `color` lines in
-//! `accounts.toml`, and the sidebar follows as the app reads the file. A toast reports the
-//! result. The sender name is the setup's and stays.
+//! colour, for an account already set up, and how far back its mail reaches (issue #59). A
+//! dialog asks which account (when there are several), its "Account name" (the address when
+//! left empty), its "Colour" and, for an IMAP account, "Sync mail from", then sends
+//! `Command::EditAccount`; the engine writes the account's `label`, `color` and `first_sync`
+//! lines in `accounts.toml`, and the sidebar and the sync follow as the app reads the file. A
+//! toast reports the result. The sender name is the setup's and stays.
 
 use super::colors::ColorChoice;
 use super::view::{entry, field};
@@ -14,7 +15,7 @@ use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 use sealwax_domain::account::{AccountColor, AccountKey};
-use sealwax_engine::api::{Command, Event};
+use sealwax_engine::api::{Command, Event, FirstSync};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -25,6 +26,9 @@ pub(crate) struct Editable {
     pub address: String,
     pub label: Option<String>,
     pub color: Option<AccountColor>,
+    pub first_sync: FirstSync,
+    /// A POP3 account, whose mail is all downloaded: no "Sync mail from".
+    pub pop3: bool,
 }
 
 impl Editable {
@@ -49,10 +53,21 @@ impl Editable {
     }
 }
 
+/// "Sync mail from"'s choices, in the drop-down's order.
+fn first_sync_text(choice: FirstSync) -> String {
+    match choice {
+        FirstSync::Recent => tr!("setup-edit-account-first-sync-recent"),
+        FirstSync::Year => tr!("setup-edit-account-first-sync-year"),
+        FirstSync::All => tr!("setup-edit-account-first-sync-all"),
+    }
+}
+
 /// The dialog's fields, filled from the account chosen.
 struct Fields {
     label: gtk::Entry,
     colors: Rc<ColorChoice>,
+    first_sync: gtk::DropDown,
+    first_sync_field: gtk::Box,
 }
 
 impl Fields {
@@ -61,6 +76,19 @@ impl Fields {
             .set_text(account.label.as_deref().unwrap_or_default());
         self.label.set_placeholder_text(Some(&account.address));
         self.colors.choose(account.color, false);
+        let at = FirstSync::ALL
+            .iter()
+            .position(|choice| *choice == account.first_sync)
+            .unwrap_or_default();
+        self.first_sync.set_selected(at as u32);
+        self.first_sync_field.set_visible(!account.pop3);
+    }
+
+    fn first_sync(&self) -> FirstSync {
+        FirstSync::ALL
+            .get(self.first_sync.selected() as usize)
+            .copied()
+            .unwrap_or_default()
     }
 }
 
@@ -113,10 +141,25 @@ pub(crate) fn open(window: &Window, engine: &EngineLink, accounts: Vec<Editable>
         &colors.root,
         "edit-account-color-field",
     ));
+    let choices: Vec<String> = FirstSync::ALL.into_iter().map(first_sync_text).collect();
+    let choices: Vec<&str> = choices.iter().map(String::as_str).collect();
+    let first_sync = gtk::DropDown::from_strings(&choices);
+    first_sync.set_widget_name("edit-account-first-sync");
+    let first_sync_field = field(
+        &tr!("setup-edit-account-first-sync"),
+        &first_sync,
+        "edit-account-first-sync-field",
+    );
+    content.append(&first_sync_field);
     dialog.set_extra_child(Some(&content));
     dialog.set_property("focus-widget", &label);
 
-    let fields = Rc::new(Fields { label, colors });
+    let fields = Rc::new(Fields {
+        label,
+        colors,
+        first_sync,
+        first_sync_field,
+    });
     fields.show(first);
     let accounts = Rc::new(accounts);
     if let Some(choice) = &choice {
@@ -149,10 +192,15 @@ pub(crate) fn open(window: &Window, engine: &EngineLink, accounts: Vec<Editable>
         };
         let label = account.label_for(&fields.label.text());
         let color = fields.colors.chosen();
-        if label == account.label && color == account.color {
+        let first_sync = if account.pop3 {
+            account.first_sync
+        } else {
+            fields.first_sync()
+        };
+        if label == account.label && color == account.color && first_sync == account.first_sync {
             return;
         }
-        send(&engine, &toasts, account, label, color);
+        send(&engine, &toasts, account, label, color, first_sync);
     });
     dialog.present(Some(window.window()));
 }
@@ -163,6 +211,7 @@ fn send(
     account: &Editable,
     label: Option<String>,
     color: Option<AccountColor>,
+    first_sync: FirstSync,
 ) {
     let title = label.clone().unwrap_or_else(|| account.address.clone());
     let request = engine.next_request();
@@ -171,6 +220,7 @@ fn send(
         key: account.key.clone(),
         label,
         color,
+        first_sync,
     };
     if engine.send(command).is_err() {
         toasts.add_toast(adw::Toast::new(&tr!("setup-no-engine-title")));
@@ -215,6 +265,8 @@ mod tests {
             address: "kari@example.test".to_owned(),
             label: label.map(str::to_owned),
             color: None,
+            first_sync: FirstSync::Recent,
+            pop3: false,
         }
     }
 

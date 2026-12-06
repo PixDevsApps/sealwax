@@ -21,6 +21,7 @@ use crate::secrets::{SecretKind, SecretStore};
 use sealwax_domain::account::{AccountColor, AccountKey, AccountSettings, AuthMethod};
 use sealwax_domain::accounts_file;
 use sealwax_domain::model::AccountId;
+use sealwax_domain::sync::FirstSync;
 use sealwax_infrastructure::accounts::{
     self as files, AccountPaths, AccountsFileError, Pending, PendingOp,
 };
@@ -191,18 +192,22 @@ impl<S: SecretStore> Accounts<'_, S> {
     }
 
     /// Removes the account with `key`: its entry, store rows, orphaned blobs and secrets.
-    /// Sets the account's `label` and `color` lines in `accounts.toml` (`None` takes one
-    /// out), keeping the rest of the file. The store's name follows with `reconcile`, once the
-    /// app has read the file.
+    /// Sets the account's `label`, `color` and `first_sync` lines in `accounts.toml` (`None`
+    /// and the default take one out), keeping the rest of the file. The store's name follows
+    /// with `reconcile`, once the app has read the file; a new `first_sync` restarts the
+    /// account's sync then.
     pub async fn edit(
         &self,
         key: &AccountKey,
         label: Option<String>,
         color: Option<AccountColor>,
+        first_sync: FirstSync,
     ) -> Result<(), AccountError> {
         let path = self.paths.settings.clone();
         let key = key.clone();
-        match blocking(move || files::relabel(&path, &key, label.as_deref(), color)).await? {
+        match blocking(move || files::relabel(&path, &key, label.as_deref(), color, first_sync))
+            .await?
+        {
             Ok(true) => Ok(()),
             Ok(false) => Err(AccountError::Missing),
             Err(error) => Err(file_error(error)),
@@ -528,6 +533,7 @@ mod tests {
             signature_html: None,
             identities: Vec::new(),
             pgp: Default::default(),
+            first_sync: Default::default(),
         }
     }
 
@@ -779,18 +785,29 @@ mod tests {
         let bench = Bench::new();
         let accounts = bench.accounts();
         let (key, _) = run(accounts.add(settings("ada@example.test"), &password())).unwrap();
-        run(accounts.edit(&key, Some("Work".to_owned()), Some(AccountColor::Mauve))).unwrap();
+        run(accounts.edit(
+            &key,
+            Some("Work".to_owned()),
+            Some(AccountColor::Mauve),
+            FirstSync::Recent,
+        ))
+        .unwrap();
         let listed = files::read(&bench.paths.settings).unwrap();
         assert_eq!(
             (listed[0].title(), listed[0].color),
             ("Work", Some(AccountColor::Mauve))
         );
         assert_eq!(listed[0].name, "Test Person", "the sender name stays");
-        run(accounts.edit(&key, None, None)).unwrap();
+        run(accounts.edit(&key, None, None, FirstSync::Recent)).unwrap();
         let listed = files::read(&bench.paths.settings).unwrap();
         assert_eq!((listed[0].label.as_deref(), listed[0].color), (None, None));
         assert_eq!(
-            run(accounts.edit(&AccountKey::parse("gone").unwrap(), None, None)),
+            run(accounts.edit(
+                &AccountKey::parse("gone").unwrap(),
+                None,
+                None,
+                FirstSync::Recent
+            )),
             Err(AccountError::Missing)
         );
     }

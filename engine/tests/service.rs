@@ -210,6 +210,7 @@ fn an_account_is_added_reports_its_sync_and_is_removed() {
         signature_html: None,
         identities: Vec::new(),
         pgp: Default::default(),
+        first_sync: Default::default(),
     };
     let commands = engine.commands();
     commands

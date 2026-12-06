@@ -19,7 +19,7 @@ use sealwax_domain::compose::protect::{OwnKeyProblem, Problem};
 use sealwax_domain::config::Storage;
 use sealwax_domain::folders::NameProblem;
 use sealwax_domain::model::{AccountId, DraftId, FolderId, MessageId};
-pub use sealwax_domain::sync::SyncStatus;
+pub use sealwax_domain::sync::{FirstSync, OlderTo, SyncStatus};
 use sealwax_domain::updates::Version;
 use sealwax_infrastructure::store::BatchId;
 use std::fmt;
@@ -27,6 +27,22 @@ use zeroize::Zeroizing;
 
 /// Pairs a reply with the command that asked for it.
 pub type RequestId = u64;
+
+/// What `LoadOlderTo` and `StopLoadingOlder` act on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OlderScope {
+    Folder(FolderId),
+    /// Every folder of the account that syncs.
+    Account(AccountId),
+}
+
+/// Where a folder's `LoadOlderTo` stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OlderState {
+    Running,
+    Done,
+    Stopped,
+}
 
 /// A password typed into the assistant. It never prints and is wiped when dropped.
 #[derive(Clone)]
@@ -98,14 +114,16 @@ pub enum Command {
     MicrosoftClient { client_id: Option<String> },
     /// Delete the account's settings, secrets, rows and blobs (ML-038).
     RemoveAccount { request: RequestId, key: AccountKey },
-    /// Set what Sealwax calls the account and its colour: its `label` and `color` lines in
-    /// `accounts.toml`, `None` taking a line out (the user's UI tweak, 2026-10-08). The store's
-    /// name follows with the `Accounts` the app sends once it has read the file.
+    /// Set what Sealwax calls the account, its colour and how far back its mail reaches: its
+    /// `label`, `color` and `first_sync` lines in `accounts.toml`, `None` and the default taking
+    /// a line out (the user's UI tweak, 2026-10-08; issue #59). The store's name and the sync
+    /// follow with the `Accounts` the app sends once it has read the file.
     EditAccount {
         request: RequestId,
         key: AccountKey,
         label: Option<String>,
         color: Option<AccountColor>,
+        first_sync: FirstSync,
     },
     /// The accounts `accounts.toml` lists, after every read without mistakes: the store follows
     /// them, and every listed account gets its folder list and first INBOX sync.
@@ -114,6 +132,12 @@ pub enum Command {
     FolderOpened { folder: FolderId },
     /// The list reached the end of `folder`'s first-sync window: fetch older headers (ML-043).
     LoadOlder { folder: FolderId },
+    /// Load Older Mail… (issue #59, ADR-035): fetch the older headers of the folder, or of each
+    /// of the account's synced folders, back `to` a day or the whole folder, in the background
+    /// with `OlderProgress`. A folder already loading takes the farther of the two.
+    LoadOlderTo { scope: OlderScope, to: OlderTo },
+    /// Stop Loading Older Mail: what came in stays.
+    StopLoadingOlder { scope: OlderScope },
     /// Download the bodies of `messages`, most wanted first: the reader's message (ML-044).
     FetchBodies { messages: Vec<MessageId> },
     /// Download the part at mail-parser index `part` of `message` by the IMAP section the store
@@ -296,6 +320,17 @@ pub enum Event {
         folder: FolderId,
         fetched: u32,
         complete: bool,
+    },
+    /// Where a folder's `LoadOlderTo` stands: `stored` of about `total` headers so far.
+    /// `Running` until it reaches its day or the folder's start (`Done`), or is stopped or cut
+    /// short (`Stopped`, also when the account's sync stops). An account's load with nothing
+    /// older to load is one `Done` for `FolderId::default()`, no folder.
+    OlderProgress {
+        account: AccountId,
+        folder: FolderId,
+        stored: u32,
+        total: u32,
+        state: OlderState,
     },
     PasswordUpdated {
         request: RequestId,

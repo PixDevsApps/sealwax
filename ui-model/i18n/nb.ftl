@@ -47,6 +47,8 @@ action-empty-trash = Tøm papirkurv
 action-new-folder = Ny mappe…
 action-rename-folder = Gi mappe nytt navn…
 action-delete-folder = Slett mappe…
+action-load-older-mail = Last inn eldre e-post…
+action-stop-loading-older-mail = Stopp innlasting av eldre e-post
 action-select = Velg
 action-undo = Angre
 action-print = Skriv ut…
@@ -429,6 +431,38 @@ pins-unpin = Løsne
 
 message-menu-label = Meldingsmeny
 
+## Load Older Mail… (older.rs, issue #59)
+
+older-dialog-heading = Last inn eldre e-post
+# { $folder } is the folder's name.
+older-dialog-body-folder = Sealwax laster ned den eldre e-posten i { $folder } fra serveren, i bakgrunnen: hodene og forhåndsvisningen til hver melding, og hele meldingen når du åpner den. Stopp det fra mappens meny.
+# { $account } is the account's name.
+older-dialog-body-account = Sealwax laster ned den eldre e-posten i hver mappe i { $account } som synkroniseres, i bakgrunnen: hodene og forhåndsvisningen til hver melding, og hele meldingen når du åpner den. Stopp det fra kontoens meny.
+# A choice, above the day: the mail from the day chosen on.
+older-dialog-since = Tilbake til denne dagen
+# The captions over the day, the month and the year of that day.
+older-dialog-day = Dag
+older-dialog-month = Måned
+older-dialog-year = År
+# The other choice: the whole folder.
+older-dialog-all = All e-post
+# The dialog's button.
+older-dialog-load = Last inn
+# A toast once the dialog sent the request.
+older-started = Laster inn eldre e-post…
+# Toasts when an account's loads end. { $account } is the account's name, { $count } the messages loaded.
+older-done = { $count ->
+    [one] { $account }: { $count } eldre melding lastet inn
+   *[other] { $account }: { $count } eldre meldinger lastet inn
+}
+older-stopped = { $count ->
+    [one] { $account }: stoppet etter { $count } eldre melding
+   *[other] { $account }: stoppet etter { $count } eldre meldinger
+}
+# Why the commands don't apply (tooltips).
+older-why-pop3 = All e-posten i en POP3-konto ligger på denne datamaskinen
+older-why-not-loading = Ingen eldre e-post lastes inn her
+
 ## Mail commands: role folder names, toasts, tooltips (triage.rs)
 
 folder-role-inbox = Innboks
@@ -702,6 +736,8 @@ sidebar-status-bad-certificate = ugyldig sertifikat
 sidebar-status-add-again = må legges til på nytt
 sidebar-status-sending-off = sending av
 sidebar-status-quota-full = postboks full
+# While Load Older Mail… runs (issue #59): { $percent } is how far it has come, 0 to 100.
+sidebar-status-loading-older = eldre e-post { $percent } %
 sidebar-summary-sign-in = pålogging kreves
 sidebar-summary-add-again = må legges til på nytt
 sidebar-summary-all-synced = alt synkronisert
@@ -2109,6 +2145,12 @@ setup-edit-account-title-many = Rediger en konto
 setup-edit-account-body = Sealwax viser kontoen med dette navnet og denne fargen i sidepanelet. Navnet folk ser på e-posten din forblir som det er.
 # The caption of the list of accounts to choose from.
 setup-edit-account-choice = Konto
+# The caption of the choice of how far back the account's mail reaches (issue #59), and its
+# three choices. A longer choice also brings older mail into the folders already synced.
+setup-edit-account-first-sync = Synkroniser e-post fra
+setup-edit-account-first-sync-recent = De siste 90 dagene
+setup-edit-account-first-sync-year = Det siste året
+setup-edit-account-first-sync-all = Alt
 # Notifications. { $title } is the account's name; { $error } the reason.
 setup-edit-account-saved = Lagret { $title }
 setup-edit-account-save-failed = Kunne ikke lagre { $title }: { $error }

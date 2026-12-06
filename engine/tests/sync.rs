@@ -9,10 +9,10 @@ mod snapshot;
 
 use fake::{Fake, Flavor, Garble, Mailbox, NOW};
 use sealwax_domain::model::{AccountId, Flags, FolderId, FolderRole};
-use sealwax_domain::sync::Window;
+use sealwax_domain::sync::{FirstSync, OlderTo, Window};
 use sealwax_engine::imap::{
-    Connection, Elsewhere, FolderLocks, ImapError, SyncError, SyncOptions, SyncReport, load_older,
-    sync_account, sync_folder,
+    Connection, Elsewhere, FolderLocks, ImapError, SyncError, SyncOptions, SyncReport, Target,
+    load_older, load_older_to, older_target, sync_account, sync_folder,
 };
 use sealwax_infrastructure::store::{FolderSpec, NewAccount, Store, StoreOptions, SyncState};
 use snapshot::{Folder, Rng};
@@ -624,6 +624,116 @@ fn the_first_sync_keeps_a_window_and_older_mail_loads_on_request() {
             assert_eq!(report.stats.uid_diffs, 0, "{flavor:?}: {:?}", report.stats);
             assert_eq!(store.check().recv().await.unwrap(), Vec::<String>::new());
             store.close().unwrap();
+        }
+    });
+}
+
+/// Load Older Mail… (issue #59, ADR-035): the bottom is the lowest UID since the day asked for,
+/// or the folder's first; steps stop there, and the store matches the server at every step. The
+/// account's `first_sync` choices reach a year back, or the whole folder, at the first sync.
+#[test]
+fn older_mail_loads_down_to_a_day_or_the_whole_folder() {
+    runtime().block_on(async {
+        for flavor in Flavor::ALL {
+            let fake = Fake::start(flavor).await;
+            {
+                let mut world = fake.world();
+                world.create("INBOX", &[]);
+                // UIDs 1-200 are 400 days old, 201-400 200 days, 401-600 ten days.
+                world.append_many("INBOX", 600, |n| match n {
+                    0..200 => 400,
+                    200..400 => 200,
+                    _ => 10,
+                });
+            }
+            let (_dir, store, account) = store();
+            let mut conn = fake.connect().await;
+            let options = options();
+            account_pass(&mut conn, &store, account, &options).await;
+            let inbox = folder(&store, account, "INBOX").await;
+            assert_eq!(state(&store, inbox).await.floor, Some(401), "{flavor:?}");
+
+            let locks = FolderLocks::default();
+            let since = OlderTo::Since(NOW - 300 * 86_400);
+            let target = older_target(&mut conn, &store, inbox, since, &options, &locks)
+                .await
+                .unwrap();
+            assert_eq!(
+                target,
+                Target {
+                    bottom: 201,
+                    total: 200
+                },
+                "{flavor:?}"
+            );
+            let mut steps = Vec::new();
+            loop {
+                let older = load_older_to(&mut conn, &store, inbox, &options, &locks, 150, 201)
+                    .await
+                    .unwrap();
+                steps.push((older.fetched, older.reached, older.complete, older.passed));
+                assert_eq!(diverged(&fake, &store, account).await, Vec::<String>::new());
+                if older.reached {
+                    break;
+                }
+            }
+            assert_eq!(
+                steps,
+                [(150, false, false, false), (50, true, false, false)],
+                "{flavor:?}"
+            );
+            let reached = state(&store, inbox).await;
+            assert_eq!(
+                (reached.floor, reached.below, reached.messages),
+                (Some(201), 200, 400),
+                "{flavor:?}"
+            );
+            let again = older_target(&mut conn, &store, inbox, since, &options, &locks)
+                .await
+                .unwrap();
+            assert_eq!(again.total, 0, "{flavor:?}: nothing since the day is left");
+
+            let all = older_target(&mut conn, &store, inbox, OlderTo::All, &options, &locks)
+                .await
+                .unwrap();
+            assert_eq!(
+                all,
+                Target {
+                    bottom: 1,
+                    total: 200
+                },
+                "{flavor:?}"
+            );
+            let older = load_older_to(&mut conn, &store, inbox, &options, &locks, 500, 1)
+                .await
+                .unwrap();
+            assert_eq!(
+                (older.fetched, older.reached, older.complete),
+                (200, true, true),
+                "{flavor:?}"
+            );
+            assert!(state(&store, inbox).await.complete());
+            let done = older_target(&mut conn, &store, inbox, OlderTo::All, &options, &locks)
+                .await
+                .unwrap();
+            assert_eq!(done.total, 0, "{flavor:?}");
+            assert_eq!(diverged(&fake, &store, account).await, Vec::<String>::new());
+            assert_eq!(store.check().recv().await.unwrap(), Vec::<String>::new());
+            store.close().unwrap();
+
+            for (choice, floor) in [(FirstSync::Year, 201), (FirstSync::All, 1)] {
+                let (_dir, store, account) = self::store();
+                let options = SyncOptions {
+                    window: choice.window(),
+                    ..options.clone()
+                };
+                account_pass(&mut conn, &store, account, &options).await;
+                let inbox = folder(&store, account, "INBOX").await;
+                let first = state(&store, inbox).await;
+                assert_eq!(first.floor, Some(floor), "{flavor:?} {choice:?}");
+                assert_eq!(diverged(&fake, &store, account).await, Vec::<String>::new());
+                store.close().unwrap();
+            }
         }
     });
 }

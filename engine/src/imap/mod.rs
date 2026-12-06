@@ -33,8 +33,8 @@ pub use idle::{IDLE_COMMAND_TIMEOUT, Idled, Stop, Wake};
 pub use raw::READ_TIMEOUT;
 pub use sealwax_domain::folders::{hidden, roles};
 pub use sync::{
-    Arrived, Elsewhere, FolderLocks, Older, Stats, SyncOptions, SyncReport, Unreadable, load_older,
-    sync_account, sync_folder,
+    Arrived, Elsewhere, FolderLocks, Older, Stats, SyncOptions, SyncReport, Target, Unreadable,
+    load_older, load_older_to, older_target, sync_account, sync_folder,
 };
 
 pub(crate) use stream::Stream;

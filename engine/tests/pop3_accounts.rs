@@ -101,6 +101,7 @@ fn a_listed_pop3_account_gets_its_local_folders_and_leaves_nothing_when_removed(
         signature_html: None,
         identities: Vec::new(),
         pgp: Default::default(),
+        first_sync: Default::default(),
     };
     let commands = engine.commands();
     commands

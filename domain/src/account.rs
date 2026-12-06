@@ -2,6 +2,7 @@
 //! and why a login failed. Plain values shared by `accounts.toml`, the engine and the app; no
 //! secret is ever part of them.
 
+use crate::sync::FirstSync;
 use std::fmt;
 
 /// The longest key a hand-written account may have.
@@ -339,6 +340,8 @@ pub struct AccountSettings {
     pub identities: Vec<Identity>,
     /// Signing and encrypting by default, and the signing key (#32, ADR-032).
     pub pgp: PgpSettings,
+    /// How far back the account's mail reaches (issue #59, ADR-035).
+    pub first_sync: FirstSync,
 }
 
 /// An account's PGP settings: `pgp_sign`, `pgp_encrypt` and `pgp_key` in `accounts.toml`.

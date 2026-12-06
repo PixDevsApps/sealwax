@@ -93,6 +93,7 @@ pub fn window(app: &adw::Application, reader: &Reader, size: (i32, i32)) -> Wind
             collapsed: false,
             more_open: None,
             status: AccountStatus::Synced,
+            older: None,
             folders: vec![SidebarFolder {
                 key: "personal/inbox".into(),
                 name: "Inbox".into(),

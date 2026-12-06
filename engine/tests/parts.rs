@@ -376,6 +376,7 @@ fn parts_and_originals_are_fetched_on_demand_and_answered_once() {
                 signature_html: None,
                 identities: Vec::new(),
                 pgp: Default::default(),
+                first_sync: Default::default(),
             },
             password: Password::new(PASSWORD.into()),
             sign_in: None,

@@ -70,8 +70,9 @@ use sealwax_domain::folders::NameProblem;
 use sealwax_domain::model::{AccountId, FolderId, FolderRole, MessageId};
 use sealwax_domain::updates::Version;
 use sealwax_engine::api::{
-    AccountError, BodyError, Command, Event, FetchedPart, FolderChange, FolderError, Original,
-    Password, Refused, RequestId, SyncStatus, UnsubscribeError, UpdateError,
+    AccountError, BodyError, Command, Event, FetchedPart, FirstSync, FolderChange, FolderError,
+    OlderScope, OlderState, OlderTo, Original, Password, Refused, RequestId, SyncStatus,
+    UnsubscribeError, UpdateError,
 };
 use sealwax_engine::imap::ServerText;
 use sealwax_engine::net::Trust;
@@ -136,8 +137,8 @@ struct Last {
     request: RequestId,
     settings: Option<AccountSettings>,
     key: Option<AccountKey>,
-    /// An `EditAccount`'s label and colour, for `key`.
-    look: Option<(Option<String>, Option<AccountColor>)>,
+    /// An `EditAccount`'s label, colour and how far back the mail reaches, for `key`.
+    look: Option<(Option<String>, Option<AccountColor>, FirstSync)>,
     /// A `ChangeFolder`'s account and change.
     folder: Option<(AccountId, FolderChange)>,
 }
@@ -158,6 +159,8 @@ thread_local! {
     static REQUESTED: RefCell<Vec<MessageId>> = const { RefCell::new(Vec::new()) };
     /// The folder of the last `LoadOlder` taken (ML-043).
     static OLDER: Cell<Option<FolderId>> = const { Cell::new(None) };
+    /// What the last `LoadOlderTo` taken acts on (issue #59).
+    static OLDER_TO: Cell<Option<OlderScope>> = const { Cell::new(None) };
     /// The message and part of the last `FetchPart` taken (ML-061).
     static PART: Cell<Option<(MessageId, u32)>> = const { Cell::new(None) };
     /// The message of the last `FetchOriginal` taken (ML-063).
@@ -724,6 +727,7 @@ fn fields(
             key,
             label,
             color,
+            first_sync,
         } => (
             "edit-account",
             Some(*request),
@@ -734,6 +738,7 @@ fn fields(
                     "color",
                     color.map_or("none", |color| color.name()).to_owned(),
                 ),
+                ("first-sync", first_sync_text(*first_sync).to_owned()),
             ],
         ),
         Command::SignIn {
@@ -781,6 +786,16 @@ fn fields(
         Command::LoadOlder { folder } => {
             ("load-older", None, vec![("folder", folder.0.to_string())])
         }
+        Command::LoadOlderTo { scope, to } => (
+            "load-older-to",
+            None,
+            vec![("scope", scope_text(*scope)), ("to", older_to_text(*to))],
+        ),
+        Command::StopLoadingOlder { scope } => (
+            "stop-loading-older",
+            None,
+            vec![("scope", scope_text(*scope))],
+        ),
         Command::ApplyRules {
             request,
             folder,
@@ -953,6 +968,9 @@ async fn expect(harness: &Harness, args: &[String]) -> StepResult {
     if let Command::LoadOlder { folder } = &command {
         OLDER.with(|older| older.set(Some(*folder)));
     }
+    if let Command::LoadOlderTo { scope, .. } = &command {
+        OLDER_TO.with(|older| older.set(Some(*scope)));
+    }
     if let Command::FetchPart { message, part } = &command {
         PART.with(|asked| asked.set(Some((*message, *part))));
     }
@@ -975,7 +993,12 @@ async fn expect(harness: &Harness, args: &[String]) -> StepResult {
             _ => None,
         },
         look: match &command {
-            Command::EditAccount { label, color, .. } => Some((label.clone(), *color)),
+            Command::EditAccount {
+                label,
+                color,
+                first_sync,
+                ..
+            } => Some((label.clone(), *color, *first_sync)),
             _ => None,
         },
         folder: match &command {
@@ -1018,6 +1041,9 @@ async fn reply(harness: &Harness, args: &[String], stale: bool) -> StepResult {
         return send_event(harness, &fake, event).await;
     }
     if let Some(event) = older_event(args)? {
+        return send_event(harness, &fake, event).await;
+    }
+    if let Some(event) = older_progress_event(harness, args)? {
         return send_event(harness, &fake, event).await;
     }
     if let Some(event) = download_event(args)? {
@@ -1420,6 +1446,69 @@ fn older_event(args: &[String]) -> Result<Option<Event>, String> {
     }))
 }
 
+/// `older-progress STORED TOTAL running|done|stopped`: `OlderProgress` for the last
+/// `load-older-to` taken: its folder, or its account's Inbox (issue #59).
+fn older_progress_event(harness: &Harness, args: &[String]) -> Result<Option<Event>, String> {
+    let ("older-progress", [stored, total, phase]) = (args[0].as_str(), &args[1..]) else {
+        return Ok(None);
+    };
+    let scope = OLDER_TO
+        .with(Cell::get)
+        .ok_or("no load-older-to to answer; use engine-expect first")?;
+    let mailbox = harness.state.mailbox();
+    let folder = match scope {
+        OlderScope::Folder(folder) => mailbox.folder(folder),
+        OlderScope::Account(account) => mailbox
+            .folders()
+            .into_iter()
+            .find(|folder| folder.account == account && folder.role == FolderRole::Inbox),
+    }
+    .ok_or("the load-older-to's folder isn't in the store")?;
+    let count = |text: &String| {
+        text.parse()
+            .map_err(|_| format!("expected a count, got {text}"))
+    };
+    Ok(Some(Event::OlderProgress {
+        account: folder.account,
+        folder: folder.id,
+        stored: count(stored)?,
+        total: count(total)?,
+        state: match phase.as_str() {
+            "running" => OlderState::Running,
+            "done" => OlderState::Done,
+            "stopped" => OlderState::Stopped,
+            other => return Err(format!("use running, done or stopped, not {other}")),
+        },
+    }))
+}
+
+/// `first-sync`'s values in `edit-account`.
+fn first_sync_text(first_sync: FirstSync) -> &'static str {
+    match first_sync {
+        FirstSync::Recent => "recent",
+        FirstSync::Year => "year",
+        FirstSync::All => "all",
+    }
+}
+
+/// `scope`'s values: `folder:ID`, `account:ID`.
+fn scope_text(scope: OlderScope) -> String {
+    match scope {
+        OlderScope::Folder(folder) => format!("folder:{}", folder.0),
+        OlderScope::Account(account) => format!("account:{}", account.0),
+    }
+}
+
+/// `to`'s values: `all`, or `since:` and the day, local time (`since:2025-12-06`).
+fn older_to_text(to: OlderTo) -> String {
+    match to {
+        OlderTo::All => "all".to_owned(),
+        OlderTo::Since(since) => glib::DateTime::from_unix_local(since)
+            .and_then(|day| day.format("%F"))
+            .map_or_else(|_| format!("since:@{since}"), |day| format!("since:{day}")),
+    }
+}
+
 fn protocol_text(protocol: Protocol) -> &'static str {
     match protocol {
         Protocol::Imap => "imap",
@@ -1523,7 +1612,7 @@ async fn relabel_accounts_file(harness: &Harness, last: &Last) -> StepResult {
         .key
         .clone()
         .ok_or("the last command named no account")?;
-    let (label, color) = last
+    let (label, color, first_sync) = last
         .look
         .clone()
         .ok_or("the last command was no EditAccount")?;
@@ -1532,7 +1621,7 @@ async fn relabel_accounts_file(harness: &Harness, last: &Last) -> StepResult {
         .preferences()
         .ok_or("the settings aren't read yet")?;
     let path = prefs.path(SettingsFile::Accounts);
-    if !sealwax_infrastructure::accounts::relabel(&path, &key, label.as_deref(), color)
+    if !sealwax_infrastructure::accounts::relabel(&path, &key, label.as_deref(), color, first_sync)
         .map_err(|error| format!("accounts.toml: {error}"))?
     {
         return Err(format!("accounts.toml has no account {key}"));
@@ -1543,7 +1632,9 @@ async fn relabel_accounts_file(harness: &Harness, last: &Last) -> StepResult {
             .accounts()
             .into_iter()
             .find(|settings| settings.key == key && settings.label == label);
-        if let Some(settings) = read.filter(|settings| settings.color == color) {
+        if let Some(settings) =
+            read.filter(|settings| settings.color == color && settings.first_sync == first_sync)
+        {
             break settings;
         }
         if started.elapsed() > WAIT_TIMEOUT {

@@ -147,6 +147,7 @@ impl Running {
             signature_html: None,
             identities: Vec::new(),
             pgp: Default::default(),
+            first_sync: Default::default(),
         };
         self.send(Command::AddAccount {
             request: 1,
@@ -665,6 +666,7 @@ async fn a_pop3_accounts_local_folders_change_at_once() {
             signature_html: None,
             identities: Vec::new(),
             pgp: Default::default(),
+            first_sync: Default::default(),
         }],
     });
     let account = run

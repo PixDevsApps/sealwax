@@ -33,7 +33,7 @@ pub(crate) mod view;
 
 pub use account::sync_account;
 pub use folder::sync_folder;
-pub use older::{Older, load_older};
+pub use older::{Older, Target, load_older, load_older_to, older_target};
 
 use super::error::SyncError;
 use sealwax_domain::model::{BlobKey, FolderId, MessageId};

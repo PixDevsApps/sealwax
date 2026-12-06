@@ -254,6 +254,8 @@ pub struct SidebarAccount {
     /// layout can't name (no key), whose "More" keeps its state only while Sealwax runs.
     pub more_open: Option<bool>,
     pub status: AccountStatus,
+    /// How far Load Older Mail… has come in its folders, in per cent, while it runs (issue #59).
+    pub older: Option<u8>,
     /// Its role folders, each with the folders under it; shown in [`FolderRole`] order.
     pub folders: Vec<SidebarFolder>,
     /// Every other folder under no folder the sidebar shows, with the folders under it, under
@@ -262,6 +264,17 @@ pub struct SidebarAccount {
 }
 
 impl SidebarAccount {
+    /// The heading's words: the status, or while older mail loads and nothing needs the user,
+    /// how far it has come.
+    pub fn status_text(&self) -> String {
+        match (self.status, self.older) {
+            (AccountStatus::Synced | AccountStatus::Syncing, Some(percent)) => {
+                tr!("sidebar-status-loading-older", percent = percent)
+            }
+            (status, _) => status.label(),
+        }
+    }
+
     pub fn inbox(&self) -> Option<&SidebarFolder> {
         self.folders
             .iter()
@@ -459,6 +472,9 @@ pub struct Sidebar {
     edit_signature: RefCell<Option<EditAccount>>,
     /// Whether Apply Rules to This Folder applies to a folder key (why not), and what it does.
     apply_rules: RefCell<Option<ApplyRules>>,
+    /// Whether Load Older Mail… and Stop Loading Older Mail apply to a folder's or an account
+    /// heading's key (why not), and what they do (issue #59).
+    older_commands: RefCell<Option<FolderCommands>>,
     /// The saved searches' names, in order.
     searches: RefCell<Vec<String>>,
     /// What running, renaming and removing a saved search do, given its place.
@@ -624,6 +640,7 @@ impl Sidebar {
             edit_rules: RefCell::new(None),
             edit_signature: RefCell::new(None),
             apply_rules: RefCell::new(None),
+            older_commands: RefCell::new(None),
             searches: RefCell::new(Vec::new()),
             search_commands: RefCell::new(None),
             collapsed: RefCell::new(HashSet::new()),
@@ -1004,6 +1021,39 @@ impl Sidebar {
             .replace(Some((Rc::new(applies), Rc::new(activate))));
     }
 
+    /// Adds Load Older Mail… to every folder row's and account heading's menu, Stop Loading
+    /// Older Mail in its place while it runs there (issue #59): `applies` says whether a command
+    /// applies to the folder's or the account's key, or why not; `activate` runs it.
+    pub fn connect_older_commands(
+        &self,
+        applies: impl Fn(ActionId, &str) -> Result<(), String> + 'static,
+        activate: impl Fn(ActionId, &str) + 'static,
+    ) {
+        self.older_commands
+            .replace(Some((Rc::new(applies), Rc::new(activate))));
+    }
+
+    /// Load Older Mail…'s item for the key's menu: Stop Loading Older Mail while it runs there.
+    fn older_item(&self, key: &str, name: &'static str) -> Option<MenuItem> {
+        let (applies, activate) = self.older_commands.borrow().clone()?;
+        let id = if applies(ActionId::StopLoadingOlderMail, key).is_ok() {
+            ActionId::StopLoadingOlderMail
+        } else {
+            ActionId::LoadOlderMail
+        };
+        let key = key.to_owned();
+        Some(MenuItem {
+            name,
+            label: id.title(),
+            why_not: applies(id, &key).err(),
+            // After the closed menu has put the focus back, so the dialog keeps it.
+            activate: Rc::new(move || {
+                let (activate, key) = (activate.clone(), key.clone());
+                glib::idle_add_local_once(move || activate(id, &key));
+            }),
+        })
+    }
+
     /// The saved searches' rows (1.5.0): what a click, Rename… and Remove do.
     pub fn connect_searches(&self, commands: SearchCommands) {
         self.search_commands.replace(Some(commands));
@@ -1153,8 +1203,9 @@ impl Sidebar {
     }
 
     /// A folder row's menu: Empty Trash on the account's `\Trash` alone, then Mark Folder as
-    /// Read, then (not on All Inboxes) New Subfolder…, Rename Folder… and Delete Folder…, each
-    /// insensitive with the reason as its tooltip where it doesn't apply.
+    /// Read, then (not on All Inboxes) New Subfolder…, Rename Folder…, Delete Folder…, Apply
+    /// Rules and Load Older Mail… (or its Stop), each insensitive with the reason as its tooltip
+    /// where it doesn't apply.
     fn show_menu(&self, row: &gtk::ListBoxRow, key: &str) {
         self.close_menu();
         let mut items: Vec<MenuItem> = Vec::new();
@@ -1225,13 +1276,18 @@ impl Sidebar {
                 activate: Rc::new(move || activate(&key)),
             });
         }
+        if key != ALL_INBOXES
+            && let Some(item) = self.older_item(key, "folder-menu-load-older")
+        {
+            items.push(item);
+        }
         if !items.is_empty() {
             self.popup(row, items, "folder-menu");
         }
     }
 
-    /// An account heading's menu: Edit Account, Signature…, Rules… and New Folder… for that
-    /// account.
+    /// An account heading's menu: Edit Account, Signature…, Rules…, New Folder… and Load Older
+    /// Mail… (or its Stop) for that account.
     fn show_account_menu(&self, row: &gtk::ListBoxRow, key: &str) {
         self.close_menu();
         let mut items: Vec<MenuItem> = Vec::new();
@@ -1271,6 +1327,9 @@ impl Sidebar {
                     glib::idle_add_local_once(move || callback(&key));
                 }),
             });
+        }
+        if let Some(item) = self.older_item(key, "account-menu-load-older") {
+            items.push(item);
         }
         if !items.is_empty() {
             self.popup(row, items, "account-menu");
@@ -2090,7 +2149,7 @@ fn header_row(account: &SidebarAccount, collapsed: bool) -> Row {
     }
     content.append(&named(
         classed(
-            gtk::Label::new(Some(&account.status.label())),
+            gtk::Label::new(Some(&account.status_text())),
             &["sw-account-status"],
         ),
         &format!("status-text:{}", account.key),
@@ -2114,14 +2173,14 @@ fn header_row(account: &SidebarAccount, collapsed: bool) -> Row {
         tr!(
             "sidebar-account-label-unread",
             name = account.name.as_str(),
-            status = account.status.label(),
+            status = account.status_text(),
             unread = unread
         )
     } else {
         tr!(
             "sidebar-account-label",
             name = account.name.as_str(),
-            status = account.status.label()
+            status = account.status_text()
         )
     };
     widget.update_property(&[gtk::accessible::Property::Label(&label)]);
@@ -2259,14 +2318,14 @@ fn rail_account(account: &SidebarAccount) -> gtk::Button {
         tr!(
             "sidebar-account-label-unread",
             name = account.name.as_str(),
-            status = account.status.label(),
+            status = account.status_text(),
             unread = unread
         )
     } else {
         tr!(
             "sidebar-account-label",
             name = account.name.as_str(),
-            status = account.status.label()
+            status = account.status_text()
         )
     };
     let target = account
@@ -2325,6 +2384,7 @@ mod tests {
                     collapsed: false,
                     more_open: None,
                     status: AccountStatus::Synced,
+                    older: None,
                     folders: vec![
                         folder("a/trash", "Papirkurv", Some(FolderRole::Trash), 0),
                         folder("a/inbox", "INBOX", Some(FolderRole::Inbox), 12),
@@ -2340,6 +2400,7 @@ mod tests {
                     collapsed: false,
                     more_open: None,
                     status: AccountStatus::Syncing,
+                    older: None,
                     folders: vec![folder("b/inbox", "INBOX", Some(FolderRole::Inbox), 4)],
                     more: vec![],
                 },
