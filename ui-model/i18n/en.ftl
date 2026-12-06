@@ -53,6 +53,8 @@ action-empty-trash = Empty Trash
 action-new-folder = New Folder…
 action-rename-folder = Rename Folder…
 action-delete-folder = Delete Folder…
+action-load-older-mail = Load Older Mail…
+action-stop-loading-older-mail = Stop Loading Older Mail
 action-select = Select
 action-undo = Undo
 action-print = Print…
@@ -534,6 +536,38 @@ pins-unpin = Unpin
 # The menu's name for screen readers.
 message-menu-label = Message menu
 
+## Load Older Mail… (older.rs, issue #59)
+
+older-dialog-heading = Load Older Mail
+# { $folder } is the folder's name.
+older-dialog-body-folder = Sealwax downloads the older mail in { $folder } from the server, in the background: each message's headers and preview, and the whole message when you open it. Stop it from the folder's menu.
+# { $account } is the account's name.
+older-dialog-body-account = Sealwax downloads the older mail in every folder of { $account } that syncs, in the background: each message's headers and preview, and the whole message when you open it. Stop it from the account's menu.
+# A choice, above the day: the mail from the day chosen on.
+older-dialog-since = Back to this day
+# The captions over the day, the month and the year of that day.
+older-dialog-day = Day
+older-dialog-month = Month
+older-dialog-year = Year
+# The other choice: the whole folder.
+older-dialog-all = All mail
+# The dialog's button.
+older-dialog-load = Load
+# A toast once the dialog sent the request.
+older-started = Loading older mail…
+# Toasts when an account's loads end. { $account } is the account's name, { $count } the messages loaded.
+older-done = { $count ->
+    [one] { $account }: { $count } older message loaded
+   *[other] { $account }: { $count } older messages loaded
+}
+older-stopped = { $count ->
+    [one] { $account }: stopped after { $count } older message
+   *[other] { $account }: stopped after { $count } older messages
+}
+# Why the commands don't apply (tooltips).
+older-why-pop3 = A POP3 account's mail is all on this computer
+older-why-not-loading = No older mail is loading here
+
 ## Mail commands: role folder names, toasts, tooltips (triage.rs)
 
 # The names a role folder goes by, wherever Sealwax names one: the sidebar, pickers and toasts.
@@ -860,6 +894,8 @@ sidebar-status-bad-certificate = bad certificate
 sidebar-status-add-again = needs adding again
 sidebar-status-sending-off = sending off
 sidebar-status-quota-full = mailbox full
+# While Load Older Mail… runs (issue #59): { $percent } is how far it has come, 0 to 100.
+sidebar-status-loading-older = older mail { $percent }%
 # The footer's words for the accounts as a whole, after "2 accounts · " (lower case, short).
 sidebar-summary-sign-in = sign-in needed
 sidebar-summary-add-again = adding again needed
@@ -2506,6 +2542,12 @@ setup-edit-account-title-many = Edit an account
 setup-edit-account-body = Sealwax shows the account by this name and colour in the sidebar. The name people see on your mail stays as it is.
 # The caption of the list of accounts to choose from.
 setup-edit-account-choice = Account
+# The caption of the choice of how far back the account's mail reaches (issue #59), and its
+# three choices. A longer choice also brings older mail into the folders already synced.
+setup-edit-account-first-sync = Sync mail from
+setup-edit-account-first-sync-recent = The last 90 days
+setup-edit-account-first-sync-year = The last year
+setup-edit-account-first-sync-all = Everything
 # Notifications. { $title } is the account's name; { $error } the reason.
 setup-edit-account-saved = Saved { $title }
 setup-edit-account-save-failed = Couldn't save { $title }: { $error }

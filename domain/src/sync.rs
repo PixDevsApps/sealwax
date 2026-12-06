@@ -131,6 +131,93 @@ impl Default for Window {
 /// Older messages fetched per `LoadOlder` (the proposal).
 pub const OLDER_BATCH: u32 = 200;
 
+/// Older messages fetched per step of Load Older Mail… (issue #59, ADR-035): larger than a
+/// scroll's batch, small enough that other work on the connection waits only one step.
+pub const OLDER_TO_BATCH: u32 = 500;
+
+/// How far back an account's mail reaches (issue #59, ADR-035): `first_sync` in
+/// `accounts.toml`. A folder's first sync keeps this much; the longer choices also bring the
+/// older mail into folders synced before.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum FirstSync {
+    /// [`Window::DEFAULT`]: 90 days, 200 to 5,000 messages per folder.
+    #[default]
+    Recent,
+    /// A year's mail, however much, and at least 200 messages.
+    Year,
+    /// Everything the server has.
+    All,
+}
+
+impl FirstSync {
+    pub const ALL: [FirstSync; 3] = [FirstSync::Recent, FirstSync::Year, FirstSync::All];
+
+    /// The first-sync window.
+    pub const fn window(self) -> Window {
+        match self {
+            FirstSync::Recent => Window::DEFAULT,
+            FirstSync::Year => Window {
+                days: 365,
+                max: u32::MAX,
+                min: Window::DEFAULT.min,
+            },
+            FirstSync::All => Window::ALL,
+        }
+    }
+
+    /// How far back the folders synced before are filled in, counting back from `now` (Unix
+    /// seconds): `None` for the default, which leaves them as they are.
+    pub fn reach(self, now: i64) -> Option<OlderTo> {
+        match self {
+            FirstSync::Recent => None,
+            FirstSync::Year => Some(OlderTo::Since(self.window().since(now))),
+            FirstSync::All => Some(OlderTo::All),
+        }
+    }
+
+    /// The value in `accounts.toml`.
+    pub const fn name(self) -> &'static str {
+        match self {
+            FirstSync::Recent => "90 days",
+            FirstSync::Year => "1 year",
+            FirstSync::All => "all",
+        }
+    }
+
+    /// A value from `accounts.toml`: the names, case and spaces aside.
+    pub fn from_name(name: &str) -> Option<Self> {
+        let squeezed: String = name
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_ascii_lowercase();
+        Self::ALL
+            .into_iter()
+            .find(|choice| choice.name() == squeezed)
+    }
+}
+
+/// How far back Load Older Mail… goes (issue #59, ADR-035).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum OlderTo {
+    /// Everything that arrived from this moment on (Unix seconds; the server compares dates
+    /// only, in its own time zone).
+    Since(i64),
+    /// The whole folder.
+    All,
+}
+
+impl OlderTo {
+    /// Whether this reaches at least as far back as `other`.
+    pub fn covers(self, other: OlderTo) -> bool {
+        match (self, other) {
+            (OlderTo::All, _) => true,
+            (OlderTo::Since(_), OlderTo::All) => false,
+            (OlderTo::Since(mine), OlderTo::Since(theirs)) => mine <= theirs,
+        }
+    }
+}
+
 /// Where an account's sync stands (ML-048).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SyncStatus {
@@ -262,6 +349,39 @@ mod tests {
         assert_eq!(Window::DEFAULT.floor(&uids, None, 10_001), 9_801);
         assert_eq!(Window::DEFAULT.since(90 * 86_400 + 5), 5);
         assert_eq!(Window::default(), Window::DEFAULT);
+    }
+
+    #[test]
+    fn first_sync_choices_and_their_reach() {
+        assert_eq!(FirstSync::default(), FirstSync::Recent);
+        assert_eq!(FirstSync::Recent.window(), Window::DEFAULT);
+        assert_eq!(FirstSync::All.window(), Window::ALL);
+        let year = FirstSync::Year.window();
+        assert_eq!((year.days, year.max, year.min), (365, u32::MAX, 200));
+        let now = 1_790_000_000;
+        assert_eq!(FirstSync::Recent.reach(now), None);
+        assert_eq!(
+            FirstSync::Year.reach(now),
+            Some(OlderTo::Since(now - 365 * 86_400))
+        );
+        assert_eq!(FirstSync::All.reach(now), Some(OlderTo::All));
+        for choice in FirstSync::ALL {
+            assert_eq!(FirstSync::from_name(choice.name()), Some(choice));
+        }
+        assert_eq!(FirstSync::from_name(" 1   Year "), Some(FirstSync::Year));
+        assert_eq!(FirstSync::from_name("ALL"), Some(FirstSync::All));
+        assert_eq!(FirstSync::from_name("2 years"), None);
+        assert_eq!(FirstSync::from_name(""), None);
+    }
+
+    #[test]
+    fn older_to_covers_what_reaches_less_far() {
+        assert!(OlderTo::All.covers(OlderTo::All));
+        assert!(OlderTo::All.covers(OlderTo::Since(5)));
+        assert!(!OlderTo::Since(5).covers(OlderTo::All));
+        assert!(OlderTo::Since(5).covers(OlderTo::Since(5)));
+        assert!(OlderTo::Since(5).covers(OlderTo::Since(9)));
+        assert!(!OlderTo::Since(9).covers(OlderTo::Since(5)));
     }
 
     #[test]

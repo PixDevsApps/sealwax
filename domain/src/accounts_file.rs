@@ -11,6 +11,7 @@ use crate::account::{
 };
 use crate::address::{is_sendable, looks_like_address, same};
 use crate::settings_file::{FileError, article, did_you_mean, entries, parse_toml};
+use crate::sync::FirstSync;
 use std::fmt;
 use std::net::Ipv6Addr;
 use std::ops::Range;
@@ -20,7 +21,7 @@ use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, Value, value};
 
 pub const ACCOUNTS_FILE: &str = "accounts.toml";
 
-const ACCOUNT_SETTINGS: [&str; 16] = [
+const ACCOUNT_SETTINGS: [&str; 17] = [
     "key",
     "name",
     "label",
@@ -33,6 +34,7 @@ const ACCOUNT_SETTINGS: [&str; 16] = [
     "pgp_sign",
     "pgp_encrypt",
     "pgp_key",
+    "first_sync",
     "imap",
     "pop3",
     "smtp",
@@ -505,6 +507,7 @@ impl Reader<'_> {
         let mut signature = None;
         let mut signature_html = None;
         let mut pgp = PgpSettings::default();
+        let mut first_sync = FirstSync::default();
         let mut identities = Vec::new();
         for (field, value) in entries(table) {
             let field_name = field.get_ref().as_ref();
@@ -644,6 +647,18 @@ impl Reader<'_> {
                         }
                     }
                 }
+                "first_sync" => {
+                    if let Some(text) = self.string("first_sync", value) {
+                        match FirstSync::from_name(&text) {
+                            Some(found) => first_sync = found,
+                            None => self.error(
+                                span,
+                                "first_sync is \"90 days\" (the default), \"1 year\" or \"all\": \
+                                 how far back the account's mail reaches",
+                            ),
+                        }
+                    }
+                }
                 "identity" => identities = self.identities(value),
                 _ if is_secret_name(field_name) => {
                     self.error(field.span(), secret_message(field_name));
@@ -727,6 +742,7 @@ impl Reader<'_> {
                 signature_html,
                 identities,
                 pgp,
+                first_sync,
             },
             key_span,
             address_span,
@@ -1140,6 +1156,9 @@ pub fn entry(account: &AccountSettings) -> String {
     if let Some(color) = account.color {
         table["color"] = value(color.name());
     }
+    if account.first_sync != FirstSync::default() {
+        table["first_sync"] = value(account.first_sync.name());
+    }
     table["username"] = value(&account.username);
     table["auth"] = value(auth_name(account.auth));
     table[protocol_name(account.receive.protocol())] = Item::Table(incoming);
@@ -1274,9 +1293,10 @@ pub fn remove(text: &str, key: &AccountKey) -> Result<Option<String>, EditError>
     Ok(Some(output))
 }
 
-/// `text` with the account `key`'s `label` and `color` set as given, `None` taking the line
-/// out; `None` when the file has no such account. A value already written is replaced in place,
-/// its comment kept; a new one goes after the address (the colour after the label). Everything
+/// `text` with the account `key`'s `label`, `color` and `first_sync` set as given, `None` (the
+/// default, for `first_sync`) taking the line out; `None` when the file has no such account. A
+/// value already written is replaced in place, its comment kept; a new one goes after the address
+/// (the colour after the label, `first_sync` after both). Everything
 /// else stays byte for byte. A file with mistakes, or a label that couldn't be read back, is
 /// refused.
 pub fn relabel(
@@ -1284,6 +1304,7 @@ pub fn relabel(
     key: &AccountKey,
     label: Option<&str>,
     color: Option<AccountColor>,
+    first_sync: FirstSync,
 ) -> Result<Option<String>, EditError> {
     if label.is_some_and(|label| !is_plain_text(label)) {
         return Err(EditError::Account(AccountFault::Label));
@@ -1313,6 +1334,17 @@ pub fn relabel(
         "address"
     };
     set_value(table, "color", color.map(AccountColor::name), after_label);
+    let after_color = if table.contains_key("color") {
+        "color"
+    } else {
+        after_label
+    };
+    set_value(
+        table,
+        "first_sync",
+        (first_sync != FirstSync::default()).then_some(first_sync.name()),
+        after_color,
+    );
     let output = document.to_string();
     let expected: Vec<AccountSettings> = before
         .into_iter()
@@ -1320,6 +1352,7 @@ pub fn relabel(
             if &account.key == key {
                 account.label = label.map(str::to_owned);
                 account.color = color;
+                account.first_sync = first_sync;
             }
             account
         })
@@ -1523,6 +1556,7 @@ mod tests {
             signature_html: None,
             identities: Vec::new(),
             pgp: Default::default(),
+            first_sync: Default::default(),
         }
     }
 
@@ -1741,9 +1775,15 @@ mod tests {
     fn relabel_sets_the_label_and_the_color_after_the_address() {
         let text = format!("# my accounts\n\n{ONE}");
         let work = AccountKey::parse("work").unwrap();
-        let named = relabel(&text, &work, Some("Work"), Some(AccountColor::Sage))
-            .unwrap()
-            .unwrap();
+        let named = relabel(
+            &text,
+            &work,
+            Some("Work"),
+            Some(AccountColor::Sage),
+            FirstSync::Recent,
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(
             named,
             text.replace(
@@ -1757,14 +1797,83 @@ mod tests {
             ("Work", Some(AccountColor::Sage))
         );
         // Changed again: in place; taken out: the file as it was.
-        let renamed = relabel(&named, &work, Some("Jobb"), Some(AccountColor::Teal))
-            .unwrap()
-            .unwrap();
+        let renamed = relabel(
+            &named,
+            &work,
+            Some("Jobb"),
+            Some(AccountColor::Teal),
+            FirstSync::Recent,
+        )
+        .unwrap()
+        .unwrap();
         assert!(
             renamed.contains("label = \"Jobb\"\ncolor = \"teal\"\n"),
             "{renamed}"
         );
-        assert_eq!(relabel(&named, &work, None, None).unwrap().unwrap(), text);
+        assert_eq!(
+            relabel(&named, &work, None, None, FirstSync::Recent)
+                .unwrap()
+                .unwrap(),
+            text
+        );
+    }
+
+    #[test]
+    fn first_sync_is_read_written_and_refused_when_unknown() {
+        let work = AccountKey::parse("work").unwrap();
+        assert_eq!(parse(ONE).unwrap()[0].first_sync, FirstSync::Recent);
+        let year = relabel(ONE, &work, None, None, FirstSync::Year)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            year,
+            ONE.replace(
+                "address = \"ada@example.test\"\n",
+                "address = \"ada@example.test\"\nfirst_sync = \"1 year\"\n"
+            )
+        );
+        assert_eq!(parse(&year).unwrap()[0].first_sync, FirstSync::Year);
+        let colored = relabel(
+            &year,
+            &work,
+            Some("Work"),
+            Some(AccountColor::Sage),
+            FirstSync::All,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(
+            colored.contains("label = \"Work\"\ncolor = \"sage\"\nfirst_sync = \"all\"\n"),
+            "{colored}"
+        );
+        assert_eq!(parse(&colored).unwrap()[0].first_sync, FirstSync::All);
+        assert_eq!(
+            relabel(&year, &work, None, None, FirstSync::Recent)
+                .unwrap()
+                .unwrap(),
+            ONE
+        );
+        let spelled = ONE.replace(
+            "address = \"ada@example.test\"\n",
+            "address = \"ada@example.test\"\nfirst_sync = \"1 Year\"\n",
+        );
+        assert_eq!(parse(&spelled).unwrap()[0].first_sync, FirstSync::Year);
+        let wrong = ONE.replace(
+            "address = \"ada@example.test\"\n",
+            "address = \"ada@example.test\"\nfirst_sync = \"2 years\"\n",
+        );
+        let errors = parse(&wrong).unwrap_err();
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.message.contains("first_sync is \"90 days\"")),
+            "{errors:?}"
+        );
+        let mut account = parse(ONE).unwrap().remove(0);
+        account.first_sync = FirstSync::All;
+        let added = add("", &account).unwrap();
+        assert!(added.contains("first_sync = \"all\"\n"), "{added}");
+        assert_eq!(parse(&added).unwrap(), vec![account]);
     }
 
     #[test]
@@ -1836,16 +1945,28 @@ mod tests {
                     [account.imap]\nhost = \"imap.example.test\"\n\n[account.smtp]\n\
                     host = \"smtp.example.test\"\n";
         let club = AccountKey::parse("club").unwrap();
-        let changed = relabel(text, &AccountKey::parse("work").unwrap(), Some("New"), None)
-            .unwrap()
-            .unwrap();
+        let changed = relabel(
+            text,
+            &AccountKey::parse("work").unwrap(),
+            Some("New"),
+            None,
+            FirstSync::Recent,
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(
             changed,
             text.replace("\"Old\"   # mine", "\"New\"   # mine")
         );
-        let colored = relabel(text, &club, None, Some(AccountColor::Iris))
-            .unwrap()
-            .unwrap();
+        let colored = relabel(
+            text,
+            &club,
+            None,
+            Some(AccountColor::Iris),
+            FirstSync::Recent,
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(
             colored,
             text.replace(
@@ -1860,16 +1981,31 @@ mod tests {
     fn relabel_refuses_what_it_cant_write() {
         let work = AccountKey::parse("work").unwrap();
         assert_eq!(
-            relabel(ONE, &AccountKey::parse("nobody").unwrap(), Some("X"), None),
+            relabel(
+                ONE,
+                &AccountKey::parse("nobody").unwrap(),
+                Some("X"),
+                None,
+                FirstSync::Recent
+            ),
             Ok(None)
         );
-        assert_eq!(relabel("", &work, Some("X"), None), Ok(None));
         assert_eq!(
-            relabel(ONE, &work, Some(" "), None),
+            relabel("", &work, Some("X"), None, FirstSync::Recent),
+            Ok(None)
+        );
+        assert_eq!(
+            relabel(ONE, &work, Some(" "), None, FirstSync::Recent),
             Err(EditError::Account(AccountFault::Label))
         );
         assert!(matches!(
-            relabel(&format!("{ONE}oops = 1\n"), &work, Some("X"), None),
+            relabel(
+                &format!("{ONE}oops = 1\n"),
+                &work,
+                Some("X"),
+                None,
+                FirstSync::Recent
+            ),
             Err(EditError::Invalid(_))
         ));
     }

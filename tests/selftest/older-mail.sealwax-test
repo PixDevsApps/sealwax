@@ -1,0 +1,103 @@
+# Load Older Mail… (issue #59, ADR-035) on a scripted engine: from the palette on the folder
+# shown, a dialog asks how far back (a day, a year back at first, or all mail) and sends
+# LoadOlderTo; Cancel sends nothing. The account's heading shows how far it has come in place of
+# its status word, Stop Loading Older Mail applies only while it runs, and a toast says how it
+# ended. The folder row's and the account heading's menus offer it too, the account's for every
+# folder that syncs, with Stop in its place while it runs. Every name and message is fictional.
+# Run: tools/headless.sh 82 target/debug/sealwax-selftest --self-test tests/selftest/older-mail.sealwax-test
+
+desktop tiling
+resize 1440 900
+theme matte-black
+engine-attach
+triage-account Work work
+mail-add Work:INBOX 10m "Ukesrapport" "from=Ingrid Solberg"
+folder inbox Work
+engine-expect folder-opened
+
+# On the folder shown: Load applies, Stop doesn't until something loads.
+assert-action-enabled win.load-older-mail true
+assert-action-enabled win.stop-loading-older-mail false
+assert-label status-text:account-1 synced
+
+# The dialog: a day a year back, chosen, each part named for screen readers; Cancel sends
+# nothing (the list may ask for older mail by itself).
+action win.load-older-mail
+wait-until assert-dialog "Load Older Mail"
+assert-response load-older load default
+assert-accessible-state load-older-since checked true
+assert-accessible-state load-older-all checked false
+assert-accessible-name load-older-day Day
+assert-accessible-name load-older-month Month
+assert-accessible-name load-older-year Year
+assert-accessible dialog
+screenshot $DIR/../../.local/selftest/load-older.png
+setup-respond load-older cancel
+engine-expect none but load-older,folder-opened
+
+# All mail: the whole folder, then the progress in the account's heading.
+action win.load-older-mail
+wait-until assert-dialog "Load Older Mail"
+focus load-older-all
+key space
+assert-accessible-state load-older-all checked true
+assert-accessible-state load-older-since checked false
+setup-respond load-older load
+engine-expect load-older-to to=all
+assert-toast "Loading older mail…"
+setup-dismiss-toasts
+engine-reply older-progress 0 0 running
+wait-until assert-label status-text:account-1 "older mail 0%"
+engine-reply older-progress 500 2000 running
+wait-until assert-label status-text:account-1 "older mail 25%"
+assert-action-enabled win.load-older-mail true
+assert-action-enabled win.stop-loading-older-mail true
+
+# Stop: the engine's answer ends it, the heading says synced again, a toast says how far it got.
+action win.stop-loading-older-mail
+engine-expect stop-loading-older
+engine-reply older-progress 700 2000 stopped
+assert-toast "Work: stopped after 700 older messages"
+wait-until assert-label status-text:account-1 synced
+assert-action-enabled win.stop-loading-older-mail false
+setup-dismiss-toasts
+
+# Back to a day, from the folder row's menu: the day as the calendar has it.
+sidebar-menu Work:INBOX
+assert-shown folder-menu-load-older true
+sidebar-menu-click folder-menu-load-older
+wait-until assert-dialog "Load Older Mail"
+setup-respond load-older load
+engine-expect load-older-to
+setup-dismiss-toasts
+engine-reply older-progress 0 0 running
+wait-until assert-label status-text:account-1 "older mail 0%"
+
+# While it runs the menus offer Stop in its place.
+sidebar-menu Work:INBOX
+assert-shown folder-menu-load-older true
+assert-label folder-menu-load-older "Stop Loading Older Mail"
+key Escape
+account-menu account-1
+assert-label account-menu-load-older "Stop Loading Older Mail"
+key Escape
+
+# Done: a toast with what came in.
+engine-reply older-progress 300 300 done
+assert-toast "Work: 300 older messages loaded"
+wait-until assert-label status-text:account-1 synced
+setup-dismiss-toasts
+
+# The account's heading: every folder of the account that syncs.
+account-menu account-1
+assert-label account-menu-load-older "Load Older Mail…"
+sidebar-menu-click account-menu-load-older
+wait-until assert-dialog "Load Older Mail"
+setup-respond load-older load
+engine-expect load-older-to scope=account:1
+setup-dismiss-toasts
+engine-reply older-progress 1 2 running
+wait-until assert-label status-text:account-1 "older mail 50%"
+engine-reply older-progress 2 2 done
+assert-toast "Work: 2 older messages loaded"
+wait-until assert-label status-text:account-1 synced

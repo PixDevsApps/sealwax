@@ -2,7 +2,8 @@
 //! network beyond 127.0.0.1): new mail through IDLE, NOOP before IDLE, the STATUS backstop,
 //! IDLE issued again, backoff and its reset (also after an IDLE connection that ran well), INBOX
 //! polled while the IDLE connection waits, `Reconnect` after silently dead connections,
-//! statuses, `FolderOpened`, `LoadOlder`, bodies beside the actor, two accounts at once,
+//! statuses, `FolderOpened`, `LoadOlder`, `LoadOlderTo` and its stop, a longer `first_sync`
+//! filling in the folders synced before, bodies beside the actor, two accounts at once,
 //! throttled progress, a quick stop, Refresh's `CheckMail` and a message whose headers can't be
 //! read (issue #20). Timings are short real durations: the store answers
 //! from its own threads, so paused tokio time would jump past them.
@@ -13,7 +14,9 @@ use fake::{Fake, Flavor, Garble, NOW};
 use sealwax_domain::account::{AccountKey, AccountSettings, AuthMethod, LoginFailure};
 use sealwax_domain::config::Storage;
 use sealwax_domain::model::{AccountId, FolderId, MessageId};
-use sealwax_engine::api::{BodyError, Command, Event, Password, SyncStatus};
+use sealwax_engine::api::{
+    BodyError, Command, Event, FirstSync, OlderScope, OlderState, OlderTo, Password, SyncStatus,
+};
 use sealwax_engine::autoconfig::DetectOptions;
 use sealwax_engine::imap::SyncOptions;
 use sealwax_engine::net::Trust;
@@ -147,22 +150,7 @@ impl Running {
     /// Adds an account on `fake` (whose trust the engine needs) and waits for its first
     /// "synced".
     async fn add(&mut self, fake: &Fake, request: u64, name: &str) -> AccountId {
-        let settings = AccountSettings {
-            key: AccountKey::unassigned(),
-            name: name.into(),
-            label: None,
-            color: None,
-            address: format!("{name}@example.test"),
-            incoming: fake.endpoint(),
-            receive: sealwax_domain::account::Receive::Imap,
-            smtp: fake.endpoint(),
-            username: format!("{name}@example.test"),
-            auth: AuthMethod::Password,
-            signature: None,
-            signature_html: None,
-            identities: Vec::new(),
-            pgp: Default::default(),
-        };
+        let settings = settings(fake, name);
         self.send(Command::AddAccount {
             request,
             settings,
@@ -180,6 +168,29 @@ impl Running {
             .await;
         assert_eq!(self.status(account).await, SyncStatus::Synced);
         account
+    }
+
+    /// Where Load Older Mail… stands in `folder`, each `OlderProgress` until it ends.
+    async fn older_progress(&mut self, folder: FolderId) -> Vec<(u32, u32, OlderState)> {
+        let mut seen = Vec::new();
+        loop {
+            let step = self
+                .event(WAIT, |event| match event {
+                    Event::OlderProgress {
+                        folder: id,
+                        stored,
+                        total,
+                        state,
+                        ..
+                    } if *id == folder => Some((*stored, *total, *state)),
+                    _ => None,
+                })
+                .await;
+            seen.push(step);
+            if step.2 != OlderState::Running {
+                return seen;
+            }
+        }
     }
 
     async fn folder(&self, account: AccountId, name: &str) -> FolderId {
@@ -251,6 +262,27 @@ async fn fake(flavor: Flavor) -> Fake {
 }
 
 /// The engine, trusting exactly the fake's throwaway CA.
+/// A new account's settings on the fake server, its key not yet assigned.
+fn settings(fake: &Fake, name: &str) -> AccountSettings {
+    AccountSettings {
+        key: AccountKey::unassigned(),
+        name: name.into(),
+        label: None,
+        color: None,
+        address: format!("{name}@example.test"),
+        incoming: fake.endpoint(),
+        receive: sealwax_domain::account::Receive::Imap,
+        smtp: fake.endpoint(),
+        username: format!("{name}@example.test"),
+        auth: AuthMethod::Password,
+        signature: None,
+        signature_html: None,
+        identities: Vec::new(),
+        pgp: Default::default(),
+        first_sync: Default::default(),
+    }
+}
+
 fn running(fake: &Fake, sync: SyncConfig) -> Running {
     Running::start(sync, fake.trust.clone())
 }
@@ -476,6 +508,7 @@ async fn failed_connections_back_off_and_reconnect_tries_at_once() {
             signature_html: None,
             identities: Vec::new(),
             pgp: Default::default(),
+            first_sync: Default::default(),
         },
         password: Password::new("fake-password".into()),
         sign_in: None,
@@ -801,6 +834,173 @@ async fn older_mail_loads_through_the_actor() {
     assert_eq!(run.count(inbox).await, 500);
 }
 
+/// Load Older Mail… (issue #59, ADR-035): an account's folders load back to the day asked for,
+/// a step at a time with their progress, and the folder's end answers the list too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn older_mail_loads_back_to_a_day_through_the_actor() {
+    let fake = Fake::start(Flavor::Qresync).await;
+    {
+        let mut world = fake.world();
+        world.create("INBOX", &[]);
+        // UIDs 1-200 are 400 days old, 201-1200 200 days, 1201-1700 ten days.
+        world.append_many("INBOX", 1_700, |n| match n {
+            0..200 => 400,
+            200..1_200 => 200,
+            _ => 10,
+        });
+    }
+    let mut run = running(&fake, config());
+    let account = run.add(&fake, 1, "older-to").await;
+    let inbox = run.folder(account, "INBOX").await;
+    assert_eq!(run.count(inbox).await, 500);
+    run.send(Command::LoadOlderTo {
+        scope: OlderScope::Account(account),
+        to: OlderTo::Since(NOW - 300 * 86_400),
+    });
+    let steps = run.older_progress(inbox).await;
+    assert_eq!(
+        steps,
+        [
+            (0, 0, OlderState::Running),
+            (500, 1_000, OlderState::Running),
+            (1_000, 1_000, OlderState::Done)
+        ]
+    );
+    assert_eq!(run.count(inbox).await, 1_500);
+
+    run.send(Command::LoadOlderTo {
+        scope: OlderScope::Folder(inbox),
+        to: OlderTo::All,
+    });
+    let steps = run.older_progress(inbox).await;
+    assert_eq!(steps.last(), Some(&(200, 200, OlderState::Done)));
+    assert!(run.seen.iter().any(|event| matches!(
+        event,
+        Event::OlderLoaded {
+            folder,
+            complete: true,
+            ..
+        } if *folder == inbox
+    )));
+    assert_eq!(run.count(inbox).await, 1_700);
+    // A whole account with nothing older left: no folder to load, done at once.
+    run.send(Command::LoadOlderTo {
+        scope: OlderScope::Account(account),
+        to: OlderTo::All,
+    });
+    let answer = run
+        .event(WAIT, |event| match event {
+            Event::OlderProgress {
+                account: of,
+                folder,
+                stored,
+                total,
+                state,
+            } if *of == account => Some((*folder, *stored, *total, *state)),
+            _ => None,
+        })
+        .await;
+    assert_eq!(answer, (FolderId::default(), 0, 0, OlderState::Done));
+    run.send(Command::LoadOlderTo {
+        scope: OlderScope::Folder(inbox),
+        to: OlderTo::All,
+    });
+    let steps = run.older_progress(inbox).await;
+    assert_eq!(
+        steps,
+        [(0, 0, OlderState::Running), (0, 0, OlderState::Done)]
+    );
+    assert_eq!(
+        run.store.check().recv().await.unwrap(),
+        Vec::<String>::new()
+    );
+}
+
+/// Stop Loading Older Mail ends a folder's load between two steps; what came in stays.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stop_loading_older_mail_keeps_what_came_in() {
+    let fake = Fake::start(Flavor::Qresync).await;
+    {
+        let mut world = fake.world();
+        world.create("INBOX", &[]);
+        world.append_many("INBOX", 10_500, |n| if n < 10_000 { 200 } else { 10 });
+    }
+    let mut run = running(&fake, config());
+    let account = run.add(&fake, 1, "older-stop").await;
+    let inbox = run.folder(account, "INBOX").await;
+    assert_eq!(run.count(inbox).await, 500);
+    run.send(Command::LoadOlderTo {
+        scope: OlderScope::Folder(inbox),
+        to: OlderTo::All,
+    });
+    let first = run
+        .event(WAIT, |event| match event {
+            Event::OlderProgress {
+                folder,
+                stored,
+                state: OlderState::Running,
+                ..
+            } if *folder == inbox && *stored > 0 => Some(*stored),
+            _ => None,
+        })
+        .await;
+    assert_eq!(first, 500);
+    run.send(Command::StopLoadingOlder {
+        scope: OlderScope::Folder(inbox),
+    });
+    let steps = run.older_progress(inbox).await;
+    let &(stored, total, state) = steps.last().unwrap();
+    assert_eq!((total, state), (10_000, OlderState::Stopped), "{steps:?}");
+    assert!(stored < total, "{steps:?}");
+    assert_eq!(run.count(inbox).await, 500 + stored);
+}
+
+/// `first_sync = "1 year"` (issue #59): an account whose folders synced with the default window
+/// fills them in back a year after its first account pass under the new setting.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_longer_first_sync_fills_in_the_folders_synced_before() {
+    let fake = Fake::start(Flavor::Qresync).await;
+    {
+        let mut world = fake.world();
+        world.create("INBOX", &[]);
+        // UIDs 1-300 are 400 days old, 301-700 200 days, 701-1000 ten days.
+        world.append_many("INBOX", 1_000, |n| match n {
+            0..300 => 400,
+            300..700 => 200,
+            _ => 10,
+        });
+    }
+    let mut run = running(&fake, config());
+    let account = run.add(&fake, 1, "reach").await;
+    let inbox = run.folder(account, "INBOX").await;
+    assert_eq!(run.count(inbox).await, 300);
+    let key = run
+        .store
+        .accounts()
+        .recv()
+        .await
+        .unwrap()
+        .value
+        .into_iter()
+        .find(|known| known.id == account)
+        .and_then(|known| known.key)
+        .unwrap();
+    run.send(Command::Accounts {
+        accounts: vec![AccountSettings {
+            key,
+            first_sync: FirstSync::Year,
+            ..settings(&fake, "reach")
+        }],
+    });
+    let steps = run.older_progress(inbox).await;
+    assert_eq!(
+        steps.last(),
+        Some(&(400, 400, OlderState::Done)),
+        "{steps:?}"
+    );
+    assert_eq!(run.count(inbox).await, 700);
+}
+
 /// The M3 gate's decision (2026-10-06): a windowed INBOX under IDLE shows the server's counts.
 /// New mail counts at once through IDLE; a change below the floor shows with the next account
 /// pass's STATUS; older mail moves into the store without changing them.
@@ -978,6 +1178,7 @@ async fn two_accounts_sync_at_once_and_the_engine_stops_quickly() {
                 signature_html: None,
                 identities: Vec::new(),
                 pgp: Default::default(),
+                first_sync: Default::default(),
             },
             password: Password::new("fake-password".into()),
             sign_in: None,

@@ -134,7 +134,7 @@ What a POP3 account does:
 - **Add Account** (main menu, palette) adds another account. **All Inboxes** at the top of the sidebar shows the Inboxes of every account together.
 - **Remove Account** (main menu, palette) asks which account and whether, then deletes the account's mail stored on this computer, its password or token in the keyring and its entry in `accounts.toml`. For an IMAP account the mail on the server stays.
 - **Editing `accounts.toml` by hand:** an account whose entry you delete by hand is only detached: it stops syncing and leaves the sidebar, but its local mail and its password stay until the entry comes back or you remove the account in Sealwax.
-- **Edit Account** (main menu, palette, or a right click on the account's heading in the sidebar) changes what Sealwax calls the account and its colour: **Account name** (empty shows the address) and **Colour**, then **Save**. The name people see on your mail stays. Sealwax writes them as `label` and `color` on the account's entry in `accounts.toml` ([below](#accountstoml)), which you can also edit by hand; the sidebar follows as soon as the file is saved.
+- **Edit Account** (main menu, palette, or a right click on the account's heading in the sidebar) changes what Sealwax calls the account and its colour: **Account name** (empty shows the address) and **Colour**, and, for an IMAP account, how far back its mail reaches: **Sync mail from** 90 days (the default), 1 year or All mail ([Older mail](#older-mail)); then **Save**. The name people see on your mail stays. Sealwax writes them as `label`, `color` and `first_sync` on the account's entry in `accounts.toml` ([below](#accountstoml)), which you can also edit by hand; the sidebar follows as soon as the file is saved.
 - **A password that stops working** (you changed it, or revoked an app password): a banner says the account "needs you to sign in again", with **Type the password again**. The assistant opens at the password; Sealwax checks the new one on both servers before it keeps it ("Password accepted for …").
 
 ## The window
@@ -161,11 +161,24 @@ The layout follows the window's width, so it works tiled:
 
 On Hyprland the window has no title bar; on other desktops the window controls sit at the ends of the pane bars.
 
-**Account status.** Each account's heading has its name (the account name you gave it, else its address), a dot and a word: synced, syncing…, offline, sending off, mailbox full, needs sign-in, needs adding again or bad certificate. An account with a colour shows its name and its synced dot in that colour; a dot that warns stays the warning's colour. A state that needs you shows as a **banner** across the top of the window, the most important first: no keyring, a certificate that no longer verifies, a sign-in or password needed, an account to add again, sending turned off, a message that may have been sent, a full mailbox, offline. Short results (archived, sent, saved) show as **toasts** at the bottom.
+**Account status.** Each account's heading has its name (the account name you gave it, else its address), a dot and a word: synced, syncing…, offline, sending off, mailbox full, needs sign-in, needs adding again or bad certificate; while older mail loads, "older mail 25%" in place of synced. An account with a colour shows its name and its synced dot in that colour; a dot that warns stays the warning's colour. A state that needs you shows as a **banner** across the top of the window, the most important first: no keyring, a certificate that no longer verifies, a sign-in or password needed, an account to add again, sending turned off, a message that may have been sent, a full mailbox, offline. Short results (archived, sent, saved) show as **toasts** at the bottom.
 
-**What syncs.** Sealwax keeps a copy of your mail on this computer, so the list shows at once and works offline. New mail in the Inbox arrives as soon as the server reports it (IMAP IDLE); the account's other folders are checked every couple of minutes, and **Refresh** (F5, Ctrl+Alt+R or the main menu) checks every account now. A folder's first sync keeps its last 90 days of mail (at least 200 messages, at most 5,000); scroll to the end of the list, grouped or not, to load older messages, 200 at a time ("Loading older messages…"). Inbox, Sent, Drafts, Archive, Junk and Trash sync by themselves; another folder syncs once you have opened it. The unread counts are the server's, including mail older than what the list holds.
+**What syncs.** Sealwax keeps a copy of your mail on this computer, so the list shows at once and works offline. New mail in the Inbox arrives as soon as the server reports it (IMAP IDLE); the account's other folders are checked every couple of minutes, and **Refresh** (F5, Ctrl+Alt+R or the main menu) checks every account now. A folder's first sync keeps its last 90 days of mail (at least 200 messages, at most 5,000), or what the account's **Sync mail from** says (a year, or all mail: Edit Account, `first_sync` in [accounts.toml](#accountstoml)); scroll to the end of the list, grouped or not, to load older messages, 200 at a time ("Loading older messages…"), or use **Load Older Mail…** ([below](#older-mail)) to go further back. Inbox, Sent, Drafts, Archive, Junk and Trash sync by themselves; another folder syncs once you have opened it. The unread counts are the server's, including mail older than what the list holds.
 
 **The command palette** (F1 or Ctrl+Shift+P) lists every command that is available right now; type to filter, Enter runs the selected one, Escape closes it. **Keyboard Shortcuts** (`?`, `h` or Ctrl+?) lists every key and where it works.
+
+### Older mail
+
+**Load Older Mail…** brings a folder's older mail onto this computer, back to a day or all of it, so the list shows it and search finds it. Right-click a folder in the sidebar (or press Menu or Shift+F10 on it) for that folder, right-click an account's heading for every folder of the account that has synced, or choose it in the palette for the folder the list shows. Choose **Back to this day** (a year back at first; set the day, the month and the year) or **All mail**, then **Load**.
+
+- It loads in the background, the same way as scrolling to the end of the list: each message's headers and preview, and the whole message when you open it. Sealwax's other work (new mail, the folder you open, sending) goes first.
+- The account's heading shows how far it has come ("older mail 25%"), and a toast says when it is done: "Work: 300 older messages loaded".
+- **Stop Loading Older Mail** (in the same menus while it runs, and the palette) stops it; what has come in stays. Quitting Sealwax, or a change to the account (in Edit Account or its entry in `accounts.toml`), stops it too; choose Load Older Mail… again to go on from where it stopped.
+- It loads only while the account is connected; a lost connection picks it up again when the account reconnects.
+- A POP3 account has all its mail on this computer already, so the command doesn't apply there. Gmail's All Mail is left out of an account's load, since it holds the other folders' mail again; load it from its own menu.
+- Neither command has a key; `keys.toml` can give them one (`load-older-mail`, `stop-loading-older-mail`).
+
+To have more mail from the start, set the account's **Sync mail from** in Edit Account: **90 days** (the default), **1 year** or **All mail**. Folders that synced before fill in back to the new choice in the background, with the same progress.
 
 ## Reading mail
 
@@ -252,6 +265,7 @@ A toast says how it went. Sealwax remembers whom you unsubscribed from, and the 
 | Mark as Read, Mark as Unread | Shift+I, Shift+U | |
 | Mark Folder as Read | — | A right-click on a folder in the sidebar (or Menu, or Shift+F10), or the palette |
 | Empty Trash | — | A right-click on an account's Trash folder in the sidebar (or Menu, or Shift+F10); it is that folder's menu's first item, and it is on no other |
+| Load Older Mail…, Stop Loading Older Mail | — | A right-click on a folder or an account's heading in the sidebar, or the palette ([Older mail](#older-mail)) |
 | Undo | `z`, Ctrl+Z | Undoes the last action |
 
 The same commands are buttons in the reader's toolbar, and hovering a row shows archive, delete and star for that row. A button that doesn't apply says why in its tooltip ("already archived", "the account has no Junk folder").
@@ -476,6 +490,8 @@ The full keymap, with each command's name in `keys.toml` (a test keeps this tabl
 | Messages | New Folder… | — |  | `new-folder` |
 | Messages | Rename Folder… | — |  | `rename-folder` |
 | Messages | Delete Folder… | — |  | `delete-folder` |
+| Messages | Load Older Mail… | — |  | `load-older-mail` |
+| Messages | Stop Loading Older Mail | — |  | `stop-loading-older-mail` |
 | Messages | Select | x, Space | list | `select` |
 | Messages | Undo | z, Ctrl+Z | list and reader | `undo` |
 | Messages | Print… | Ctrl+P | list and reader | `print` |
@@ -708,6 +724,7 @@ address = "board@example.com"
 | | `address` | — (required) | The account's email address |
 | | `label` | the address | What Sealwax calls the account: the sidebar, banners and menus |
 | | `color` | none | The account's colour in the sidebar: `"rose"`, `"clay"`, `"olive"`, `"sage"`, `"teal"`, `"slate"`, `"iris"` or `"mauve"`. Each is a fixed hue whose lightness Sealwax sets so it reads on your theme, light or dark |
+| | `first_sync` | `"90 days"` | How far back the account's folders reach when they first sync: `"90 days"` (200 to 5,000 messages per folder), `"1 year"` (at least 200, however many a year holds) or `"all"`. A longer choice fills in the folders synced before ([Older mail](#older-mail)). Not for POP3 |
 | | `username` | the address | The login name, when it isn't the address |
 | | `auth` | `"password"` | `"password"` (a password or app password, kept in the keyring) or `"microsoft"` (Sign in with Microsoft) |
 | | `signature` | none | Plain text put under your messages after a `-- ` line; at most 10,000 characters |
@@ -827,7 +844,7 @@ The folders follow `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG
 - **"<account> must be added again"** or **"This account's server isn't Microsoft's"** A Microsoft account added with Sealwax 1.0.2 or earlier can have a server saved that isn't one of Microsoft's, and Sealwax gives your Microsoft sign-in only to Microsoft's servers, so the account doesn't connect. Remove it (Remove Account) and add it again: Sealwax then uses the servers your sign-in is checked on.
 - **"A message may have been sent"** See [Sending](#writing-mail).
 - **A message is in your webmail but not in Sealwax.** If the server's description of a message is one Sealwax can't read, Sealwax leaves that message out so the rest of the folder and new mail still arrive; the log says "a message's headers couldn't be read". Read that message in your webmail. Sealwax tries it again the next time it starts.
-- **Old mail is missing.** The first sync keeps the last 90 days of each folder; scroll to the end of the list to load older mail.
+- **Old mail is missing.** The first sync keeps the last 90 days of each folder; scroll to the end of the list to load older mail, or use **Load Older Mail…** on the folder's or the account's menu to load back to a day or all of it ([Older mail](#older-mail)).
 - **Search misses a message** you know is there: in all folders, Trash and Junk are left out; a message whose text isn't downloaded is found by its headers and preview only. **Rebuild Search Index** (palette) indexes the stored mail again.
 - **Closing the window didn't quit Sealwax.** That is background mode: Ctrl+Q quits ([above](#notifications-and-background-mode)).
 - **After an update, Sealwax still behaves like the old version.** The old one is still running in the background: quit it with Ctrl+Q (or `pkill -TERM -x sealwax`) and start Sealwax again.

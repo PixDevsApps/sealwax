@@ -849,6 +849,7 @@ impl AppState {
         search::install(self);
         updates::install(self);
         crate::rules::install(self);
+        crate::older::install(self);
         background::install(app, self);
         if let Some(options) = self.config.engine.clone() {
             let ready = self.mailbox.wait_ready();
@@ -1330,6 +1331,7 @@ impl AppState {
         crate::go_to::install(self, &win_actions);
         crate::saved_searches::install(self, &win_actions);
         crate::folders::install(self, window, &win_actions);
+        crate::older::install_window(self, window, &win_actions);
         crate::rules::install_window(self, window, &win_actions);
         crate::unsubscribe::install_window(self, &win_actions);
         crate::pins::install_window(self, &win_actions);
@@ -2128,6 +2130,7 @@ impl AppState {
         actions.set_applies(ActionId::Undo, undo);
         compose_actions::refresh(actions, &list, &targets, &folders);
         crate::folders::refresh(self, actions);
+        crate::older::refresh(self, actions);
         crate::rules::refresh(self, actions);
         actions.set_applies(
             ActionId::Unsubscribe,
@@ -2608,6 +2611,11 @@ impl AppState {
                     address: settings.address.clone(),
                     label: settings.label.clone(),
                     color: settings.color,
+                    first_sync: settings.first_sync,
+                    pop3: matches!(
+                        settings.receive,
+                        sealwax_domain::account::Receive::Pop3(_)
+                    ),
                 })
             })
             .collect()

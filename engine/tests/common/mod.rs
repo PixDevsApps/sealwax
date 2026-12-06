@@ -97,6 +97,7 @@ pub fn settings(imap: Endpoint, smtp: Endpoint, username: &str) -> AccountSettin
         signature_html: None,
         identities: Vec::new(),
         pgp: Default::default(),
+        first_sync: Default::default(),
     }
 }
 

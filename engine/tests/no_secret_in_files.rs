@@ -135,6 +135,7 @@ fn settings(address: &str) -> AccountSettings {
         signature_html: None,
         identities: Vec::new(),
         pgp: Default::default(),
+        first_sync: Default::default(),
     }
 }
 
@@ -367,6 +368,7 @@ async fn no_token_reaches_a_file_or_a_log() {
                 signature_html: None,
                 identities: Vec::new(),
                 pgp: Default::default(),
+                first_sync: Default::default(),
             },
             password: Password::new(String::new()),
             sign_in: Some(1),

@@ -10,6 +10,7 @@ use crate::xdg::{SealwaxDirs, ensure_private_dir};
 use sealwax_domain::account::{AccountColor, AccountKey, AccountSettings};
 use sealwax_domain::accounts_file::{self, AccountFault, EditError};
 use sealwax_domain::config::FileError;
+use sealwax_domain::sync::FirstSync;
 use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::{self, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -105,16 +106,17 @@ pub fn remove(path: &Path, key: &AccountKey) -> Result<bool, AccountsFileError> 
     })
 }
 
-/// Sets the label and the colour of the account with `key` in `path` (`None` takes the line
-/// out); false when the file doesn't list it.
+/// Sets the label, the colour and how far back the mail reaches of the account with `key` in
+/// `path` (`None` and the default take the line out); false when the file doesn't list it.
 pub fn relabel(
     path: &Path,
     key: &AccountKey,
     label: Option<&str>,
     color: Option<AccountColor>,
+    first_sync: FirstSync,
 ) -> Result<bool, AccountsFileError> {
     edit(path, |text| match text {
-        Some(text) => accounts_file::relabel(text, key, label, color),
+        Some(text) => accounts_file::relabel(text, key, label, color, first_sync),
         None => Ok(None),
     })
 }
@@ -350,6 +352,7 @@ mod tests {
             signature_html: None,
             identities: Vec::new(),
             pgp: Default::default(),
+            first_sync: Default::default(),
         }
     }
 
@@ -403,14 +406,23 @@ mod tests {
         let root = scratch();
         let path = SealwaxDirs::under(root.path()).accounts_file();
         let work = AccountKey::parse("work").unwrap();
-        assert!(!relabel(&path, &work, Some("Work"), None).unwrap());
+        assert!(!relabel(&path, &work, Some("Work"), None, FirstSync::Recent).unwrap());
         assert!(
             !path.exists(),
             "no file is made for an account that isn't there"
         );
         add(&path, &account("work", "work@example.test")).unwrap();
         add(&path, &account("home", "home@example.test")).unwrap();
-        assert!(relabel(&path, &work, Some("Work"), Some(AccountColor::Slate)).unwrap());
+        assert!(
+            relabel(
+                &path,
+                &work,
+                Some("Work"),
+                Some(AccountColor::Slate),
+                FirstSync::Recent
+            )
+            .unwrap()
+        );
         assert_eq!(mode(&path), 0o600);
         let accounts = read(&path).unwrap();
         assert_eq!(
@@ -421,9 +433,18 @@ mod tests {
             (accounts[1].title(), accounts[1].color),
             ("home@example.test", None)
         );
-        assert!(relabel(&path, &work, None, None).unwrap());
+        assert!(relabel(&path, &work, None, None, FirstSync::Recent).unwrap());
         assert_eq!(read(&path).unwrap()[0].title(), "work@example.test");
-        assert!(!relabel(&path, &AccountKey::parse("gone").unwrap(), Some("X"), None).unwrap());
+        assert!(
+            !relabel(
+                &path,
+                &AccountKey::parse("gone").unwrap(),
+                Some("X"),
+                None,
+                FirstSync::Recent
+            )
+            .unwrap()
+        );
     }
 
     #[test]

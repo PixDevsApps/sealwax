@@ -23,7 +23,7 @@ use super::{
     Control, Handle, Interrupt, Jitter, Signal, Status, backoff_delay, discard, halts, interrupted,
     race, spawn_supervised,
 };
-use crate::api::{Event, SyncStatus};
+use crate::api::{Event, OlderScope, OlderState, SyncStatus};
 use crate::imap::Progress;
 use crate::pop3::{self, Busy, Credentials, Expire, Listing, Mailbox, Pop3Error};
 use crate::service::{Shared, password, tls};
@@ -406,6 +406,17 @@ impl<C: Connect> Passes<C> {
                 fetched: 0,
                 complete: true,
             }),
+            Control::OlderTo {
+                scope: OlderScope::Folder(folder),
+                ..
+            } => self.shared.send(Event::OlderProgress {
+                account: self.account,
+                folder,
+                stored: 0,
+                total: 0,
+                state: OlderState::Done,
+            }),
+            Control::OlderTo { .. } | Control::StopOlder(_) => {}
             Control::Outbox => self.wake.notify_one(),
             // Local folders change at once, beside the passes.
             Control::Folder(job) => {

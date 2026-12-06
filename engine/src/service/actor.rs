@@ -28,15 +28,16 @@
 //! with the account shown offline meanwhile ([`supervise`]); one that was stopped stays stopped.
 
 use super::{Shared, bodies, log_in_with_password, log_in_with_token};
-use crate::api::{Event, FolderChange, FolderError, RequestId, SyncStatus};
+use crate::api::{Event, FolderChange, FolderError, OlderScope, OlderState, RequestId, SyncStatus};
 use crate::imap::{
     self, Arrived, ConnectOptions, Connection, Elsewhere, FolderLocks, Idled, ImapError, Progress,
-    Stop, SyncError, SyncOptions, SyncReport, Unreadable,
+    Stop, SyncError, SyncOptions, SyncReport, Target, Unreadable,
 };
 use crate::smtp::submit::Timeouts;
 use futures_util::FutureExt;
 use sealwax_domain::account::{AccountSettings, AuthMethod, LoginFailure};
 use sealwax_domain::model::{AccountId, BlobKey, FolderId, FolderRole};
+use sealwax_domain::sync::{FirstSync, OLDER_TO_BATCH, OlderTo};
 use std::collections::{HashMap, VecDeque};
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
@@ -136,6 +137,10 @@ pub(super) enum Control {
     Opened(Option<FolderId>),
     /// `LoadOlder` for one of this account's folders.
     Older(FolderId),
+    /// `LoadOlderTo` for the account or one of its folders (issue #59).
+    OlderTo { scope: OlderScope, to: OlderTo },
+    /// `StopLoadingOlder` for the account or one of its folders.
+    StopOlder(OlderScope),
     /// `OpsQueued`: the store has new ops for this account.
     Ops,
     /// `OutboxQueued`: a send was queued or undone.
@@ -575,6 +580,7 @@ async fn run(
         }
     };
     let _ = cell.set(account);
+    let reach = settings.first_sync.reach(shared.sync.options.clock());
     let status = Arc::new(Status::new(shared.clone(), account));
     status.set(SyncStatus::Syncing);
     let (arrivals, arrived) = async_channel::unbounded();
@@ -614,6 +620,8 @@ async fn run(
         opened: None,
         opened_now: false,
         older: VecDeque::new(),
+        backfills: VecDeque::new(),
+        reach,
         next_account: Instant::now(),
         next_inbox: Instant::now(),
         next_opened: Instant::now(),
@@ -655,6 +663,11 @@ struct Poller {
     opened: Option<FolderId>,
     opened_now: bool,
     older: VecDeque<FolderId>,
+    /// Load Older Mail…'s folders, the front one loading a step at a time (issue #59).
+    backfills: VecDeque<Backfill>,
+    /// How far back `first_sync` fills in the folders synced before, queued after the first
+    /// account pass (none for the default).
+    reach: Option<OlderTo>,
     next_account: Instant,
     next_inbox: Instant,
     next_opened: Instant,
@@ -677,12 +690,26 @@ struct Poller {
     folder_jobs: VecDeque<FolderJob>,
 }
 
+/// One folder's Load Older Mail… (issue #59).
+#[derive(Clone, Copy, Debug)]
+struct Backfill {
+    folder: FolderId,
+    to: OlderTo,
+    /// Where it stops, once asked; asked again after a pass changed the folder.
+    target: Option<Target>,
+    /// Headers stored so far.
+    stored: u32,
+}
+
 /// The IDLE connection goes with the actor, also when a panic ends it ([`supervise`] starts a
-/// new one with its own).
+/// new one with its own). Load Older Mail… stops with it: a new actor starts none.
 impl Drop for Poller {
     fn drop(&mut self) {
         if let Some(idle) = self.idle.take() {
             idle.abort();
+        }
+        for job in std::mem::take(&mut self.backfills) {
+            self.backfill_event(&job, OlderState::Stopped);
         }
     }
 }
@@ -863,6 +890,7 @@ impl Poller {
                 || self.drafts_now
                 || !self.older.is_empty()
                 || !self.folder_jobs.is_empty()
+                || !self.backfills.is_empty()
             {
                 due = now;
             }
@@ -873,6 +901,11 @@ impl Poller {
             Some(self.retry_at)
         };
         if due.is_some_and(|due| due <= now) {
+            // Work that is always due (Load Older Mail…'s steps) still hears the app between
+            // steps.
+            if let Ok(control) = self.controls.try_recv() {
+                return Some(Woke::Control(control));
+            }
             return Some(Woke::Due);
         }
         let sleep = async {
@@ -917,6 +950,8 @@ impl Poller {
                     });
                 }
             }
+            Control::OlderTo { scope, to } => self.queue_older(scope, to, true).await,
+            Control::StopOlder(scope) => self.stop_older(scope),
             Control::Ops => self.ops_now = true,
             Control::Outbox => self.outbox.now = true,
             Control::Drafts => self.drafts_now = true,
@@ -1068,12 +1103,22 @@ impl Poller {
             if let Some(inbox) = inbox {
                 self.folder_pass(inbox, seen).await?;
             }
+            if self.conn.is_none() {
+                return Ok(());
+            }
+        }
+        // Last and one step at a time, so everything above waits for one step at most.
+        if !self.backfills.is_empty() {
+            self.backfill_step(seen).await?;
         }
         Ok(())
     }
 
     fn options(&self) -> SyncOptions {
         let mut options = self.config().options.clone();
+        if self.settings.first_sync != FirstSync::Recent {
+            options.window = self.settings.first_sync.window();
+        }
         options.arrivals = Some(self.arrivals.clone());
         options.unreadable = self.unreadable.clone();
         if self.idling() {
@@ -1114,6 +1159,10 @@ impl Poller {
                 self.done(report).await;
                 self.status.set(self.healthy());
                 self.find_inbox().await;
+                if let Some(to) = self.reach.take() {
+                    self.queue_older(OlderScope::Account(self.account), to, false)
+                        .await;
+                }
                 if stored > 0 {
                     bodies::prefetch(&self.shared);
                 }
@@ -1190,6 +1239,222 @@ impl Poller {
             complete,
         });
         Ok(())
+    }
+
+    /// Queues Load Older Mail… for `scope`'s folders: one folder, or every folder of the
+    /// account synced before with older mail left on the server (not `\All`, which holds the
+    /// others' mail again). A folder already queued keeps its place and takes the farther reach.
+    /// `asked` (the user's command, not a longer `first_sync`) answers even when nothing loads.
+    async fn queue_older(&mut self, scope: OlderScope, to: OlderTo, asked: bool) {
+        let folders = match scope {
+            OlderScope::Folder(folder) => vec![folder],
+            OlderScope::Account(_) => self
+                .shared
+                .store
+                .account_folders(self.account)
+                .recv()
+                .await
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|folder| {
+                    folder.selectable
+                        && folder.uidvalidity.is_some()
+                        && folder.role != FolderRole::All
+                        && !folder.complete()
+                })
+                .map(|folder| folder.folder)
+                .collect(),
+        };
+        if folders.is_empty() && self.backfills.is_empty() {
+            if !asked {
+                return;
+            }
+            // Nothing older to load: said at once, for no folder in particular.
+            self.shared.send(Event::OlderProgress {
+                account: self.account,
+                folder: FolderId::default(),
+                stored: 0,
+                total: 0,
+                state: OlderState::Done,
+            });
+            return;
+        }
+        for folder in folders {
+            let queued = self.backfills.iter_mut().find(|job| job.folder == folder);
+            let job = match queued {
+                Some(job) if job.to.covers(to) => continue,
+                Some(job) => {
+                    job.to = to;
+                    job.target = None;
+                    *job
+                }
+                None => {
+                    let job = Backfill {
+                        folder,
+                        to,
+                        target: None,
+                        stored: 0,
+                    };
+                    self.backfills.push_back(job);
+                    job
+                }
+            };
+            self.backfill_event(&job, OlderState::Running);
+        }
+        tracing::info!(
+            account = self.account.0,
+            folders = self.backfills.len(),
+            "loading older mail"
+        );
+    }
+
+    /// Stops Load Older Mail… in `scope`; what came in stays.
+    fn stop_older(&mut self, scope: OlderScope) {
+        let (stopped, kept): (Vec<Backfill>, Vec<Backfill>) = std::mem::take(&mut self.backfills)
+            .into_iter()
+            .partition(|job| match scope {
+                OlderScope::Folder(folder) => job.folder == folder,
+                OlderScope::Account(_) => true,
+            });
+        self.backfills = kept.into();
+        for job in &stopped {
+            self.backfill_event(job, OlderState::Stopped);
+        }
+    }
+
+    fn backfill_event(&self, job: &Backfill, state: OlderState) {
+        self.shared.send(Event::OlderProgress {
+            account: self.account,
+            folder: job.folder,
+            stored: job.stored,
+            total: job.target.map_or(0, |target| target.total),
+            state,
+        });
+    }
+
+    /// Ends the front folder's Load Older Mail….
+    fn end_backfill(&mut self, state: OlderState) {
+        if let Some(job) = self.backfills.pop_front() {
+            self.backfill_event(&job, state);
+        }
+    }
+
+    /// The front folder's next step: where it stops, when not known yet, then the next
+    /// [`OLDER_TO_BATCH`] headers above it. A lost connection keeps it queued for the next one.
+    async fn backfill_step(&mut self, seen: u64) -> Result<(), Interrupt> {
+        let options = SyncOptions {
+            arrivals: None,
+            ..self.options()
+        };
+        let Some(mut job) = self.backfills.front().copied() else {
+            return Ok(());
+        };
+        let Some(conn) = self.conn.as_mut() else {
+            return Ok(());
+        };
+        let target = match job.target {
+            Some(target) => target,
+            None => {
+                let found = race(
+                    &self.signals,
+                    seen,
+                    imap::older_target(
+                        conn,
+                        &self.shared.store,
+                        job.folder,
+                        job.to,
+                        &options,
+                        &self.locks,
+                    ),
+                )
+                .await?;
+                self.used = Instant::now();
+                match found {
+                    Ok(target) => target,
+                    Err(error) => {
+                        self.backfill_failed(&error);
+                        return Ok(());
+                    }
+                }
+            }
+        };
+        job.target = Some(target);
+        if target.total == 0 {
+            self.end_backfill_with(job, OlderState::Done);
+            return Ok(());
+        }
+        let Some(conn) = self.conn.as_mut() else {
+            return Ok(());
+        };
+        let loaded = race(
+            &self.signals,
+            seen,
+            imap::load_older_to(
+                conn,
+                &self.shared.store,
+                job.folder,
+                &options,
+                &self.locks,
+                OLDER_TO_BATCH,
+                target.bottom,
+            ),
+        )
+        .await?;
+        self.used = Instant::now();
+        match loaded {
+            Ok(older) => {
+                let (fetched, complete) = (older.fetched, older.complete);
+                job.stored = job.stored.saturating_add(fetched);
+                let finished = older.reached && !older.passed;
+                if older.passed {
+                    job.target = None;
+                }
+                self.done(older.report).await;
+                if complete {
+                    self.shared.send(Event::OlderLoaded {
+                        folder: job.folder,
+                        fetched,
+                        complete,
+                    });
+                }
+                if finished || complete {
+                    self.end_backfill_with(job, OlderState::Done);
+                } else {
+                    if let Some(front) = self.backfills.front_mut() {
+                        *front = job;
+                    }
+                    self.backfill_event(&job, OlderState::Running);
+                }
+            }
+            Err(error) => self.backfill_failed(&error),
+        }
+        Ok(())
+    }
+
+    /// The front folder's job, updated, ends.
+    fn end_backfill_with(&mut self, job: Backfill, state: OlderState) {
+        if let Some(front) = self.backfills.front_mut() {
+            *front = job;
+        }
+        self.end_backfill(state);
+    }
+
+    /// A step failed: a lost connection keeps the job for the next one; a folder that can't be
+    /// read (gone, or refused) ends its job, and so does anything else, which waits for the user
+    /// to ask again.
+    fn backfill_failed(&mut self, error: &SyncError) {
+        let connection = match error {
+            SyncError::Imap(ImapError::Unreadable(_) | ImapError::TooLong(_)) => true,
+            SyncError::Imap(imap) => imap.is_connection(),
+            _ => false,
+        };
+        if !connection {
+            self.end_backfill(OlderState::Stopped);
+        }
+        match error {
+            SyncError::Imap(ImapError::No(_)) | SyncError::NotSelectable => {}
+            _ => self.pass_failed(error),
+        }
     }
 
     async fn done(&self, report: SyncReport) {
@@ -1273,6 +1538,10 @@ async fn idle(
     let options = SyncOptions {
         arrivals: Some(arrivals),
         unreadable,
+        window: match settings.first_sync {
+            FirstSync::Recent => config.options.window,
+            longer => longer.window(),
+        },
         ..config.options.clone()
     };
     let set_up = |value: bool| {

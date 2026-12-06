@@ -188,6 +188,7 @@ mod tests {
             collapsed: false,
             more_open: None,
             status: AccountStatus::Synced,
+            older: None,
             folders,
             more,
         }

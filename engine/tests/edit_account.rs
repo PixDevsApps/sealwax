@@ -6,7 +6,7 @@
 use sealwax_domain::account::{
     AccountColor, AccountKey, AccountSettings, AuthMethod, Endpoint, Receive, Security,
 };
-use sealwax_engine::api::{AccountError, Command, Event};
+use sealwax_engine::api::{AccountError, Command, Event, FirstSync};
 use sealwax_engine::autoconfig::DetectOptions;
 use sealwax_engine::net::Trust;
 use sealwax_engine::service::{Engine, EngineConfig, SecretBackend, SignInOptions, SyncConfig};
@@ -121,6 +121,7 @@ fn an_edited_label_and_color_reach_the_file_and_the_store() {
             signature_html: None,
             identities: Vec::new(),
             pgp: Default::default(),
+            first_sync: Default::default(),
         },
     )
     .unwrap();
@@ -142,6 +143,7 @@ fn an_edited_label_and_color_reach_the_file_and_the_store() {
             key: key.clone(),
             label: Some("Work".into()),
             color: Some(AccountColor::Slate),
+            first_sync: FirstSync::Year,
         })
         .unwrap();
     let edited = next(&engine, |event| match event {
@@ -151,8 +153,18 @@ fn an_edited_label_and_color_reach_the_file_and_the_store() {
     assert_eq!(edited, Ok(()));
     let listed = files::read(&paths.settings).unwrap();
     assert_eq!(
-        (listed[0].title(), listed[0].color, listed[0].name.as_str()),
-        ("Work", Some(AccountColor::Slate), "Ada Lovelace")
+        (
+            listed[0].title(),
+            listed[0].color,
+            listed[0].name.as_str(),
+            listed[0].first_sync
+        ),
+        (
+            "Work",
+            Some(AccountColor::Slate),
+            "Ada Lovelace",
+            FirstSync::Year
+        )
     );
     send_file();
     wait_for_name(&store, &key, "Work");
@@ -163,6 +175,7 @@ fn an_edited_label_and_color_reach_the_file_and_the_store() {
             key: key.clone(),
             label: None,
             color: None,
+            first_sync: FirstSync::Recent,
         })
         .unwrap();
     let cleared = next(&engine, |event| match event {
@@ -179,6 +192,7 @@ fn an_edited_label_and_color_reach_the_file_and_the_store() {
             key: AccountKey::parse("nobody").unwrap(),
             label: Some("X".into()),
             color: None,
+            first_sync: FirstSync::Recent,
         })
         .unwrap();
     let missing = next(&engine, |event| match event {

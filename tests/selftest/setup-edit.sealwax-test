@@ -1,9 +1,10 @@
 # Edit Account (the UI tweak of 2026-10-08) on a scripted engine: unavailable without an account
 # that accounts.toml lists; then a dialog with the account's name (the address when empty) and
-# colour, filled from accounts.toml. Save sends the key, the label and the colour, and the
-# sidebar's heading follows; Cancel, or Save with nothing changed, sends nothing. With two
-# accounts it asks which, starting at the one the list shows, or at the one whose heading was
-# right-clicked. Every address and name is fictional.
+# colour, filled from accounts.toml, and how far back its mail reaches (issue #59). Save sends
+# the key, the label, the colour and that, and the sidebar's heading follows; Cancel, or Save
+# with nothing changed, sends nothing. With two accounts it asks which, starting at the one the
+# list shows, or at the one whose heading was right-clicked. Every address and name is
+# fictional.
 # Run: tools/headless.sh 33 target/debug/sealwax-selftest --self-test tests/selftest/setup-edit.sealwax-test
 
 desktop tiling
@@ -44,7 +45,9 @@ assert-accessible-state edit-account-color-rose checked true
 assert-accessible dialog
 assert-focus-stop edit-account-label
 tab-chain window forward 20
-assert-tab-chain edit-account-label,edit-account-color-rose,edit-account-label
+assert-field edit-account-first-sync "The last 90 days"
+assert-accessible-name edit-account-first-sync "Sync mail from"
+assert-tab-chain edit-account-label,edit-account-color-rose,edit-account-first-sync,edit-account-label
 screenshot $DIR/../../.local/selftest/edit-account.png
 
 # Cancel sends nothing; Save with nothing changed sends nothing either.
@@ -68,6 +71,25 @@ assert-file-contains $TMP/config/sealwax/accounts.toml "name = \"Kari Nordmann\"
 wait-until assert-label account-name:account-1 Work
 assert-color account-name:account-1 text account-teal
 assert-color status:account-1 background account-teal
+setup-dismiss-toasts
+
+# How far back the mail reaches (issue #59): written as first_sync, the default taken out again.
+action win.edit-account
+assert-field edit-account-first-sync "The last 90 days"
+setup-choose edit-account-first-sync "The last year"
+setup-respond edit-account save
+engine-expect edit-account key=kari label=Work color=teal first-sync=year
+engine-reply edited ok file
+assert-toast "Saved Work"
+assert-file-contains $TMP/config/sealwax/accounts.toml "color = \"teal\"\nfirst_sync = \"1 year\"\n"
+setup-dismiss-toasts
+action win.edit-account
+assert-field edit-account-first-sync "The last year"
+setup-choose edit-account-first-sync "The last 90 days"
+setup-respond edit-account save
+engine-expect edit-account key=kari label=Work color=teal first-sync=recent
+engine-reply edited ok file
+assert-toast "Saved Work"
 setup-dismiss-toasts
 
 # A second account; Edit Account starts at the account the list shows, and the dialog asks which.

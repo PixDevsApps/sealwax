@@ -324,6 +324,7 @@ async fn sign_in_and_add(
             signature_html: None,
             identities: Vec::new(),
             pgp: Default::default(),
+            first_sync: Default::default(),
         },
         password: Password::new(String::new()),
         sign_in: Some(1),

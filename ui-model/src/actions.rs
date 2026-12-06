@@ -237,6 +237,8 @@ pub enum ActionId {
     NewFolder,
     RenameFolder,
     DeleteFolder,
+    LoadOlderMail,
+    StopLoadingOlderMail,
     Select,
     Undo,
     Print,
@@ -324,7 +326,7 @@ pub enum ActionId {
 }
 
 impl ActionId {
-    pub const ALL: [Self; 123] = [
+    pub const ALL: [Self; 125] = [
         Self::NextMessage,
         Self::PreviousMessage,
         Self::NextInConversation,
@@ -364,6 +366,8 @@ impl ActionId {
         Self::NewFolder,
         Self::RenameFolder,
         Self::DeleteFolder,
+        Self::LoadOlderMail,
+        Self::StopLoadingOlderMail,
         Self::Select,
         Self::Undo,
         Self::Print,
@@ -600,6 +604,12 @@ impl ActionId {
             Self::NewFolder => command("new-folder", Messages, Scope::Window, &[]),
             Self::RenameFolder => command("rename-folder", Messages, Scope::Window, &[]),
             Self::DeleteFolder => command("delete-folder", Messages, Scope::Window, &[]),
+            // Issue #59 (ADR-035): on the folder shown, a folder row's menu and an account
+            // heading's menu. No default keys until the owner picks them (ADR-017).
+            Self::LoadOlderMail => command("load-older-mail", Messages, Scope::Window, &[]),
+            Self::StopLoadingOlderMail => {
+                command("stop-loading-older-mail", Messages, Scope::Window, &[])
+            }
             // Toggles the selection of the message under the cursor, for batch actions.
             Self::Select => ActionSpec {
                 key_scopes: LIST,
@@ -1233,6 +1243,11 @@ mod tests {
         assert!(keys(ActionId::AddAccount).is_empty());
         assert!(keys(ActionId::EditAccount).is_empty());
         assert!(keys(ActionId::MarkFolderRead).is_empty());
+        for id in [ActionId::LoadOlderMail, ActionId::StopLoadingOlderMail] {
+            assert!(keys(id).is_empty(), "{id:?}");
+            assert!(id.spec().palette, "{id:?}");
+            assert_eq!(id.category(), Category::Messages, "{id:?}");
+        }
         // The sidebar's folder menu alone reaches it (ADR-017: keys wait for the user).
         assert!(keys(ActionId::EmptyTrash).is_empty());
         assert!(!ActionId::EmptyTrash.spec().palette);

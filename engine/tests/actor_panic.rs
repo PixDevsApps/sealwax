@@ -156,6 +156,7 @@ async fn imap_protos_panic_restarts_the_account() {
                 signature_html: None,
                 identities: Vec::new(),
                 pgp: Default::default(),
+                first_sync: Default::default(),
             },
             password: Password::new("fake-password".into()),
             sign_in: None,
