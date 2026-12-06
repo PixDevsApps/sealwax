@@ -2,6 +2,13 @@
 
 Each release, newest first, in plain words. [INSTALL.md](INSTALL.md) says how to install, update and uninstall Sealwax.
 
+## 1.7.0 — 2026-12-06
+
+Older mail back to the day you choose, or all of it.
+
+- **Load Older Mail…** ([issue #59](https://github.com/PixDevsApps/sealwax/issues/59), thanks @niksabaldun): right-click a folder in the sidebar, or an account's heading for all its folders, and choose **Load Older Mail…** (it's in the command palette too). Pick a day, or **All mail**, and Sealwax brings that mail in from the server in the background, so the list shows it and search finds it by sender, subject and preview; a message downloads in full when you open it. The account's heading shows how far it has come ("older mail 25%"), **Stop Loading Older Mail** in the same menus stops it and keeps what came in, and a toast says when it's done.
+- **How far back an account syncs:** **Sync mail from** in Edit Account is 90 days (as before), 1 year or All mail, for IMAP accounts. Choosing a longer range also fills in the folders that already synced. In `accounts.toml` it's `first_sync = "1 year"` or `"all"`.
+
 ## 1.6.9 — 2026-12-05
 
 Two fixes, both found and fixed by @lama7.

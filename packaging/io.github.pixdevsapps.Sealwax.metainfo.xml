@@ -104,6 +104,12 @@
   </screenshots>
 
   <releases>
+    <release version="1.7.0" date="2026-12-06" type="stable">
+      <url type="details">https://github.com/PixDevsApps/sealwax/releases/tag/v1.7.0</url>
+      <description>
+        <p>Load Older Mail… brings a folder's or an account's older mail in from the server, back to a day you choose or all of it, with its progress in the sidebar and a way to stop it. Each IMAP account can also sync 90 days, a year or all of its mail from the start.</p>
+      </description>
+    </release>
     <release version="1.6.9" date="2026-12-05" type="stable">
       <url type="details">https://github.com/PixDevsApps/sealwax/releases/tag/v1.6.9</url>
       <description>
