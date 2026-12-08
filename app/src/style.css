@@ -774,8 +774,13 @@ separator.sw-toolbar-separator {
   border-spacing: var(--sw-space-huge);
 }
 
-.sw-message-header {
+.sw-message-header,
+.sw-message-header-actions {
   border-spacing: var(--sw-space-xxl);
+}
+
+.sw-message-header-actions {
+  margin-left: var(--sw-space-xxl);
 }
 
 .sw-address {

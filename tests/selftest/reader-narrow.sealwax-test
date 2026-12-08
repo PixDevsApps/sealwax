@@ -1,0 +1,68 @@
+# Issue #60: a card never asks the window for more width than it has. Its header keeps the
+# sender block and its buttons (Unsubscribe, details, Reply, Reply All, Forward) on one line while
+# the sender keeps 16 characters beside them, and otherwise puts the buttons on a line of their
+# own under it, at its end. The layout's breakpoints move out as far as the reader needs at a
+# larger text size, so a window too narrow for the folders, the list and the reader shows one
+# pane at a time instead of cutting the reader off at its edge. In Simplified Chinese, the
+# reporter's language, on the reporter's 1102 × 762 window. Every name and message is fictional.
+# Run: tools/headless.sh 61 target/debug/sealwax-selftest --self-test tests/selftest/reader-narrow.sealwax-test
+
+desktop tiling
+language zh-CN
+resize 1440 900
+mail-account Personal
+mail-add Personal:inbox 10m "Research this week" "from=Research Digest" address=digest@research.example.test unsubscribe=https://research.example.test/u/1 html "text=</p><table role='presentation' width='100%' bgcolor='#eef0f2' cellpadding='0' cellspacing='0'><tr><td align='center' style='padding:16px 0'><table role='presentation' width='680' bgcolor='#ffffff' cellpadding='0' cellspacing='0' style='width:680px'><tr><td align='center' style='padding:24px;font:28px Helvetica,Arial,sans-serif;color:#555'>This week's research from your network</td></tr><tr><td style='padding:0 24px'><table width='632' bgcolor='#3b6ea5' style='width:632px;height:240px'><tr><td style='color:#fff;font:bold 18px Arial'>Featured article</td></tr></table></td></tr><tr><td align='center' style='padding:24px;font:20px Arial;color:#333'><a href='https://example.test/d'>Discover more</a> on Example Research</td></tr></table></td></tr></table><p>"
+folder inbox Personal
+list-select 0
+wait-until assert-reader-page message
+
+# A wide window at the default text size: one line, as before.
+assert-layout wide
+wait-until assert-right-of reader-card-unsubscribe reader-card-header
+assert-right-of reader-card-forward reader-card-reply-all
+assert-inside reader-card-forward
+wait-frames 5
+screenshot $DIR/../../.local/selftest/reader-narrow-wide.png
+
+# The reporter's window: the rail, and the buttons under the sender, whole.
+resize 1102 762
+wait-until assert-layout rail
+wait-until assert-below reader-card-unsubscribe reader-card-header
+assert-below reader-card-forward reader-card-header
+assert-inside reader-card-forward
+assert-inside reader-pane
+screenshot $DIR/../../.local/selftest/reader-narrow-rail.png
+
+# A larger text size (Omarchy's [font] base-size 16): the rail still fits at 1102 px…
+theme catppuccin-latte
+write-file $TMP/omarchy/current/theme/shell.toml "[font]\nbase-size = 16\n"
+write-file $TMP/omarchy/current/theme.name "catppuccin-latte\n"
+# The buttons grow with the text: 32 px at the default size, 43 at 16.
+wait-until assert-height reader-card-forward 43
+assert-inside reader-card-forward
+assert-layout rail
+assert-inside reader-pane
+screenshot $DIR/../../.local/selftest/reader-narrow-rail-16.png
+# …and one pane at a time takes over where it doesn't, the reader whole once opened.
+resize 1000 762
+wait-until assert-layout narrow
+list-select 0
+action nav.pane::reader
+wait-until assert-inside reader-card-forward
+assert-inside reader-pane
+screenshot $DIR/../../.local/selftest/reader-narrow-one-pane-16.png
+resize 1440 900
+wait-until assert-layout wide
+assert-inside reader-card-forward
+
+# Larger still (base-size 20): the list needs more than its 380 px too; the rail where the
+# three fit, one pane at a time below.
+write-file $TMP/omarchy/current/theme/shell.toml "[font]\nbase-size = 20\n"
+write-file $TMP/omarchy/current/theme.name "catppuccin-latte\n"
+wait-until assert-height reader-card-forward 53
+resize 1300 762
+wait-until assert-layout rail
+wait-until assert-inside reader-card-forward
+assert-inside reader-pane
+resize 1200 762
+wait-until assert-layout narrow
