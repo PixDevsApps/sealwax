@@ -81,6 +81,26 @@ Each milestone's exit criteria are the acceptance list. Results go here as dated
 
 ## Results
 
+### 1.7.1 — 2026-12-08
+
+This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3). The changes since 1.7.0: the reader is never cut off in a narrow window ([issue #60](https://github.com/PixDevsApps/sealwax/issues/60); a card header's buttons wrap under the sender, and the layout's breakpoints move out as far as the reader's least width needs; `41f90e3`, merged as `3fae732`); the version commit `8d2e647` (Cargo.toml 1.7.1, both lock files with Sealwax's own crates only, CHANGELOG, the metainfo's release, README).
+
+| Check | Result | Verdict |
+| --- | --- | --- |
+| The reproduction, headless on `bdcaf22`: fictional mail with a 680 px design and a List-Unsubscribe in a 1102 × 762 tiling window (the rail), English and zh-CN, then Omarchy `[font] base-size = 16` | Default size: the card fits (header row 579 px in a 665 px reader), the design cut off inside its web view. Base-size 16, zh-CN: the reader pane laid out at 755 px in 653 px of window, its header buttons, right edge and the toolbar's last button cut off, as in the report; without the Unsubscribe button it fits | Reproduced |
+| `reader-narrow` (new) alone on the change, display 61 | 47 of 47 steps in three runs; 48 of 48 after a `wait-frames` before its first screenshot | Pass |
+| `LC_ALL=C.UTF-8 SEALWAX_CI_DISPLAY=62 bash tools/ci.sh --ui` on `41f90e3` (the worktree) | Exit 0: 1,637 passed, 0 failed, 93 ignored; 108 scripts, 10,120 of 10,120 steps (`reader-narrow` 48, `window-layout` 91, `i18n-pseudo` 82); hostile `production_failures=[] cases=60 dns=production=0 control=11 glib_criticals=0` | Pass |
+| `LC_ALL=C.UTF-8 SEALWAX_CI_DISPLAY=62 bash tools/ci.sh --ui` on `8d2e647` (the version commit, in the main checkout) | Exit 0: 1,637 passed, 0 failed, 93 ignored; 108 scripts, 10,120 of 10,120 steps; hostile as above | Pass |
+| The push range (`bdcaf22..8d2e647`) scanned | No working doc, no personal data beyond the author line earlier commits carry, no co-author line | Pass |
+| `tools/flatpak-cargo-sources.py --check`; `appstreamcli validate` of the metainfo | Up to date; valid (pedantic 1, as before) | Pass |
+| `python3 tools/release.py build` on `v1.7.1` | Exit 0; `check()` 1,323 passed, 0 failed, 93 ignored; no compiler warning; package `467b0da1…` | Pass |
+| The clean-container install test (`sealwax-selftest` from `8d2e647`) | `install-smoke` 16 of 16 steps in a fresh `archlinux:base` container (`.local/install-test/20261208-214956`) | Pass |
+| `python3 tools/flatpak.py build` on `v1.7.1` (flatpak-builder 1.4.12) | Exit 0; metainfo and desktop file valid; `/app/bin/sealwax` 27,723,552 bytes | Pass |
+| `tools/flatpak.py site`: the signed repository | Commit `76376552…` (parent `f3204f15…`, 1.7.0), signed by the repository key (`C3A84406A8A78141`) | Pass |
+| The release [v1.7.1](https://github.com/PixDevsApps/sealwax/releases/tag/v1.7.1) (`tools/release.py github`) | Six files, the `.flatpakref` among them; the latest release; `releases/latest/download/sealwax-x86_64.pkg.tar.zst` has the build's checksum (`467b0da1…`), and the latest `.flatpakref` matches the site's | Pass |
+| The Flatpak repository (`tools/flatpak.py publish`, `sealwax-flatpak` `d47d5b7`) | GitHub Pages served the 1.7.1 `summary` byte for byte on the third try, about 30 s after the push | Pass |
+| The fix in a live window or on the reporter's machine | Not run (no live-window authorization; the reporter not asked yet) | Not verified |
+
 ### 1.7.0 — 2026-12-06
 
 This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3). The changes since 1.6.9: Load Older Mail… and `first_sync` per account ([issue #59](https://github.com/PixDevsApps/sealwax/issues/59), [ADR-035](DECISIONS.md#adr-035--load-older-mail-back-to-a-day-or-the-whole-folder-first_sync-per-account-2026-12-06); `71d5d50`, merged as `3c4dea0`); the version commit `1a64034` (Cargo.toml 1.7.0, both lock files with only Sealwax's own crates, CHANGELOG "1.7.0 — 2026-12-06", the metainfo's 1.7.0 release, README).
