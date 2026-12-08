@@ -1163,7 +1163,6 @@ composer-field-bcc = Blindkopi
 composer-field-to-recipients = Mottakere (Til)
 composer-field-cc-recipients = Mottakere (kopi)
 composer-field-bcc-recipients = Mottakere (blindkopi)
-composer-cc-bcc = Kopi · Blindkopi
 composer-subject = Emne
 composer-style-paragraph = Avsnitt
 composer-style-heading-1 = Overskrift 1

@@ -177,7 +177,9 @@ struct Widgets {
     to: Rc<RecipientField>,
     cc: Rc<RecipientField>,
     bcc: Rc<RecipientField>,
+    cc_bcc: gtk::Box,
     cc_button: gtk::Button,
+    bcc_button: gtk::Button,
     subject: gtk::Entry,
     style: gtk::MenuButton,
     style_label: gtk::Label,
@@ -754,16 +756,36 @@ fn build(editor: &Editor, keymap: &Keymap) -> (gtk::Box, Widgets) {
     let cc_button = named(
         classed(
             gtk::Button::builder()
-                .label(tr!("composer-cc-bcc"))
-                .tooltip_text(ActionId::ShowCcBcc.title())
+                .label(tr!("composer-field-cc"))
+                .tooltip_text(tr!("composer-field-cc-recipients"))
                 .valign(gtk::Align::Center)
                 .build(),
             &["sw-composer-ccbcc"],
         ),
+        "composer-cc-button",
+    );
+    let bcc_button = named(
+        classed(
+            gtk::Button::builder()
+                .label(tr!("composer-field-bcc"))
+                .tooltip_text(tr!("composer-field-bcc-recipients"))
+                .valign(gtk::Align::Center)
+                .build(),
+            &["sw-composer-ccbcc"],
+        ),
+        "composer-bcc-button",
+    );
+    let cc_bcc = named(
+        gtk::Box::builder()
+            .orientation(gtk::Orientation::Horizontal)
+            .spacing(2)
+            .valign(gtk::Align::Center)
+            .build(),
         "composer-ccbcc",
     );
-    cc_button.set_action_name(Some(&ActionId::ShowCcBcc.detailed_name()));
-    to.append_end(&cc_button);
+    cc_bcc.append(&cc_button);
+    cc_bcc.append(&bcc_button);
+    to.append_end(&cc_bcc);
     cc.widget().set_visible(false);
     bcc.widget().set_visible(false);
     let subject = named(
@@ -1046,7 +1068,9 @@ fn build(editor: &Editor, keymap: &Keymap) -> (gtk::Box, Widgets) {
         to,
         cc,
         bcc,
+        cc_bcc,
         cc_button,
+        bcc_button,
         subject,
         style,
         style_label,
@@ -1116,6 +1140,18 @@ impl Inner {
                     CardState::Expanded
                 };
                 inner.change_state(state, true);
+            }
+        });
+        let weak = Rc::downgrade(self);
+        self.widgets.cc_button.connect_clicked(move |_| {
+            if let Some(inner) = weak.upgrade() {
+                inner.show_cc_bcc(Some(CcFocus::Cc));
+            }
+        });
+        let weak = Rc::downgrade(self);
+        self.widgets.bcc_button.connect_clicked(move |_| {
+            if let Some(inner) = weak.upgrade() {
+                inner.show_cc_bcc(Some(CcFocus::Bcc));
             }
         });
         let weak = Rc::downgrade(self);
@@ -1444,7 +1480,7 @@ impl Inner {
         self.widgets.cc.set_addresses(&draft.cc);
         self.widgets.bcc.set_addresses(&draft.bcc);
         if !draft.cc.is_empty() || !draft.bcc.is_empty() {
-            self.show_cc_bcc(false);
+            self.show_cc_bcc(None);
         }
         self.widgets.subject.set_text(&draft.subject);
         self.show_title();
@@ -1959,7 +1995,7 @@ impl Inner {
                 return;
             }
             ActionId::ShowCcBcc => {
-                self.show_cc_bcc(true);
+                self.show_cc_bcc(Some(CcFocus::Cc));
                 return;
             }
             ActionId::SignMessage => {
@@ -2019,12 +2055,18 @@ impl Inner {
         }
     }
 
-    fn show_cc_bcc(&self, focus: bool) {
+    fn show_cc_bcc(&self, focus: Option<CcFocus>) {
         self.widgets.cc.widget().set_visible(true);
         self.widgets.bcc.widget().set_visible(true);
-        self.widgets.cc_button.set_visible(false);
-        if focus {
-            self.widgets.cc.entry().grab_focus();
+        self.widgets.cc_bcc.set_visible(false);
+        match focus {
+            Some(CcFocus::Cc) => {
+                self.widgets.cc.entry().grab_focus();
+            }
+            Some(CcFocus::Bcc) => {
+                self.widgets.bcc.entry().grab_focus();
+            }
+            None => {}
         }
     }
 
@@ -2617,6 +2659,13 @@ impl Inner {
         self.editor.release();
         super::forget(&self.root);
     }
+}
+
+/// Which newly revealed recipient field takes keyboard focus.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CcFocus {
+    Cc,
+    Bcc,
 }
 
 /// Puts `icons` on an icon-only `button`, named `label`.
