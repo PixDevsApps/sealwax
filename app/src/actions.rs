@@ -211,7 +211,17 @@ struct Dispatch {
 impl Dispatch {
     fn new(scope: Scope, keymap: &Keymap) -> Self {
         let mut dispatch = Self::default();
-        for (binding, action) in keymap.scoped_in(scope) {
+        let scoped = match scope {
+            // Window and application commands' scoped keys (`c`, `/`, `g` sequences, `?`, `h`)
+            // also work in the sidebar, pane bars and empty reader without taking list keys.
+            Scope::Window => keymap
+                .scoped_in(Scope::List)
+                .into_iter()
+                .filter(|(_, action)| action.scope().is_global())
+                .collect(),
+            _ => keymap.scoped_in(scope),
+        };
+        for (binding, action) in scoped {
             let first = binding.first.canonical();
             match &binding.then {
                 None => {
@@ -483,6 +493,48 @@ mod tests {
                     panic!("{binding} is bound to both {other:?} and {id:?} in {scope:?}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn window_scope_holds_only_global_scoped_keys() {
+        let mut dispatch = Dispatch::new(Scope::Window, &Keymap::default());
+        let now = Instant::now();
+        assert_eq!(
+            dispatch.press("c", now),
+            Outcome::Run {
+                action: ActionId::Compose,
+                sequence: false
+            }
+        );
+        assert_eq!(
+            dispatch.press("slash", now),
+            Outcome::Run {
+                action: ActionId::Search,
+                sequence: false
+            }
+        );
+        assert_eq!(
+            dispatch.press("h", now),
+            Outcome::Run {
+                action: ActionId::KeyboardShortcuts,
+                sequence: false
+            }
+        );
+        assert_eq!(dispatch.press("g", now), Outcome::Arm);
+        assert_eq!(
+            dispatch.press("i", now),
+            Outcome::Run {
+                action: ActionId::GoToInbox,
+                sequence: true
+            }
+        );
+        for non_window in ["j", "k", "e", "s", "r", "a", "f", "x", "space", "Return"] {
+            assert_eq!(
+                dispatch.press(non_window, now),
+                Outcome::Pass,
+                "{non_window}"
+            );
         }
     }
 

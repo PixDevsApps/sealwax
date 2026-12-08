@@ -439,7 +439,7 @@ On Omarchy you can open Sealwax with a key binding (SUPER+SHIFT+E, say) and add 
 
 Where a key works depends on the key:
 
-- **One-key shortcuts** (`e`, `j`, `#` …) work only while the message list or the reader has the keyboard focus, so the search field and the composer keep their letters.
+- **One-key shortcuts** (`e`, `j`, `#` …) work while the message list or the reader has the keyboard focus (and window shortcuts such as `c`, `/`, `g` sequences, `?` and `h` also work from the sidebar and pane bars), so text fields and the composer keep their letters.
 - **Keys with Ctrl or Alt, and F-keys,** of window commands (Compose's Ctrl+N, Search's Ctrl+F, the palette, Refresh, Quit) work anywhere in the window. The message commands' Ctrl keys (Ctrl+J, Ctrl+R …) work in the list and the reader.
 - **The composer's keys** all use Ctrl.
 - **Two-key sequences** such as `g` then `i`: the second key must follow within 1.5 seconds; a mistyped sequence does nothing.
