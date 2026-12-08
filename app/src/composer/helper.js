@@ -528,6 +528,19 @@
     state: computeState,
     html: () => document.body.innerHTML,
     text: () => document.body.innerText,
+    selectedText: () => {
+      const selection = document.getSelection();
+      if (!selection || selection.isCollapsed) {
+        return '';
+      }
+      if (
+        closestElement(selection.anchorNode, 'a[href]') ||
+        closestElement(selection.focusNode, 'a[href]')
+      ) {
+        return '';
+      }
+      return selection.toString();
+    },
     isEmpty: () => !document.body.innerText.trim() && !document.querySelector('img'),
     images: () => Array.from(document.querySelectorAll('img')).map((image) => image.getAttribute('src') || ''),
     loadedImages: () => Array.from(document.querySelectorAll('img'))

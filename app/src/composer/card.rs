@@ -1987,7 +1987,8 @@ impl Inner {
                 return;
             }
             ActionId::InsertLink => {
-                self.link_dialog();
+                let inner = self.clone();
+                glib::spawn_future_local(async move { inner.insert_link().await });
                 return;
             }
             ActionId::PasteAsText => {
@@ -2469,8 +2470,26 @@ impl Inner {
         self.finish();
     }
 
-    fn link_dialog(self: &Rc<Self>) {
+    async fn insert_link(self: Rc<Self>) {
         let current = self.editor.block().link;
+        if current.is_empty() {
+            let selected = self.editor.selected_text().await;
+            if let Some(url) = selected_link_target(&selected) {
+                let _ = self
+                    .editor
+                    .eval(&format!(
+                        "sealwaxComposer.link({})",
+                        super::js::literal(&url)
+                    ))
+                    .await;
+                self.editor.view().grab_focus();
+                return;
+            }
+        }
+        self.link_dialog(current);
+    }
+
+    fn link_dialog(self: &Rc<Self>, current: String) {
         let entry = gtk::Entry::builder()
             .text(&current)
             .placeholder_text("https://example.org/")
@@ -2660,6 +2679,43 @@ pub(crate) fn link_target(text: &str) -> Option<String> {
         .then(|| format!("https://{text}"))
 }
 
+/// Whether selected plain text in the body is already a URL or mail address that Ctrl+K can
+/// link directly without opening the dialog. Explicit http(s)/mailto links and email addresses
+/// pass as in [`link_target`]; a bare domain also requires valid host labels and an alphabetic
+/// (or punycode) TLD so prose such as `v1.2` or `3.14` still opens the dialog.
+pub(crate) fn selected_link_target(text: &str) -> Option<String> {
+    let target = link_target(text)?;
+    let trimmed = text.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("https://")
+        || lower.starts_with("http://")
+        || lower.starts_with("mailto:")
+        || sealwax_domain::address::is_sendable(trimmed)
+    {
+        return Some(target);
+    }
+    let authority = trimmed.split(['/', '?', '#']).next()?;
+    let host = authority.split(':').next()?;
+    let labels: Vec<&str> = host.split('.').collect();
+    if labels.len() < 2 {
+        return None;
+    }
+    let valid_labels = labels.iter().all(|label| {
+        !label.is_empty()
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '-')
+    });
+    let tld = labels.last().copied().unwrap_or_default();
+    let valid_tld = (tld.len() >= 2 && tld.chars().all(|ch| ch.is_ascii_alphabetic()))
+        || (tld.len() > 4
+            && tld.to_ascii_lowercase().starts_with("xn--")
+            && tld[4..].chars().all(|ch| ch.is_ascii_alphanumeric()));
+    (valid_labels && valid_tld).then_some(target)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2697,6 +2753,52 @@ mod tests {
             "mailto:nobody",
         ] {
             assert_eq!(link_target(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn selected_text_auto_links_urls_domains_and_addresses_only() {
+        assert_eq!(
+            selected_link_target("https://example.net"),
+            Some("https://example.net".into())
+        );
+        assert_eq!(
+            selected_link_target("https://example.net/docs?q=1#top"),
+            Some("https://example.net/docs?q=1#top".into())
+        );
+        assert_eq!(
+            selected_link_target("http://example.org"),
+            Some("http://example.org".into())
+        );
+        assert_eq!(
+            selected_link_target("example.net"),
+            Some("https://example.net".into())
+        );
+        assert_eq!(
+            selected_link_target("  docs.example.net/api  "),
+            Some("https://docs.example.net/api".into())
+        );
+        assert_eq!(
+            selected_link_target("ola@example.org"),
+            Some("mailto:ola@example.org".into())
+        );
+        assert_eq!(
+            selected_link_target("mailto:ola@example.org"),
+            Some("mailto:ola@example.org".into())
+        );
+        for open_dialog in [
+            "plans",
+            "v1.2",
+            "3.14",
+            "foo..bar.com",
+            "-bad.com",
+            "bad-.com",
+            "hello world",
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+            "",
+        ] {
+            assert_eq!(selected_link_target(open_dialog), None, "{open_dialog}");
         }
     }
 
