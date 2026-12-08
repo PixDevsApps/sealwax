@@ -508,7 +508,7 @@ impl Inner {
     /// The Unsubscribe link at the end of message `id`'s card header, before the details
     /// button, for a message with a List-Unsubscribe (issue #14).
     pub(super) fn unsubscribe_link(self: &Rc<Self>, header: &gtk::Button, id: MessageId) {
-        let Some(row) = header.parent().and_downcast::<gtk::Box>() else {
+        let Some(actions) = super::page::header_actions(header) else {
             return;
         };
         let link = gtk::Button::builder()
@@ -527,7 +527,7 @@ impl Inner {
                 }
             }
         });
-        row.insert_child_after(&link, Some(header));
+        actions.prepend(&link);
     }
 
     fn compose(&self, request: ComposeRequest) {
@@ -545,7 +545,7 @@ impl Inner {
         id: MessageId,
         draft: bool,
     ) -> Vec<(ActionId, gtk::Button)> {
-        let Some(row) = header.parent().and_downcast::<gtk::Box>() else {
+        let Some(row) = super::page::header_actions(header) else {
             return Vec::new();
         };
         let all = self.reply_all.get();

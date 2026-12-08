@@ -704,6 +704,37 @@ impl Harness {
                     Err(format!("{} overlaps {} by {} px", arg(0), arg(1), -gap))
                 }
             }
+            "assert-below" => {
+                let (below, above) = (self.bounds(arg(0))?, self.bounds(arg(1))?);
+                let gap = below.y() - (above.y() + above.height());
+                println!("  # {} starts {gap} px below {}", arg(0), arg(1));
+                if gap >= 0.0 {
+                    Ok(())
+                } else {
+                    Err(format!("{} overlaps {} by {} px", arg(0), arg(1), -gap))
+                }
+            }
+            "assert-inside" => {
+                let bounds = self.bounds(arg(0))?;
+                let window = self.window()?;
+                let (width, height) = (window.window().width(), window.window().height());
+                let (right, bottom) = (bounds.x() + bounds.width(), bounds.y() + bounds.height());
+                println!(
+                    "  # {} spans {:.0}–{right:.0} × {:.0}–{bottom:.0} in {width}×{height}",
+                    arg(0),
+                    bounds.x(),
+                    bounds.y()
+                );
+                if bounds.x() >= 0.0
+                    && bounds.y() >= 0.0
+                    && right <= width as f32
+                    && bottom <= height as f32
+                {
+                    Ok(())
+                } else {
+                    Err(format!("{} reaches past the window's edge", arg(0)))
+                }
+            }
             "assert-sensitive" => {
                 let widget = self.widget(arg(0))?;
                 equal(

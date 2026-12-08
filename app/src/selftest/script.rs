@@ -86,6 +86,12 @@ pub(super) const COMMANDS: &[(&str, usize, usize)] = &[
     // The first widget lies wholly right of the second (the setup assistant's scrollbar beside
     // its fields).
     ("assert-right-of", 2, 2),
+    // The first widget lies wholly below the second (a card header's buttons wrapped under its
+    // sender block, issue #60).
+    ("assert-below", 2, 2),
+    // The widget lies wholly inside the window, none of it cut off at the window's edge
+    // (issue #60).
+    ("assert-inside", 1, 1),
     ("assert-sensitive", 2, 2),
     ("assert-label", 2, 2),
     ("assert-tooltip", 2, 2),
