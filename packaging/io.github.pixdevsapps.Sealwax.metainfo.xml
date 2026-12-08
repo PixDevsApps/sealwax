@@ -104,6 +104,12 @@
   </screenshots>
 
   <releases>
+    <release version="1.7.1" date="2026-12-08" type="stable">
+      <url type="details">https://github.com/PixDevsApps/sealwax/releases/tag/v1.7.1</url>
+      <description>
+        <p>The reader is never cut off in a narrow window or at a larger text size: a message's Unsubscribe, Reply and Forward buttons go on a line of their own under the sender when there isn't room beside it, and the window shows one pane at a time where the folders, the list and the reader don't fit side by side.</p>
+      </description>
+    </release>
     <release version="1.7.0" date="2026-12-06" type="stable">
       <url type="details">https://github.com/PixDevsApps/sealwax/releases/tag/v1.7.0</url>
       <description>

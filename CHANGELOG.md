@@ -2,6 +2,13 @@
 
 Each release, newest first, in plain words. [INSTALL.md](INSTALL.md) says how to install, update and uninstall Sealwax.
 
+## 1.7.1 — 2026-12-08
+
+The reader fits narrow windows.
+
+- **Nothing is cut off at the reader's right edge** ([issue #60](https://github.com/PixDevsApps/sealwax/issues/60), thanks @Infinifar): in a narrow window, or with a larger text size, a message's header no longer pushes the reader wider than the window. When there isn't room beside the sender, **Unsubscribe**, the details button, **Reply**, **Reply All** and **Forward** go on a line of their own under it, and the sender's name shows in full. Where the folders, the list and the reader don't fit side by side, the window shows one pane at a time sooner, as it does below 900 px.
+- A newsletter designed wider than the reader is still cut off at the reader's edge; fitting such designs to the reader is being looked at separately.
+
 ## 1.7.0 — 2026-12-06
 
 Older mail back to the day you choose, or all of it.
