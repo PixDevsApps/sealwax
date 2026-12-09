@@ -2,6 +2,14 @@
 
 Each release, newest first, in plain words. [INSTALL.md](INSTALL.md) says how to install, update and uninstall Sealwax.
 
+## Not released yet
+
+Keyboard and composer fixes from @eliasfaltin.
+
+- **`c` and the other window keys work from the sidebar** ([PR #62](https://github.com/PixDevsApps/sealwax/pull/62), thanks @eliasfaltin): New Message (`c`), Search (`/`), the go-to keys (`g` then `i`, `s`, `t`, `d`), Keyboard Shortcuts (`h`, `?`) now also work while the folder list or a pane's bar has the focus, not only in the message list and the reader. Text fields and the composer keep their letters. Sealwax also starts with the focus in the message list, so `c` and `j` work at once.
+- **The formatting toolbar is one Tab stop** ([PR #61](https://github.com/PixDevsApps/sealwax/pull/61), thanks @eliasfaltin): Tab from the subject reaches the message in two presses instead of thirteen; inside the toolbar, Left, Right, Home and End move between its buttons.
+- **Separate Cc and Bcc buttons** ([PR #64](https://github.com/PixDevsApps/sealwax/pull/64), thanks @eliasfaltin): beside To, **Cc** and **Bcc** each show both fields and put you in the one you clicked.
+
 ## 1.7.1 — 2026-12-08
 
 The reader fits narrow windows.
