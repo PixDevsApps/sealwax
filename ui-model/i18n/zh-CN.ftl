@@ -148,12 +148,14 @@ language-not-saved = 无法将语言设置保存到 config.toml
 ## 键盘快捷键对话框
 
 shortcuts-in = { $place ->
+    [panes] 在侧栏、邮件列表和阅读窗格中
     [list] 在邮件列表中
     [reader] 在阅读窗格中
     [composer] 在写信窗口中
    *[mail] 在邮件列表和阅读窗格中
 }
 shortcuts-keys-in = { $place ->
+    [panes] 在侧栏、邮件列表和阅读窗格中按 { $keys }
     [list] 在邮件列表中按 { $keys }
     [reader] 在阅读窗格中按 { $keys }
     [composer] 在写信窗口中按 { $keys }

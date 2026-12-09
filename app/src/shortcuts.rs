@@ -77,8 +77,11 @@ pub fn present(
 }
 
 /// Where scoped keys work, as the catalogs' `$place` names it.
-fn place(scopes: &[Scope]) -> &'static str {
-    match scopes {
+/// A window command's scoped keys work wherever the list's do, and also in the sidebar and the
+/// panes' bars (the window scope).
+fn place(id: ActionId) -> &'static str {
+    match id.spec().key_scopes {
+        [Scope::List, ..] if id.scope().is_global() => "panes",
         [Scope::List, Scope::Reader] => "mail",
         [Scope::List] => "list",
         [Scope::Reader] => "reader",
@@ -95,15 +98,15 @@ fn keys(bindings: &[Binding]) -> String {
 }
 
 /// Where the keys of `id` work when not anywhere in the window, and whether it exists yet:
-/// `In the message list and the reader`, or `c in the message list and the reader` when the
-/// command also has keys that work anywhere.
+/// `In the message list and the reader`, or `c in the sidebar, the message list and the reader`
+/// when the command also has keys that work anywhere.
 pub(crate) fn subtitle(id: ActionId, keymap: &Keymap, available: bool) -> String {
     let scoped = keymap.scoped(id);
     let list = Keymap::list_keys(id);
     let anywhere = !keymap.accels(id).is_empty();
     let mut parts = Vec::new();
     if !scoped.is_empty() {
-        let place = place(id.spec().key_scopes);
+        let place = place(id);
         if anywhere || !list.is_empty() {
             parts.push(tr!("shortcuts-keys-in", keys = keys(&scoped), place = place));
         } else {
@@ -132,7 +135,7 @@ mod tests {
         );
         assert_eq!(
             subtitle(ActionId::Compose, &keymap, true),
-            "c in the message list and the reader"
+            "c in the sidebar, the message list and the reader"
         );
         assert_eq!(
             subtitle(ActionId::NextMessage, &keymap, true),

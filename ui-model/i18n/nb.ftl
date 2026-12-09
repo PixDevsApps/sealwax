@@ -154,12 +154,14 @@ language-not-saved = Språket kunne ikke lagres i config.toml
 ## The keyboard shortcuts dialog: where a command's keys work, under its title
 
 shortcuts-in = { $place ->
+    [panes] I sidepanelet, meldingslisten og lesepanelet
     [list] I meldingslisten
     [reader] I lesepanelet
     [composer] I skrivevinduet
    *[mail] I meldingslisten og lesepanelet
 }
 shortcuts-keys-in = { $keys } { $place ->
+    [panes] i sidepanelet, meldingslisten og lesepanelet
     [list] i meldingslisten
     [reader] i lesepanelet
     [composer] i skrivevinduet

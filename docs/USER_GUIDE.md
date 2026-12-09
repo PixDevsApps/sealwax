@@ -439,7 +439,7 @@ On Omarchy you can open Sealwax with a key binding (SUPER+SHIFT+E, say) and add 
 
 Where a key works depends on the key:
 
-- **One-key shortcuts** (`e`, `j`, `#` …) work while the message list or the reader has the keyboard focus (and window shortcuts such as `c`, `/`, `g` sequences, `?` and `h` also work from the sidebar and pane bars), so text fields and the composer keep their letters.
+- **One-key shortcuts** of message commands (`e`, `j`, `#` …) work while the message list or the reader has the keyboard focus. Those of window commands (`c`, `/`, the `g` sequences, `?`, `h`) work anywhere in the **panes**: the sidebar, the list, the reader and their bars. Text fields and the composer keep their letters.
 - **Keys with Ctrl or Alt, and F-keys,** of window commands (Compose's Ctrl+N, Search's Ctrl+F, the palette, Refresh, Quit) work anywhere in the window. The message commands' Ctrl keys (Ctrl+J, Ctrl+R …) work in the list and the reader.
 - **The composer's keys** all use Ctrl.
 - **Two-key sequences** such as `g` then `i`: the second key must follow within 1.5 seconds; a mistyped sequence does nothing.
@@ -459,25 +459,25 @@ The full keymap, with each command's name in `keys.toml` (a test keeps this tabl
 | Navigation | Scroll Message Up | Shift+D | list and reader | `scroll-message-up` |
 | Navigation | Open Message | Enter, o, l | list | `open-message` |
 | Navigation | Back to List | Escape, u | reader | `back-to-list` |
-| Navigation | Search | /, Ctrl+F | /: list and reader; Ctrl+F: anywhere | `search` |
+| Navigation | Search | /, Ctrl+F | /: panes; Ctrl+F: anywhere | `search` |
 | Navigation | Save Search… | — |  | `save-search` |
 | Navigation | Rename Search… | — |  | `rename-search` |
 | Navigation | Remove Search | — |  | `remove-search` |
-| Navigation | Go to Inbox | g then i | list and reader | `go-to-inbox` |
-| Navigation | Go to Starred | g then s | list and reader | `go-to-starred` |
-| Navigation | Go to Sent | g then t | list and reader | `go-to-sent` |
-| Navigation | Go to Drafts | g then d | list and reader | `go-to-drafts` |
-| Navigation | Go to All Inboxes | g then a | list and reader | `go-to-all-inboxes` |
-| Navigation | Go to Folder… | g then f | list and reader | `go-to-folder` |
-| Navigation | Go to Account 1 | g then 1 | list and reader | `go-to-account-1` |
-| Navigation | Go to Account 2 | g then 2 | list and reader | `go-to-account-2` |
-| Navigation | Go to Account 3 | g then 3 | list and reader | `go-to-account-3` |
-| Navigation | Go to Account 4 | g then 4 | list and reader | `go-to-account-4` |
-| Navigation | Go to Account 5 | g then 5 | list and reader | `go-to-account-5` |
-| Navigation | Go to Account 6 | g then 6 | list and reader | `go-to-account-6` |
-| Navigation | Go to Account 7 | g then 7 | list and reader | `go-to-account-7` |
-| Navigation | Go to Account 8 | g then 8 | list and reader | `go-to-account-8` |
-| Navigation | Go to Account 9 | g then 9 | list and reader | `go-to-account-9` |
+| Navigation | Go to Inbox | g then i | panes | `go-to-inbox` |
+| Navigation | Go to Starred | g then s | panes | `go-to-starred` |
+| Navigation | Go to Sent | g then t | panes | `go-to-sent` |
+| Navigation | Go to Drafts | g then d | panes | `go-to-drafts` |
+| Navigation | Go to All Inboxes | g then a | panes | `go-to-all-inboxes` |
+| Navigation | Go to Folder… | g then f | panes | `go-to-folder` |
+| Navigation | Go to Account 1 | g then 1 | panes | `go-to-account-1` |
+| Navigation | Go to Account 2 | g then 2 | panes | `go-to-account-2` |
+| Navigation | Go to Account 3 | g then 3 | panes | `go-to-account-3` |
+| Navigation | Go to Account 4 | g then 4 | panes | `go-to-account-4` |
+| Navigation | Go to Account 5 | g then 5 | panes | `go-to-account-5` |
+| Navigation | Go to Account 6 | g then 6 | panes | `go-to-account-6` |
+| Navigation | Go to Account 7 | g then 7 | panes | `go-to-account-7` |
+| Navigation | Go to Account 8 | g then 8 | panes | `go-to-account-8` |
+| Navigation | Go to Account 9 | g then 9 | panes | `go-to-account-9` |
 | Messages | Archive | e, y | list and reader | `archive` |
 | Messages | Delete | #, Delete | list and reader | `delete` |
 | Messages | Move to Junk | !, Ctrl+J | list and reader | `junk` |
@@ -510,7 +510,7 @@ The full keymap, with each command's name in `keys.toml` (a test keeps this tabl
 | Messages | Pin Sender | — |  | `pin-sender` |
 | Messages | Pin Domain | — |  | `pin-domain` |
 | Messages | Unpin Sender | — |  | `unpin-sender` |
-| Compose | Compose | c, Ctrl+N | c: list and reader; Ctrl+N: anywhere | `compose` |
+| Compose | Compose | c, Ctrl+N | c: panes; Ctrl+N: anywhere | `compose` |
 | Compose | Reply | r, Ctrl+R | list and reader | `reply` |
 | Compose | Reply All | a, Ctrl+Shift+R | list and reader | `reply-all` |
 | Compose | Reply to Sender | — |  | `reply-sender` |
@@ -557,7 +557,7 @@ The full keymap, with each command's name in `keys.toml` (a test keeps this tabl
 | General | Edit Account | — |  | `edit-account` |
 | General | Signature… | — |  | `edit-signature` |
 | General | Remove Account | — |  | `remove-account` |
-| General | Keyboard Shortcuts | ?, h, Ctrl+? | ?, h: list and reader; Ctrl+?: anywhere | `shortcuts` |
+| General | Keyboard Shortcuts | ?, h, Ctrl+? | ?, h: panes; Ctrl+?: anywhere | `shortcuts` |
 | General | Preferences (config.toml) | Ctrl+, | anywhere | `preferences` |
 | General | Customize Shortcuts (keys.toml) | — |  | `customize-shortcuts` |
 | General | Language… | — |  | `language` |

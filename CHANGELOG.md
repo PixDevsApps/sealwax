@@ -2,6 +2,10 @@
 
 Each release, newest first, in plain words. [INSTALL.md](INSTALL.md) says how to install, update and uninstall Sealwax.
 
+## Not released yet
+
+- **Keyboard Shortcuts says where the window keys work:** since 1.7.2, `c`, `/`, the `g` keys, `?` and `h` also work in the sidebar and the panes' bars, but **Keyboard Shortcuts** (`?`) and the user guide's table still said "in the message list and the reader". Both now say "in the sidebar, the message list and the reader", and the comments in a new `keys.toml` say the same.
+
 ## 1.7.2 — 2026-12-09
 
 Keyboard and composer fixes from @eliasfaltin.

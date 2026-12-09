@@ -161,8 +161,10 @@ language-not-saved = The language couldn't be saved in config.toml
 
 ## The keyboard shortcuts dialog: where a command's keys work, under its title
 
-# $place: mail (the message list and the reader), list, reader or composer.
+# $place: panes (a window command's keys: the sidebar, the list, the reader and their bars),
+# mail (the message list and the reader), list, reader or composer.
 shortcuts-in = { $place ->
+    [panes] In the sidebar, the message list and the reader
     [list] In the message list
     [reader] In the reader
     [composer] In the composer
@@ -170,6 +172,7 @@ shortcuts-in = { $place ->
 }
 # $keys: the keys, such as "j" or "x, space".
 shortcuts-keys-in = { $keys } { $place ->
+    [panes] in the sidebar, the message list and the reader
     [list] in the message list
     [reader] in the reader
     [composer] in the composer

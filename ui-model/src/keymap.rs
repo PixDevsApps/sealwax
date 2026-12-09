@@ -1173,9 +1173,12 @@ fn taken(written: &str, owner: ActionId) -> String {
     )
 }
 
-/// Where the keys of `id` work, for people: `list and reader`, `anywhere`.
+/// Where the keys of `id` work, for people: `panes`, `list and reader`, `anywhere`. A window
+/// command's scoped keys work wherever the list's do, and also in the sidebar and the panes'
+/// bars (the app's window scope).
 fn places(id: ActionId, keymap: &Keymap) -> String {
     let scoped = match id.spec().key_scopes {
+        [Scope::List, ..] if id.scope().is_global() => "panes",
         [Scope::List, Scope::Reader] => "list and reader",
         [Scope::List] => "list",
         [Scope::Reader] => "reader",
@@ -1228,10 +1231,11 @@ pub fn default_keys_file() -> String {
          #\n\
          # Where keys work:\n\
          # - Keys of the message commands work while the message list or the reader has the\n\
-         #   keyboard focus, after the focused widget; only these may be single letters.\n\
+         #   keyboard focus, after the focused widget.\n\
          # - The other commands' keys with Ctrl or Alt, and their F-keys, work anywhere in the\n\
          #   window, before the focused widget, so they can't be a text field's own keys\n\
-         #   (Ctrl+Z, Ctrl+C, ...); their other keys work in the message list and the reader.\n\
+         #   (Ctrl+Z, Ctrl+C, ...); their other keys work in the sidebar, the message list,\n\
+         #   the reader and their bars, after the focused widget, so text fields keep them.\n\
          # - The composer's keys need Ctrl or Alt: it keeps its letters.\n\
          # A key belongs to one action where it works; to give it to another, first give the\n\
          # action that has it an empty list. No key may use Super or need AltGr on the US or the\n\
@@ -1942,7 +1946,7 @@ mod tests {
              markdown_table()"
         );
         assert!(table.contains(
-            "| Compose | Compose | c, Ctrl+N | c: list and reader; Ctrl+N: anywhere | `compose` |"
+            "| Compose | Compose | c, Ctrl+N | c: panes; Ctrl+N: anywhere | `compose` |"
         ));
         assert!(table.contains("| Messages | Archive | e, y | list and reader | `archive` |"));
     }
