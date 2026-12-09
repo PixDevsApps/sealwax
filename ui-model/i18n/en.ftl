@@ -1466,8 +1466,6 @@ composer-field-bcc = Bcc
 composer-field-to-recipients = To recipients
 composer-field-cc-recipients = Cc recipients
 composer-field-bcc-recipients = Bcc recipients
-# A small button that shows the Cc and Bcc fields.
-composer-cc-bcc = Cc · Bcc
 # The subject field's label and its screen-reader name.
 composer-subject = Subject
 # The paragraph styles in the toolbar's menu; the current one is the menu button's label.

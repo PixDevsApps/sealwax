@@ -38,9 +38,9 @@ assert-accessible-name composer "New message"
 
 # The Tab order, from the To field round the window and back.
 tab-chain composer forward 80
-assert-tab-chain composer-to-entry,composer-ccbcc,composer-subject,composer-style,composer-bold,composer-clear-formatting,composer-body,composer-send,compose,message-list,quick-reply-text,composer-from,composer-attach,composer-discard,composer-minimize,composer-expand,composer-close,composer-to-entry
+assert-tab-chain composer-to-entry,composer-cc-button,composer-bcc-button,composer-subject,composer-style,composer-bold,composer-clear-formatting,composer-body,composer-send,compose,message-list,quick-reply-text,composer-from,composer-attach,composer-discard,composer-minimize,composer-expand,composer-close,composer-to-entry
 tab-chain composer backward 80
-assert-tab-chain composer-to-entry,composer-close,composer-expand,composer-minimize,composer-discard,composer-attach,composer-from,quick-reply-text,message-list,compose,composer-send,composer-body,composer-clear-formatting,composer-bold,composer-style,composer-subject,composer-ccbcc,composer-to-entry
+assert-tab-chain composer-to-entry,composer-close,composer-expand,composer-minimize,composer-discard,composer-attach,composer-from,quick-reply-text,message-list,compose,composer-send,composer-body,composer-clear-formatting,composer-bold,composer-style,composer-subject,composer-bcc-button,composer-cc-button,composer-to-entry
 
 # Minimized, the card keeps its header's buttons and gives the focus back to where it was
 # before it took it (the message list); restored, it takes the focus again.
@@ -86,7 +86,7 @@ assert-composer invalid to 0
 assert-composer chips to kari@example.com
 assert-composer focus to
 composer-type "not-an-address,"
-composer-click composer-ccbcc
+composer-click composer-cc-button
 assert-composer shown composer-cc true
 assert-accessible composer
 composer-focus to

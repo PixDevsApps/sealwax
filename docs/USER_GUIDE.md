@@ -322,7 +322,7 @@ The rules' commands have no keys; `keys.toml` can give them one (`edit-rules`, `
 **The composer.** **New message** (or `c`, Ctrl+N) opens a composer at the bottom right of the main window, over the mail, as in Gmail. It has:
 
 - the **From** chip: every account's address and its other identities. A new message starts from the account the list shows (in All Inboxes, the account `[compose]` `default_account` names in `config.toml`, else the selected message's, else the first account's); picking another account's address sends it through that account, which then keeps the draft and its Sent copy;
-- **To**, with **Cc · Bcc** to add those fields; recipients become chips, and suggestions come from the addresses in your mail, people you have written to first;
+- **To**, with **Cc** and **Bcc** buttons to add those fields; recipients become chips, and suggestions come from the addresses in your mail, people you have written to first;
 - **Subject**;
 - a formatting toolbar: paragraph style (Paragraph, Heading 1–3, Preformatted), bold, italic, underline, strikethrough, bulleted and numbered lists, link, quote, indent, outdent, clear formatting and undo;
 - the body;

@@ -1136,7 +1136,6 @@ composer-field-bcc = 密送
 composer-field-to-recipients = 收件人地址
 composer-field-cc-recipients = 抄送地址
 composer-field-bcc-recipients = 密送地址
-composer-cc-bcc = 抄送 · 密送
 composer-subject = 主题
 # 工具栏菜单中的段落样式。当前样式也会显示在菜单按钮上。
 composer-style-paragraph = 正文
