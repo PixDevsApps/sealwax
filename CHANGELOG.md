@@ -2,7 +2,7 @@
 
 Each release, newest first, in plain words. [INSTALL.md](INSTALL.md) says how to install, update and uninstall Sealwax.
 
-## Not released yet
+## 1.7.2 — 2026-12-09
 
 Keyboard and composer fixes from @eliasfaltin.
 

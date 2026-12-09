@@ -104,6 +104,12 @@
   </screenshots>
 
   <releases>
+    <release version="1.7.2" date="2026-12-09" type="stable">
+      <url type="details">https://github.com/PixDevsApps/sealwax/releases/tag/v1.7.2</url>
+      <description>
+        <p>Keyboard and composer fixes from a contributor: New Message, Search, the go-to keys and Keyboard Shortcuts also work from the sidebar, and Sealwax starts with the focus in the message list; the formatting toolbar is a single Tab stop, with the arrow keys moving inside it; and Cc and Bcc are separate buttons, each putting you in its field.</p>
+      </description>
+    </release>
     <release version="1.7.1" date="2026-12-08" type="stable">
       <url type="details">https://github.com/PixDevsApps/sealwax/releases/tag/v1.7.1</url>
       <description>
