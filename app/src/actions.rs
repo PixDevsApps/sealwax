@@ -383,9 +383,10 @@ impl ScopedShortcuts {
         widget.add_controller(controller.clone());
 
         // A key that is none of the scope's ends a pending sequence, so `g`, Down, `i` doesn't
-        // go to the Inbox.
+        // go to the Inbox. In the capture phase, so a key a widget inside takes (the sidebar's
+        // Down or Right) ends it too.
         let cancel = gtk::EventControllerKey::new();
-        cancel.set_propagation_phase(phase);
+        cancel.set_propagation_phase(gtk::PropagationPhase::Capture);
         let dispatch = self.dispatch.clone();
         let model = self.model.clone();
         cancel.connect_key_pressed(move |cancel, _, _, _| {

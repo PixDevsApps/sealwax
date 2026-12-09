@@ -343,3 +343,10 @@ focus folder:folder-1
 key j
 key e
 assert-action-log none
+
+# A key the sidebar takes between a sequence's two keys ends the sequence, as in the list.
+focus folder:folder-1
+key g
+key Down
+key i
+assert-action-log none
