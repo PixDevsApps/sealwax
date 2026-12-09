@@ -535,7 +535,8 @@
       }
       if (
         closestElement(selection.anchorNode, 'a[href]') ||
-        closestElement(selection.focusNode, 'a[href]')
+        closestElement(selection.focusNode, 'a[href]') ||
+        selection.getRangeAt(0).cloneContents().querySelector('a[href]')
       ) {
         return '';
       }

@@ -143,22 +143,35 @@ composer-caret end
 composer-click composer-insert-link
 composer-link "ola@example.org" apply
 wait-until assert-composer html-has "<a href=\"mailto:ola@example.org\">ola@example.org</a>"
-# Ctrl+K on a selected URL or bare domain links it directly without opening the dialog.
+# Ctrl+K on a selected URL, bare domain or address opens the dialog with it filled in.
 composer-body "<div>visit example.net or https://example.org/docs or v1.2</div>"
 composer-select "example.net"
 composer-key <Control>k
+wait-until assert-composer dialog link true
+assert-composer link-address "https://example.net"
+composer-link - apply
 wait-until assert-composer html-has "<a href=\"https://example.net\">example.net</a>"
-assert-composer dialog link false
 composer-select "https://example.org/docs"
 composer-key <Control>k
+wait-until assert-composer dialog link true
+assert-composer link-address "https://example.org/docs"
+composer-link - apply
 wait-until assert-composer html-has "<a href=\"https://example.org/docs\">https://example.org/docs</a>"
-assert-composer dialog link false
-# Prose with dots (such as version numbers) still opens the dialog.
+# Prose with dots (such as version numbers) leaves the field empty.
 composer-select "v1.2"
 composer-key <Control>k
 wait-until assert-composer dialog link true
+assert-composer link-address ""
 composer-link - cancel
-assert-composer ran insert-link,insert-link,insert-link,insert-link,insert-link,insert-link,insert-link
+# A selection with a link inside it leaves the field empty, so the old link is never replaced unasked.
+composer-body "<div>https://ex<a href=\"https://old.example\">ample</a>.org</div>"
+assert-composer eval "(() => { getSelection().selectAllChildren(document.body); return getSelection().toString(); })()" "https://example.org"
+composer-key <Control>k
+wait-until assert-composer dialog link true
+assert-composer link-address ""
+composer-link - cancel
+assert-composer html-has "<a href=\"https://old.example\">ample</a>"
+assert-composer ran insert-link,insert-link,insert-link,insert-link,insert-link,insert-link,insert-link,insert-link
 
 # Ctrl+Shift+V pastes the clipboard's text without its formatting.
 composer-clipboard html "<b>bold</b> and <i>italic</i> markup"

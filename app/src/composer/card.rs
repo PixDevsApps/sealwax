@@ -2519,26 +2519,23 @@ impl Inner {
 
     async fn insert_link(self: Rc<Self>) {
         let current = self.editor.block().link;
-        if current.is_empty() {
-            let selected = self.editor.selected_text().await;
-            if let Some(url) = selected_link_target(&selected) {
-                let _ = self
-                    .editor
-                    .eval(&format!(
-                        "sealwaxComposer.link({})",
-                        super::js::literal(&url)
-                    ))
-                    .await;
-                self.editor.view().grab_focus();
-                return;
-            }
-        }
-        self.link_dialog(current);
+        let suggested = if current.is_empty() {
+            selected_link_target(&self.editor.selected_text().await).unwrap_or_default()
+        } else {
+            String::new()
+        };
+        self.link_dialog(current, suggested);
     }
 
-    fn link_dialog(self: &Rc<Self>, current: String) {
+    /// `current` is the link under the caret, if any; `suggested` prefills a new link's address.
+    fn link_dialog(self: &Rc<Self>, current: String, suggested: String) {
+        let address = if current.is_empty() {
+            &suggested
+        } else {
+            &current
+        };
         let entry = gtk::Entry::builder()
-            .text(&current)
+            .text(address)
             .placeholder_text("https://example.org/")
             .activates_default(true)
             .build();
@@ -2562,7 +2559,7 @@ impl Inner {
         dialog.add_response("apply", &tr!("composer-link-apply"));
         dialog.set_response_appearance("apply", adw::ResponseAppearance::Suggested);
         let valid = |text: &str| link_target(text).is_some();
-        dialog.set_response_enabled("apply", valid(&current));
+        dialog.set_response_enabled("apply", valid(address));
         let target = dialog.downgrade();
         entry.connect_changed(move |entry| {
             if let Some(dialog) = target.upgrade() {
@@ -2876,10 +2873,10 @@ pub(crate) fn link_target(text: &str) -> Option<String> {
         .then(|| format!("https://{text}"))
 }
 
-/// Whether selected plain text in the body is already a URL or mail address that Ctrl+K can
-/// link directly without opening the dialog. Explicit http(s)/mailto links and email addresses
-/// pass as in [`link_target`]; a bare domain also requires valid host labels and an alphabetic
-/// (or punycode) TLD so prose such as `v1.2` or `3.14` still opens the dialog.
+/// The address to prefill in the link dialog when the selected text already looks like one.
+/// Explicit http(s)/mailto links and email addresses pass as in [`link_target`]; a bare domain
+/// also needs valid host labels and an alphabetic (or punycode) TLD, so prose such as `v1.2` or
+/// `3.14` leaves the field empty.
 pub(crate) fn selected_link_target(text: &str) -> Option<String> {
     let target = link_target(text)?;
     let trimmed = text.trim();
@@ -2909,7 +2906,9 @@ pub(crate) fn selected_link_target(text: &str) -> Option<String> {
     let valid_tld = (tld.len() >= 2 && tld.chars().all(|ch| ch.is_ascii_alphabetic()))
         || (tld.len() > 4
             && tld.to_ascii_lowercase().starts_with("xn--")
-            && tld[4..].chars().all(|ch| ch.is_ascii_alphanumeric()));
+            && tld[4..]
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '-'));
     (valid_labels && valid_tld).then_some(target)
 }
 
@@ -2954,7 +2953,7 @@ mod tests {
     }
 
     #[test]
-    fn selected_text_auto_links_urls_domains_and_addresses_only() {
+    fn selected_text_prefills_urls_domains_and_addresses_only() {
         assert_eq!(
             selected_link_target("https://example.net"),
             Some("https://example.net".into())
@@ -2976,6 +2975,10 @@ mod tests {
             Some("https://docs.example.net/api".into())
         );
         assert_eq!(
+            selected_link_target("example.xn--vermgensberater-ctb"),
+            Some("https://example.xn--vermgensberater-ctb".into())
+        );
+        assert_eq!(
             selected_link_target("ola@example.org"),
             Some("mailto:ola@example.org".into())
         );
@@ -2983,7 +2986,7 @@ mod tests {
             selected_link_target("mailto:ola@example.org"),
             Some("mailto:ola@example.org".into())
         );
-        for open_dialog in [
+        for empty in [
             "plans",
             "v1.2",
             "3.14",
@@ -2995,7 +2998,7 @@ mod tests {
             "file:///etc/passwd",
             "",
         ] {
-            assert_eq!(selected_link_target(open_dialog), None, "{open_dialog}");
+            assert_eq!(selected_link_target(empty), None, "{empty}");
         }
     }
 
