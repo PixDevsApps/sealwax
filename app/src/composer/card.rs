@@ -870,6 +870,7 @@ fn build(editor: &Editor, keymap: &Keymap) -> (gtk::Box, Widgets) {
     let toolbar = classed(
         gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
+            .accessible_role(gtk::AccessibleRole::Toolbar)
             .build(),
         &["sw-composer-toolbar"],
     );
@@ -924,6 +925,10 @@ fn build(editor: &Editor, keymap: &Keymap) -> (gtk::Box, Widgets) {
     undo.set_action_name(Some(&ActionId::ComposerUndo.detailed_name()));
     toolbar.append(&undo);
     format.push((ActionId::ComposerUndo, undo));
+    let mut toolbar_items: Vec<gtk::Widget> = Vec::with_capacity(1 + format.len());
+    toolbar_items.push(style.clone().upcast());
+    toolbar_items.extend(format.iter().map(|(_, button)| button.clone().upcast()));
+    install_toolbar_navigation(&toolbar, &style_popover, toolbar_items);
 
     // The body: blank while the draft is prepared, the editor, or why it can't open.
     let problem = classed(
@@ -2666,6 +2671,149 @@ impl Inner {
 enum CcFocus {
     Cc,
     Bcc,
+}
+
+/// Makes the formatting toolbar one Tab stop, with Left, Right, Home and End moving between its
+/// sensitive controls (matching the colour swatches and WAI-ARIA's toolbar pattern).
+fn install_toolbar_navigation(
+    toolbar: &gtk::Box,
+    style_popover: &gtk::Popover,
+    items: Vec<gtk::Widget>,
+) {
+    let active = Rc::new(Cell::new(0usize));
+    let weak_items: Rc<Vec<glib::WeakRef<gtk::Widget>>> =
+        Rc::new(items.iter().map(ObjectExt::downgrade).collect());
+    let set_active = Rc::new({
+        let weak_items = weak_items.clone();
+        let active = active.clone();
+        move |index: usize, grab: bool| {
+            active.set(index);
+            for (i, item) in weak_items.iter().enumerate() {
+                if let Some(item) = item.upgrade() {
+                    set_toolbar_item_focusable(&item, i == index);
+                    if grab && i == index {
+                        focus_toolbar_item(&item);
+                    }
+                }
+            }
+        }
+    });
+    set_active(0, false);
+
+    for (index, item) in items.iter().enumerate() {
+        let weak_items = weak_items.clone();
+        let active_ref = active.clone();
+        let set_active_ref = set_active.clone();
+        item.connect_sensitive_notify(move |widget| {
+            if active_ref.get() == index
+                && !widget.is_sensitive()
+                && let Some(fallback) = first_sensitive_toolbar_item(&weak_items)
+            {
+                let had_focus = widget.has_focus()
+                    || widget
+                        .focus_child()
+                        .is_some_and(|child| child.has_focus());
+                set_active_ref(fallback, had_focus);
+            }
+        });
+    }
+
+    let keys = gtk::EventControllerKey::new();
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let popover = style_popover.downgrade();
+    let weak_items_ref = weak_items.clone();
+    let active_ref = active.clone();
+    let set_active_ref = set_active.clone();
+    keys.connect_key_pressed(move |_, key, _, modifiers| {
+        if modifiers.intersects(
+            gdk::ModifierType::CONTROL_MASK
+                | gdk::ModifierType::ALT_MASK
+                | gdk::ModifierType::SUPER_MASK,
+        ) {
+            return glib::Propagation::Proceed;
+        }
+        if popover
+            .upgrade()
+            .is_some_and(|popover| popover.is_visible())
+        {
+            return glib::Propagation::Proceed;
+        }
+        let target = match key {
+            gdk::Key::Right | gdk::Key::KP_Right => {
+                step_toolbar_item(&weak_items_ref, active_ref.get(), true)
+            }
+            gdk::Key::Left | gdk::Key::KP_Left => {
+                step_toolbar_item(&weak_items_ref, active_ref.get(), false)
+            }
+            gdk::Key::Home | gdk::Key::KP_Home => first_sensitive_toolbar_item(&weak_items_ref),
+            gdk::Key::End | gdk::Key::KP_End => last_sensitive_toolbar_item(&weak_items_ref),
+            _ => return glib::Propagation::Proceed,
+        };
+        if let Some(next) = target {
+            set_active_ref(next, true);
+        }
+        glib::Propagation::Stop
+    });
+    toolbar.add_controller(keys);
+}
+
+fn toolbar_focus_target(widget: &gtk::Widget) -> Option<gtk::Widget> {
+    if widget.is::<gtk::MenuButton>() {
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if current.is::<gtk::ToggleButton>() {
+                return Some(current);
+            }
+            child = current.next_sibling();
+        }
+        None
+    } else {
+        Some(widget.clone())
+    }
+}
+
+fn set_toolbar_item_focusable(widget: &gtk::Widget, focusable: bool) {
+    if let Some(target) = toolbar_focus_target(widget) {
+        target.set_focusable(focusable);
+    }
+}
+
+fn focus_toolbar_item(widget: &gtk::Widget) {
+    if let Some(target) = toolbar_focus_target(widget) {
+        target.grab_focus();
+    }
+}
+
+fn is_toolbar_item_ready(item: &glib::WeakRef<gtk::Widget>) -> bool {
+    item.upgrade()
+        .is_some_and(|widget| widget.is_visible() && widget.is_sensitive())
+}
+
+fn first_sensitive_toolbar_item(items: &[glib::WeakRef<gtk::Widget>]) -> Option<usize> {
+    items.iter().position(is_toolbar_item_ready)
+}
+
+fn last_sensitive_toolbar_item(items: &[glib::WeakRef<gtk::Widget>]) -> Option<usize> {
+    items.iter().rposition(is_toolbar_item_ready)
+}
+
+fn step_toolbar_item(
+    items: &[glib::WeakRef<gtk::Widget>],
+    from: usize,
+    forward: bool,
+) -> Option<usize> {
+    let count = items.len();
+    for step in 1..=count {
+        let index = if forward {
+            (from + step) % count
+        } else {
+            (from + count - step) % count
+        };
+        if is_toolbar_item_ready(&items[index]) {
+            return Some(index);
+        }
+    }
+    None
 }
 
 /// Puts `icons` on an icon-only `button`, named `label`.
