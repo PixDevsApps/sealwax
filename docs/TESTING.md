@@ -81,6 +81,23 @@ Each milestone's exit criteria are the acceptance list. Results go here as dated
 
 ## Results
 
+### 1.7.2 — 2026-12-09
+
+This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3). The changes since 1.7.1: PRs [#62](https://github.com/PixDevsApps/sealwax/pull/62) (focus in the list at start, window keys across the panes; merged as `fcd71ae`, with `03660f4`), [#61](https://github.com/PixDevsApps/sealwax/pull/61) (the formatting toolbar one Tab stop; `1c09e9d`, with `24f7915`) and [#64](https://github.com/PixDevsApps/sealwax/pull/64) (Cc and Bcc buttons; `c4d7bab`), checked in "PRs #61, #62 and #64" below; the `folders` engine test's race fixed (`68695f9`, a test change only); the version commit `c5a634f` (Cargo.toml 1.7.2, both lock files with Sealwax's own crates only, CHANGELOG, the metainfo's release, README).
+
+| Check | Result | Verdict |
+| --- | --- | --- |
+| `LC_ALL=C.UTF-8 SEALWAX_CI_DISPLAY=82 bash tools/ci.sh --ui` on `c5a634f` (the version commit, in the main checkout) | Exit 0: 1,638 passed, 0 failed, 93 ignored; 108 scripts, 10,177 of 10,177 steps; hostile `production_failures=[] cases=60 dns=production=0 control=11 glib_criticals=0` | Pass |
+| The push range (`5fbda6f..c5a634f`) scanned | One commit, six files; no working doc, no personal data beyond the author line earlier commits carry, no co-author line | Pass |
+| `tools/flatpak-cargo-sources.py --check`; `appstreamcli validate` of the metainfo | Up to date; valid (pedantic 1, as before) | Pass |
+| `python3 tools/release.py build` on `v1.7.2` | Exit 0; `check()` 1,323 passed, 0 failed, 93 ignored; no compiler warning; package `1ca64738…` | Pass |
+| The clean-container install test (`sealwax-selftest` from `c5a634f`) | `install-smoke` 16 of 16 steps in a fresh `archlinux:base` container (`.local/install-test/20261209-143138`) | Pass |
+| `python3 tools/flatpak.py build` on `v1.7.2` (flatpak-builder 1.4.12) | Exit 0; metainfo and desktop file valid; `/app/bin/sealwax` 27,732,480 bytes | Pass |
+| `tools/flatpak.py site`: the signed repository | Commit `0f09f6aa…` (parent `76376552…`, 1.7.1), signed by the repository key (`C3A84406A8A78141`) | Pass |
+| The release [v1.7.2](https://github.com/PixDevsApps/sealwax/releases/tag/v1.7.2) (`tools/release.py github`) | Six files, the `.flatpakref` among them; the latest release; `releases/latest/download/sealwax-x86_64.pkg.tar.zst` has the build's checksum (`1ca64738…`), and the latest `.flatpakref` matches the site's | Pass |
+| The Flatpak repository (`tools/flatpak.py publish`, `sealwax-flatpak` `77b06be`) | GitHub Pages served the 1.7.2 `summary` byte for byte on the third try, about 40 s after the push | Pass |
+| The changes in a live window | Not run (no live-window authorization) | Not verified |
+
 ### The folder rename test's flake — 2026-12-09
 
 This machine (rustc 1.100.0, 24 cores). `engine/tests/folders.rs` `a_rename_moves_the_folders_under_it_their_subscriptions_and_keeps_their_messages` failed now and then with `uidnext` 5 where 1 was expected (the row of the PR runs below). The cause was in the test: it read the folder's sync state as soon as the folder held its four messages, but a first sync stores the messages before its last step sets UIDNEXT. `68695f9` waits for the first sync to end and checks more of the state. The engine keeps a renamed folder's sync state (its store rename changes only the names), so nothing is downloaded again. Each run is the test alone, `--exact`, from its own worktree's `target`.
