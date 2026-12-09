@@ -9,12 +9,17 @@ use super::Reader;
 use super::attachments::attachment_cards;
 use super::format;
 use super::remote::{Banner, Notice, banner, sender_note};
+use super::widgets::HeaderRow;
 use crate::window::panes::icon;
 use gtk4 as gtk;
 use gtk4::glib;
 use gtk4::prelude::*;
 use sealwax_domain::model::{Attachment, MessageDetail};
 use sealwax_ui_model::theme::{avatar_class, initials};
+
+/// The characters of the sender's name the card header keeps beside its buttons; with less
+/// room the buttons go under it (issue #60).
+const SENDER_CHARS: i32 = 16;
 
 /// The widgets of one message's card that the reader changes after building it.
 pub(super) struct CardWidgets {
@@ -125,6 +130,7 @@ fn sender_block(header: &Header<'_>) -> (gtk::Box, gtk::Button, gtk::ToggleButto
     avatar.set_widget_name("reader-avatar");
     let name_label = label(&name, &["sw-strong", "sw-subtitle"]);
     name_label.set_widget_name("reader-sender");
+    name_label.set_width_chars(SENDER_CHARS);
     let first_line = gtk::Box::builder().spacing(6).build();
     first_line.append(&name_label);
     if !sender.email.is_empty() && sender.email != name {
@@ -190,18 +196,26 @@ fn sender_block(header: &Header<'_>) -> (gtk::Box, gtk::Button, gtk::ToggleButto
         date = date_text.as_str()
     ))]);
     button.update_state(&[gtk::accessible::State::Expanded(Some(true))]);
-    let row = gtk::Box::builder()
+    let actions = gtk::Box::builder()
         .spacing(12)
-        .css_classes(["sw-message-header"])
+        .valign(gtk::Align::Center)
+        .css_classes(["sw-message-header-actions"])
         .build();
-    row.append(&button);
-    row.append(&toggle);
+    actions.append(&toggle);
+    let row = HeaderRow::new(&button, &actions);
+    row.add_css_class("sw-message-header");
     let block = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .build();
     block.append(&row);
     block.append(&details);
     (block, button, toggle)
+}
+
+/// The box of buttons after a card's sender block `header`: the details button, then what the
+/// reader adds (Unsubscribe before it, the reply buttons after it).
+pub(super) fn header_actions(header: &gtk::Button) -> Option<gtk::Box> {
+    header.next_sibling().and_downcast::<gtk::Box>()
 }
 
 fn details_grid(detail: &MessageDetail, date: i64, zone: &glib::TimeZone) -> gtk::Grid {

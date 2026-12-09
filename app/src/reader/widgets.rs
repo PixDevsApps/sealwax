@@ -1,4 +1,5 @@
-//! Two containers the reader needs. [`BodyBox`] holds a WebView at exactly its requested
+//! The containers the reader needs. [`HeaderRow`] lays a card's header out on one line or two
+//! (issue #60). [`BodyBox`] holds a WebView at exactly its requested
 //! height (S2: a WebView's natural height is WebKit's contents size, which never drops below
 //! its viewport), or, once its view has gone back to the pool, keeps that height empty (ADR-011:
 //! released bodies keep their measured height, so nothing jumps). [`Stage`] shows one page and
@@ -252,6 +253,150 @@ impl Stage {
         }
         self.queue_resize();
         old
+    }
+}
+
+/// The space between a card header's sender block and its buttons, as the row's box had, in
+/// px; the buttons' own CSS margin adds the theme's spacing to it.
+const HEADER_SPACING: i32 = 12;
+
+/// The space between the sender block and the buttons once they wrap under it, in px.
+const HEADER_LINE_GAP: i32 = 6;
+
+mod header_row {
+    use super::*;
+    use std::cell::RefCell;
+
+    #[derive(Default)]
+    pub struct HeaderRow {
+        pub lead: RefCell<Option<gtk::Widget>>,
+        pub actions: RefCell<Option<gtk::Widget>>,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for HeaderRow {
+        const NAME: &'static str = "SealwaxReaderHeaderRow";
+        type Type = super::HeaderRow;
+        type ParentType = gtk::Widget;
+    }
+
+    impl ObjectImpl for HeaderRow {
+        fn dispose(&self) {
+            for child in [self.lead.take(), self.actions.take()]
+                .into_iter()
+                .flatten()
+            {
+                child.unparent();
+            }
+        }
+    }
+
+    impl HeaderRow {
+        fn children(&self) -> Option<(gtk::Widget, gtk::Widget)> {
+            Some((self.lead.borrow().clone()?, self.actions.borrow().clone()?))
+        }
+    }
+
+    /// The sender block's minimum width and the buttons' natural width.
+    fn widths(lead: &gtk::Widget, actions: &gtk::Widget) -> (i32, i32) {
+        let (lead_min, ..) = lead.measure(gtk::Orientation::Horizontal, -1);
+        let (_, actions_natural, ..) = actions.measure(gtk::Orientation::Horizontal, -1);
+        (lead_min, actions_natural)
+    }
+
+    /// Whether the sender block and the buttons share one line at `width`.
+    fn one_line(width: i32, lead_min: i32, actions: i32) -> bool {
+        width >= lead_min + HEADER_SPACING + actions
+    }
+
+    impl WidgetImpl for HeaderRow {
+        fn request_mode(&self) -> gtk::SizeRequestMode {
+            gtk::SizeRequestMode::HeightForWidth
+        }
+
+        fn measure(&self, orientation: gtk::Orientation, for_size: i32) -> (i32, i32, i32, i32) {
+            let Some((lead, actions)) = self.children() else {
+                return (0, 0, -1, -1);
+            };
+            let (lead_min, actions_width) = widths(&lead, &actions);
+            if orientation == gtk::Orientation::Horizontal {
+                let (_, lead_natural, ..) = lead.measure(orientation, -1);
+                return (
+                    lead_min.max(actions_width),
+                    lead_natural + HEADER_SPACING + actions_width,
+                    -1,
+                    -1,
+                );
+            }
+            let (actions_min, actions_natural, ..) = actions.measure(orientation, actions_width);
+            if for_size < 0 || one_line(for_size, lead_min, actions_width) {
+                let lead_width = if for_size < 0 {
+                    -1
+                } else {
+                    for_size - HEADER_SPACING - actions_width
+                };
+                let (min, natural, ..) = lead.measure(orientation, lead_width);
+                (
+                    min.max(actions_min),
+                    natural.max(actions_natural),
+                    -1,
+                    -1,
+                )
+            } else {
+                let (min, natural, ..) = lead.measure(orientation, for_size);
+                (
+                    min + HEADER_LINE_GAP + actions_min,
+                    natural + HEADER_LINE_GAP + actions_natural,
+                    -1,
+                    -1,
+                )
+            }
+        }
+
+        fn size_allocate(&self, width: i32, height: i32, _baseline: i32) {
+            let Some((lead, actions)) = self.children() else {
+                return;
+            };
+            let (lead_min, actions_width) = widths(&lead, &actions);
+            let rtl = self.obj().direction() == gtk::TextDirection::Rtl;
+            let place = |child: &gtk::Widget, x: i32, y: i32, w: i32, h: i32| {
+                let x = if rtl { width - x - w } else { x };
+                child.size_allocate(&gtk::Allocation::new(x, y, w.max(0), h.max(0)), -1);
+            };
+            if one_line(width, lead_min, actions_width) {
+                place(&lead, 0, 0, width - HEADER_SPACING - actions_width, height);
+                place(&actions, width - actions_width, 0, actions_width, height);
+            } else {
+                let (_, actions_height, ..) =
+                    actions.measure(gtk::Orientation::Vertical, actions_width);
+                let lead_height = (height - HEADER_LINE_GAP - actions_height).max(0);
+                place(&lead, 0, 0, width, lead_height);
+                let top = lead_height + HEADER_LINE_GAP;
+                place(&actions, width - actions_width, top, actions_width, height - top);
+            }
+        }
+    }
+}
+
+glib::wrapper! {
+    /// A message card's header (issue #60): the sender block and the buttons after it on one
+    /// line while the sender block keeps its minimum width beside them; otherwise the buttons
+    /// go on a line of their own under it, at its end, so the card never asks for more width
+    /// than the wider of the two.
+    pub struct HeaderRow(ObjectSubclass<header_row::HeaderRow>)
+        @extends gtk::Widget,
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
+}
+
+impl HeaderRow {
+    pub fn new(lead: &impl IsA<gtk::Widget>, actions: &impl IsA<gtk::Widget>) -> Self {
+        let row: Self = glib::Object::new();
+        let (lead, actions) = (lead.as_ref(), actions.as_ref());
+        lead.set_parent(&row);
+        actions.set_parent(&row);
+        row.imp().lead.replace(Some(lead.clone()));
+        row.imp().actions.replace(Some(actions.clone()));
+        row
     }
 }
 

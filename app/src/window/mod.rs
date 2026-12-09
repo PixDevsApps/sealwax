@@ -17,11 +17,13 @@
 pub(crate) mod banner;
 pub(crate) mod dock;
 pub(crate) mod empty;
+pub(crate) mod fit;
 pub(crate) mod panes;
 pub(crate) mod resize;
 pub(crate) mod sidebar;
 pub(crate) mod tooltips;
 
+use crate::actions::ScopedShortcuts;
 use banner::Banner;
 use gtk4 as gtk;
 use gtk4::prelude::*;
@@ -29,7 +31,7 @@ use gtk4::{gio, glib};
 use libadwaita as adw;
 use libadwaita::prelude::*;
 use panes::{PaneBar, ReaderColumn, classed, icon_button, menu_button, named, title_block};
-use sealwax_ui_model::actions::ActionId;
+use sealwax_ui_model::actions::{ActionId, Scope};
 use sealwax_ui_model::keymap::Keymap;
 use sealwax_ui_model::layout::{LIST_WIDTHS, SIDEBAR_WIDTHS};
 use sidebar::{Sidebar, compose_button};
@@ -197,6 +199,17 @@ struct Inner {
     list_handle: gtk::Box,
     /// Told the widths when a drag ends or a double click resets one.
     widths_changed: RefCell<Option<WidthsHandler>>,
+    /// Window and application scoped shortcuts (`c`, `/`, `g` sequences, `?`, `h`) on `panes`,
+    /// so they work in the sidebar, pane bars and empty reader while text fields and composer
+    /// cards keep their keys.
+    window_keys: RefCell<Option<ScopedShortcuts>>,
+    /// Reports a change of the reader's least width, for [`Window::fit_breakpoints`].
+    reader_watch: fit::WidthWatch,
+    /// The rail's width as last laid out: more than [`RAIL_WIDTH`] at a larger text size.
+    rail_min: Cell<f64>,
+    /// The window widths below which the rail and one pane at a time apply.
+    breakpoints: Cell<(f64, f64)>,
+    fit_pending: Cell<bool>,
 }
 
 impl Window {
@@ -290,7 +303,8 @@ impl Window {
         );
         reader_pane.add_top_bar(&reader_bar.root);
         let list_handle = resize::handle("list-handle");
-        let reader_area = gtk::Overlay::builder().child(&reader_pane).build();
+        let reader_watch = fit::WidthWatch::new(&reader_pane);
+        let reader_area = gtk::Overlay::builder().child(&reader_watch).build();
         reader_area.add_overlay(&list_handle);
 
         let welcome_bar = PaneBar::new(
@@ -491,6 +505,11 @@ impl Window {
                 sidebar_handle,
                 list_handle,
                 widths_changed: RefCell::new(None),
+                window_keys: RefCell::new(None),
+                reader_watch,
+                rail_min: Cell::new(RAIL_WIDTH),
+                breakpoints: Cell::new((WIDE_WIDTH, RAIL_MIN_WIDTH)),
+                fit_pending: Cell::new(false),
             }),
         };
         this.connect_actions(&more, &collapse);
@@ -578,6 +597,11 @@ impl Window {
         };
         inner.narrow.connect_apply(narrow_changed(true));
         inner.narrow.connect_unapply(narrow_changed(false));
+        inner.reader_watch.connect_changed(glib::clone!(
+            #[weak(rename_to = inner)]
+            self.inner,
+            move || Window { inner }.schedule_fit()
+        ));
         resize::connect(
             &inner.panes,
             vec![
@@ -735,6 +759,7 @@ impl Window {
         let inner = &self.inner;
         let was = inner.reader_hidden.replace(hidden);
         self.apply_fold();
+        self.schedule_fit();
         if hidden && !was && !inner.narrow_on.get() {
             self.show_pane(Pane::List);
         }
@@ -800,6 +825,49 @@ impl Window {
         inner.panes.set_max_sidebar_width(folders);
         inner.mail.set_min_sidebar_width(inner.list_width.get());
         inner.mail.set_max_sidebar_width(inner.list_width.get());
+        self.schedule_fit();
+    }
+
+    /// Fits the breakpoints once the layout running now is done.
+    fn schedule_fit(&self) {
+        if self.inner.fit_pending.replace(true) {
+            return;
+        }
+        let weak = Rc::downgrade(&self.inner);
+        glib::idle_add_local_once(move || {
+            if let Some(inner) = weak.upgrade() {
+                inner.fit_pending.set(false);
+                Window { inner }.fit_breakpoints();
+            }
+        });
+    }
+
+    /// Moves the rail's and one pane at a time's breakpoints out as far as the reader needs to
+    /// keep its least width beside the folders and the list (issue #60; [`fit`]).
+    fn fit_breakpoints(&self) {
+        let inner = &self.inner;
+        let least = |widget: &gtk::Widget| {
+            f64::from(widget.measure(gtk::Orientation::Horizontal, -1).0)
+        };
+        let hidden = inner.sidebar_hidden.get();
+        if inner.rail_on.get() && !inner.narrow_on.get() && !hidden {
+            inner
+                .rail_min
+                .set(RAIL_WIDTH.max(least(inner.sidebar.root.upcast_ref())));
+        }
+        let needs = fit::Needs {
+            sidebar: if hidden { 0.0 } else { inner.sidebar_width.get() },
+            rail: if hidden { 0.0 } else { inner.rail_min.get() },
+            list: inner.list_width.get().max(least(inner.list_pane.upcast_ref())),
+            reader: least(inner.reader_pane.upcast_ref()),
+            reader_hidden: inner.reader_hidden.get(),
+        };
+        let (wide, rail) = needs.breakpoints(WIDE_WIDTH, RAIL_MIN_WIDTH);
+        if inner.breakpoints.replace((wide, rail)) != (wide, rail) {
+            tracing::debug!(wide, rail, "breakpoints");
+            inner.rail.set_condition(Some(&below(wide)));
+            inner.narrow.set_condition(Some(&below(rail)));
+        }
     }
 
     /// What the handle of the sidebar's border (`sidebar`) or the message list's does: drags
@@ -959,6 +1027,11 @@ impl Window {
         self.inner.reader_toolbar.set_child(Some(toolbar));
     }
 
+    /// Whether the window is showing the "No accounts yet" welcome page.
+    pub fn is_welcome(&self) -> bool {
+        self.inner.content.visible_child_name().as_deref() == Some("welcome")
+    }
+
     /// Shows `model` in the sidebar. The folder shown stays when the model still has it, else
     /// the window picks its account's Inbox (a deleted folder's), else the first account's;
     /// with no account it shows "No accounts yet".
@@ -1110,12 +1183,18 @@ impl Window {
     }
 
     /// Shows the keys of `keymap` (the registry with `keys.toml` over it) in every tooltip and
-    /// hint that names a command.
+    /// hint that names a command, and keeps the window-scoped shortcuts on `panes` in step.
     pub fn set_keymap(&self, keymap: &Keymap) {
         self.inner.tooltips.set_keymap(keymap);
         self.inner
             .welcome_hint
             .set_text(&empty::palette_hint(keymap));
+        if let Some(keys) = self.inner.window_keys.borrow().as_ref() {
+            keys.update(keymap);
+        } else {
+            let keys = crate::actions::install_scoped(&self.inner.panes, Scope::Window, keymap);
+            self.inner.window_keys.replace(Some(keys));
+        }
     }
 
     /// Gives `widget`, an icon-only button, the tooltip `label (keys)` with the keys of `id`,
@@ -1203,11 +1282,16 @@ fn page(title: &str, tag: &str, child: &impl IsA<gtk::Widget>) -> adw::Navigatio
 
 /// Applies while the window is narrower than `width`.
 fn breakpoint(width: f64) -> adw::Breakpoint {
-    adw::Breakpoint::new(adw::BreakpointCondition::new_length(
+    adw::Breakpoint::new(below(width))
+}
+
+/// The window is narrower than `width`.
+fn below(width: f64) -> adw::BreakpointCondition {
+    adw::BreakpointCondition::new_length(
         adw::BreakpointConditionLengthType::MaxWidth,
         width - 1.0,
         adw::LengthUnit::Px,
-    ))
+    )
 }
 
 #[cfg(feature = "test-hooks")]

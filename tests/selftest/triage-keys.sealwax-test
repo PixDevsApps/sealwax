@@ -13,7 +13,6 @@ resize 1440 900
 triage-mark-read-on-open false
 list-wait
 action-log
-focus list
 assert-focus list
 
 # Moving and opening, in the list.
@@ -144,8 +143,8 @@ focus list
 
 # The search field keeps every letter, Delete and Ctrl+Z.
 focus search
-type sexjk#!zvy
-wait-until assert-field list-search sexjk#!zvy
+type sexjk#!zvycgh
+wait-until assert-field list-search sexjk#!zvycgh
 key Delete
 key <Control>z
 key space
@@ -322,3 +321,32 @@ assert-move-to open true
 key Escape
 assert-move-to open false
 assert-folder folder-2
+assert-action-log win.go-to-folder
+
+# Window-scoped single-key shortcuts (`c`, `/`, `g` sequences, `h`) also work when focus is in
+# the sidebar, while message-list keys (`j`, `e`) leave the sidebar alone.
+focus folder:folder-1
+key c
+composer-close
+assert-action-log win.compose
+focus folder:folder-1
+key g
+key i
+assert-action-log win.go-to-inbox
+assert-folder folder-1
+focus folder:folder-1
+key slash
+assert-action-log win.search
+assert-focus search
+key Escape
+focus folder:folder-1
+key j
+key e
+assert-action-log none
+
+# A key the sidebar takes between a sequence's two keys ends the sequence, as in the list.
+focus folder:folder-1
+key g
+key Down
+key i
+assert-action-log none

@@ -2,8 +2,9 @@
 # become chips at a comma, a semicolon, Enter or leaving the field; Backspace in the empty entry
 # removes the last chip; an invalid address stays as an error chip and stops Send with the
 # reason; the suggestions popover answers Up, Down, Enter, Escape and the pointer; Cc and Bcc
-# appear with "Cc · Bcc" or the command; the From chip switches the sender. The stand-in
-# backend's contacts and identities; every name and address is fictional.
+# appear with the Cc or Bcc button (focusing its field) or the command; the From chip switches
+# the sender. The stand-in backend's contacts and identities; every name and address is
+# fictional.
 # Run: tools/headless.sh 41 target/debug/sealwax-selftest --self-test tests/selftest/composer-recipients.sealwax-test
 
 desktop tiling
@@ -88,8 +89,8 @@ composer-suggestion 0
 assert-composer chips to kari@example.com,bjorn@example.net,adrian.berg@example.com,oystein@example.org,last@example.net,grace@example.test,ada@example.test
 assert-composer entry to ""
 
-# Cc and Bcc appear with "Cc · Bcc" (and the command, Add Cc and Bcc).
-composer-click composer-ccbcc
+# Cc and Bcc appear with the Cc and Bcc buttons (or the command, Add Cc and Bcc).
+composer-click composer-cc-button
 assert-composer shown composer-cc true
 assert-composer shown composer-bcc true
 assert-composer shown composer-ccbcc false
@@ -123,6 +124,13 @@ composer-action send
 assert-composer toast "Add a recipient first"
 assert-composer sent 1
 assert-composer focus to
+
+# Clicking Bcc reveals both Cc and Bcc and focuses Bcc directly.
+composer-click composer-bcc-button
+assert-composer shown composer-cc true
+assert-composer shown composer-bcc true
+assert-composer shown composer-ccbcc false
+assert-composer focus bcc
 
 # Opening a mailto: link fills the fields (its safe fields only).
 composer-open mailto "mailto:kari@example.com?cc=ola@example.org&subject=M%C3%B8te%20i%20morgen&body=Hei%20%C3%A6%C3%B8%C3%A5"

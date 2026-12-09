@@ -2,6 +2,21 @@
 
 Each release, newest first, in plain words. [INSTALL.md](INSTALL.md) says how to install, update and uninstall Sealwax.
 
+## 1.7.2 — 2026-12-09
+
+Keyboard and composer fixes from @eliasfaltin.
+
+- **`c` and the other window keys work from the sidebar** ([PR #62](https://github.com/PixDevsApps/sealwax/pull/62), thanks @eliasfaltin): New Message (`c`), Search (`/`), the go-to keys (`g` then `i`, `s`, `t`, `d`), Keyboard Shortcuts (`h`, `?`) now also work while the folder list or a pane's bar has the focus, not only in the message list and the reader. Text fields and the composer keep their letters. Sealwax also starts with the focus in the message list, so `c` and `j` work at once.
+- **The formatting toolbar is one Tab stop** ([PR #61](https://github.com/PixDevsApps/sealwax/pull/61), thanks @eliasfaltin): Tab from the subject reaches the message in two presses instead of thirteen; inside the toolbar, Left, Right, Home and End move between its buttons.
+- **Separate Cc and Bcc buttons** ([PR #64](https://github.com/PixDevsApps/sealwax/pull/64), thanks @eliasfaltin): beside To, **Cc** and **Bcc** each show both fields and put you in the one you clicked.
+
+## 1.7.1 — 2026-12-08
+
+The reader fits narrow windows.
+
+- **Nothing is cut off at the reader's right edge** ([issue #60](https://github.com/PixDevsApps/sealwax/issues/60), thanks @Infinifar): in a narrow window, or with a larger text size, a message's header no longer pushes the reader wider than the window. When there isn't room beside the sender, **Unsubscribe**, the details button, **Reply**, **Reply All** and **Forward** go on a line of their own under it, and the sender's name shows in full. Where the folders, the list and the reader don't fit side by side, the window shows one pane at a time sooner, as it does below 900 px.
+- A newsletter designed wider than the reader is still cut off at the reader's edge; fitting such designs to the reader is being looked at separately.
+
 ## 1.7.0 — 2026-12-06
 
 Older mail back to the day you choose, or all of it.

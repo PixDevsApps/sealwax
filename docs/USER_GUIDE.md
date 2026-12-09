@@ -322,9 +322,9 @@ The rules' commands have no keys; `keys.toml` can give them one (`edit-rules`, `
 **The composer.** **New message** (or `c`, Ctrl+N) opens a composer at the bottom right of the main window, over the mail, as in Gmail. It has:
 
 - the **From** chip: every account's address and its other identities. A new message starts from the account the list shows (in All Inboxes, the account `[compose]` `default_account` names in `config.toml`, else the selected message's, else the first account's); picking another account's address sends it through that account, which then keeps the draft and its Sent copy;
-- **To**, with **Cc · Bcc** to add those fields; recipients become chips, and suggestions come from the addresses in your mail, people you have written to first;
+- **To**, with **Cc** and **Bcc** buttons to add those fields; recipients become chips, and suggestions come from the addresses in your mail, people you have written to first;
 - **Subject**;
-- a formatting toolbar: paragraph style (Paragraph, Heading 1–3, Preformatted), bold, italic, underline, strikethrough, bulleted and numbered lists, link, quote, indent, outdent, clear formatting and undo;
+- a formatting toolbar (one Tab stop, with Left, Right, Home and End moving between its buttons): paragraph style (Paragraph, Heading 1–3, Preformatted), bold, italic, underline, strikethrough, bulleted and numbered lists, link, quote, indent, outdent, clear formatting and undo;
 - the body;
 - attachments, "Draft saved" with the time, and **Send** (Ctrl+Enter).
 
@@ -439,7 +439,7 @@ On Omarchy you can open Sealwax with a key binding (SUPER+SHIFT+E, say) and add 
 
 Where a key works depends on the key:
 
-- **One-key shortcuts** (`e`, `j`, `#` …) work only while the message list or the reader has the keyboard focus, so the search field and the composer keep their letters.
+- **One-key shortcuts** (`e`, `j`, `#` …) work while the message list or the reader has the keyboard focus (and window shortcuts such as `c`, `/`, `g` sequences, `?` and `h` also work from the sidebar and pane bars), so text fields and the composer keep their letters.
 - **Keys with Ctrl or Alt, and F-keys,** of window commands (Compose's Ctrl+N, Search's Ctrl+F, the palette, Refresh, Quit) work anywhere in the window. The message commands' Ctrl keys (Ctrl+J, Ctrl+R …) work in the list and the reader.
 - **The composer's keys** all use Ctrl.
 - **Two-key sequences** such as `g` then `i`: the second key must follow within 1.5 seconds; a mistyped sequence does nothing.
@@ -586,7 +586,7 @@ The full keymap, with each command's name in `keys.toml` (a test keeps this tabl
 
 **Hiding the folders.** Toggle Sidebar (Ctrl+Shift+S or F9, or the main menu) hides the folder list, so the message list and the message get its room; the list's bar then has its own **New** button. Press it again to bring the folders back. Sealwax remembers it for the next window. In a narrow window, where one pane shows at a time, it goes to the folders and back to the list.
 
-**Moving with Tab.** Tab and Shift+Tab go through the window from left to right: the sidebar (the new-message button, the folder list, `config.toml`), the list's bar, the message list, the reader's toolbar and the conversation, then round again. The folder list and the message list are one stop each: Up and Down move inside them. In a message, Tab goes from link to link (in a plain-text message too: the link is selected, its address shows at the bottom of the reader, and Enter opens it), then on to the "…" that shows quoted text. An open composer comes after the reader in that order: From, Attach, Discard, Minimize, Expand, Close, To, and on to Send. In the composer, Tab in the message moves on to **Send** and Shift+Tab back to the toolbar, instead of typing a tab. A dialog keeps Tab inside it, and Escape closes it.
+**Moving with Tab.** Tab and Shift+Tab go through the window from left to right: the sidebar (the new-message button, the folder list, `config.toml`), the list's bar, the message list, the reader's toolbar and the conversation, then round again. The folder list and the message list are one stop each: Up and Down move inside them. In a message, Tab goes from link to link (in a plain-text message too: the link is selected, its address shows at the bottom of the reader, and Enter opens it), then on to the "…" that shows quoted text. An open composer comes after the reader in that order: From, Attach, Discard, Minimize, Expand, Close, To, and on to Send. The formatting toolbar is one stop: Left, Right, Home and End move inside it. In the composer, Tab in the message moves on to **Send** and Shift+Tab back to the toolbar, instead of typing a tab. A dialog keeps Tab inside it, and Escape closes it.
 
 **The list's own keys,** which `keys.toml` can't change: Up and Down move the selection; Shift with Up, Down, `j` or `k` extends it; Escape leaves the select mode; Menu or Shift+F10 opens the menu of the message under the cursor. On a folder in the sidebar, Menu or Shift+F10 opens its menu, and on a folder with subfolders Left folds them away and Right opens them.
 

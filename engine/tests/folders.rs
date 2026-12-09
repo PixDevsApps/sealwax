@@ -21,7 +21,7 @@ use sealwax_engine::net::Trust;
 use sealwax_engine::service::{Engine, EngineConfig, SecretBackend, SignInOptions, SyncConfig};
 use sealwax_infrastructure::accounts::AccountPaths;
 use sealwax_infrastructure::blobs::BlobStore;
-use sealwax_infrastructure::store::{Store, StoreOptions};
+use sealwax_infrastructure::store::{FolderSync, Store, StoreOptions, SyncState};
 use sealwax_infrastructure::xdg::SealwaxDirs;
 use std::path::Path;
 use std::sync::Arc;
@@ -335,11 +335,12 @@ async fn a_rename_moves_the_folders_under_it_their_subscriptions_and_keeps_their
     let account = run.add(&fake).await;
     let acme = run.folder(account, "Kunder/Acme").await;
     run.send(Command::FolderOpened { folder: acme.id });
+    // Its first sync stores the messages before it ends, and sets UIDNEXT only at its end.
     let synced = |store: Arc<Store>| async move {
         let deadline = Instant::now() + WAIT;
         loop {
             let state = store.folder_sync(acme.id).recv().await.unwrap().unwrap();
-            if state.messages >= 4 {
+            if state.state == SyncState::Ready {
                 return state;
             }
             assert!(Instant::now() < deadline, "the opened folder never synced");
@@ -347,6 +348,7 @@ async fn a_rename_moves_the_folders_under_it_their_subscriptions_and_keeps_their
         }
     };
     let before = synced(run.store.clone()).await;
+    assert_eq!((before.uidnext, before.messages), (5, 4));
     let kunder = run.folder(account, "Kunder").await;
     let (result, took) = run
         .change(
@@ -389,10 +391,17 @@ async fn a_rename_moves_the_folders_under_it_their_subscriptions_and_keeps_their
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(
-        (after.uidvalidity, after.uidnext, after.messages),
-        (before.uidvalidity, before.uidnext, before.messages)
-    );
+    let kept = |state: &FolderSync| {
+        (
+            state.uidvalidity,
+            state.uidnext,
+            state.highestmodseq,
+            state.state,
+            state.floor,
+            state.messages,
+        )
+    };
+    assert_eq!(kept(&after), kept(&before));
     assert_eq!(after.name_raw, "Klienter &AOY-/Acme");
     // The renamed folder still syncs under its new name: new mail arrives.
     fake.world().append("Klienter &AOY-/Acme", 0, &[]);
