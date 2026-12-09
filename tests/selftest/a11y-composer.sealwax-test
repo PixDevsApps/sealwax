@@ -1,14 +1,13 @@
-# The accessibility pass (M9, ML-092) on the composer, docked in the main window since the
-# user's UI tweak of 2026-10-08, on phase A's stand-in backend: every control on screen has an
-# accessible name, a role that says what it is and the states its role needs
-# (assert-accessible), with recipient chips, the suggestions, the From and style menus,
-# attachment cards, the size warning, the link dialog and the discard dialog; Tab and Shift+Tab
-# (real key presses) go through the card after the panes: From → Attach → Discard → Minimize →
-# Expand → Close → To → Cc · Bcc → Subject → the toolbar → the body → Send, then round the
-# window to the sidebar's compose button and back into the card; Tab in the body moves on
-# instead of typing a tab. The chosen suggestion is announced, as the entry keeps the focus.
-# Minimizing gives the focus back to the mail, restoring takes it again. Every name, address and
-# file is fictional.
+# The accessibility pass (M9, ML-092) on the composer, docked in the main window since the user's
+# UI tweak of 2026-10-08, on phase A's stand-in backend: every control on screen has an
+# accessible name, a role that says what it is and the states its role needs (assert-accessible),
+# with recipient chips, the suggestions, the From and style menus, attachment cards, the size
+# warning, the link dialog and the discard dialog; Tab and Shift+Tab (real key presses) go
+# through the card after the panes: From → Attach → Discard → Minimize → Expand → Close → To → Cc
+# → Bcc → Subject → the toolbar (one stop) → the body → Send, then round the window to the
+# sidebar's compose button and back into the card; Tab in the body moves on instead of typing a
+# tab. The chosen suggestion is announced, as the entry keeps the focus. Minimizing gives the
+# focus back to the mail, restoring takes it again. Every name, address and file is fictional.
 # Run: tools/headless.sh 71 target/debug/sealwax-selftest --self-test tests/selftest/a11y-composer.sealwax-test
 
 desktop tiling
@@ -85,6 +84,22 @@ assert-focus-stop composer-style
 composer-key Tab
 assert-composer focus body
 assert-composer html-lacks "\t"
+
+# The toolbar's Tab stop leaves a button that turns insensitive: Undo, once nothing is left to
+# undo (the body takes the focus back), hands it to the first button there is.
+composer-insert "Kort"
+wait-until assert-composer enabled composer-undo true
+composer-key <Shift>Tab
+assert-focus-stop composer-style
+composer-key End
+assert-composer focus "GtkButton composer-undo"
+composer-key space
+wait-until assert-composer enabled composer-undo false
+assert-composer focus body
+composer-key <Shift>Tab
+assert-focus-stop composer-style
+composer-key Tab
+assert-composer focus body
 
 # Chips, Cc and Bcc, and the suggestions, whose chosen row is announced.
 composer-focus to

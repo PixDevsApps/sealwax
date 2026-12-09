@@ -1,13 +1,13 @@
-//! One composer card (ML-067, ML-071, ML-072, ML-079): the approved mock's "New message"
-//! frame, docked in the main window as Gmail's composer (the user's UI tweak, 2026-10-08; a
-//! window of its own before). The header has the title, the From chip, Attach and Discard, then
-//! Minimize, Expand and Close (Close Composer, Ctrl+W); then the To row with "Cc · Bcc" (Cc and Bcc hidden until asked
-//! for), the subject, the formatting toolbar that follows the editor's state, the body, and the
-//! footer with the attachments, "Draft saved" and Send. The card's own `win.` actions run the
-//! registry's Composer commands (they hide the main window's of the same names inside it), and
-//! the Composer scope's keys reach them from the fields (bubble phase, so entries keep their own
-//! keys) and from the body (capture phase, before WebKit: Ctrl+B and Ctrl+I toggle once, and
-//! Ctrl+Z is the editor's undo).
+//! One composer card (ML-067, ML-071, ML-072, ML-079): the approved mock's "New message" frame,
+//! docked in the main window as Gmail's composer (the user's UI tweak, 2026-10-08; a window of its
+//! own before). The header has the title, the From chip, Attach and Discard, then Minimize, Expand
+//! and Close (Close Composer, Ctrl+W); then the To row with the Cc and Bcc buttons (their fields
+//! hidden until asked for), the subject, the formatting toolbar that follows the editor's state,
+//! the body, and the footer with the attachments, "Draft saved" and Send. The card's own `win.`
+//! actions run the registry's Composer commands (they hide the main window's of the same names
+//! inside it), and the Composer scope's keys reach them from the fields (bubble phase, so entries
+//! keep their own keys) and from the body (capture phase, before WebKit: Ctrl+B and Ctrl+I toggle
+//! once, and Ctrl+Z is the editor's undo).
 //!
 //! The card shows at once; the draft fills it when the backend has prepared it. It is saved
 //! 1.5 s after the typing stops and at least every 4 s while it goes on (PRD C5: at most 5 s

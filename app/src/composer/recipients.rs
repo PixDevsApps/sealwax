@@ -208,7 +208,7 @@ impl RecipientField {
         &self.entry
     }
 
-    /// Something at the row's end, such as "Cc · Bcc".
+    /// Something at the row's end, such as the Cc and Bcc buttons.
     pub(crate) fn append_end(&self, widget: &impl IsA<gtk::Widget>) {
         self.root.append(widget);
     }

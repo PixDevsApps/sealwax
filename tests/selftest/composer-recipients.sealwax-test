@@ -2,8 +2,9 @@
 # become chips at a comma, a semicolon, Enter or leaving the field; Backspace in the empty entry
 # removes the last chip; an invalid address stays as an error chip and stops Send with the
 # reason; the suggestions popover answers Up, Down, Enter, Escape and the pointer; Cc and Bcc
-# appear with "Cc · Bcc" or the command; the From chip switches the sender. The stand-in
-# backend's contacts and identities; every name and address is fictional.
+# appear with the Cc or Bcc button (focusing its field) or the command; the From chip switches
+# the sender. The stand-in backend's contacts and identities; every name and address is
+# fictional.
 # Run: tools/headless.sh 41 target/debug/sealwax-selftest --self-test tests/selftest/composer-recipients.sealwax-test
 
 desktop tiling
