@@ -81,6 +81,19 @@ Each milestone's exit criteria are the acceptance list. Results go here as dated
 
 ## Results
 
+### PRs #61, #62 and #64 merged (@eliasfaltin) — 2026-12-09
+
+This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3). Branch `work/pr-61-64` from `ff664da`: [PR #64](https://github.com/PixDevsApps/sealwax/pull/64) (Cc and Bcc as two buttons), [PR #61](https://github.com/PixDevsApps/sealwax/pull/61) (the formatting toolbar one Tab stop) and [PR #62](https://github.com/PixDevsApps/sealwax/pull/62) (focus in the list at start, window keys across the panes) merged, then `03660f4` (a key a widget takes ends a pending sequence), `24f7915` (the toolbar fallback's test, Cc and Bcc texts) and the docs ([ADR-017's amendment of 2026-12-09](DECISIONS.md#adr-017-amendment--window-keys-across-the-panes-the-toolbar-one-tab-stop-2026-12-09)). The contributor's own runs are in each PR.
+
+| Check | Result | Verdict |
+| --- | --- | --- |
+| `LC_ALL=C.UTF-8 bash tools/ci.sh --ui` on each PR's head with `ff664da` merged in (own worktree and `target` each) | #61, #63, #64: exit 0, 1,637–1,638 passed, 0 failed, 93 ignored, 108 scripts, every step, hostile clean. #62: the tests as above, then `list-search` dumped core before its first step (GTK's `object_already_finalized`, seen before); it and the 69 scripts after it passed when run by hand | Pass |
+| `triage-keys`, its new case (`g`, Down in the folder list, `i`) | 306 of 306 steps; 305 of 306 with the sequence watch back in the bubble phase (`win.go-to-inbox` ran) | Pass |
+| `a11y-composer`, its new case (the toolbar's stop on Undo, then nothing left to undo) | 131 of 131 steps; 130 of 131 without the fallback (Shift+Tab from the body went to the subject) | Pass |
+| `LC_ALL=C.UTF-8 SEALWAX_CI_DISPLAY=76 bash tools/ci.sh --ui` on `a23694d` (the merged branch) | Exit 0: 1,638 passed, 0 failed, 93 ignored; 108 scripts, 10,177 of 10,177 steps (`triage-keys` 306, `a11y-composer` 131, `composer-recipients` 113, `window-focus` 72); hostile `production_failures=[] cases=60 dns=production=0 control=11 glib_criticals=0` | Pass |
+| `engine/tests/folders.rs` `a_rename_moves_the_folders_under_it_their_subscriptions_and_keeps_their_messages` | Failed twice in a first round of the PR runs (one shared `target`, which doesn't count): `uidnext` 5 where 1 was expected; passed in every run since. Not investigated | Not verified |
+| The keys on a real keyboard, the toolbar with Orca | Not run | Not verified |
+
 ### 1.7.1 — 2026-12-08
 
 This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3). The changes since 1.7.0: the reader is never cut off in a narrow window ([issue #60](https://github.com/PixDevsApps/sealwax/issues/60); a card header's buttons wrap under the sender, and the layout's breakpoints move out as far as the reader's least width needs; `41f90e3`, merged as `3fae732`); the version commit `8d2e647` (Cargo.toml 1.7.1, both lock files with Sealwax's own crates only, CHANGELOG, the metainfo's release, README).
