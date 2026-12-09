@@ -81,6 +81,18 @@ Each milestone's exit criteria are the acceptance list. Results go here as dated
 
 ## Results
 
+### The folder rename test's flake — 2026-12-09
+
+This machine (rustc 1.100.0, 24 cores). `engine/tests/folders.rs` `a_rename_moves_the_folders_under_it_their_subscriptions_and_keeps_their_messages` failed now and then with `uidnext` 5 where 1 was expected (the row of the PR runs below). The cause was in the test: it read the folder's sync state as soon as the folder held its four messages, but a first sync stores the messages before its last step sets UIDNEXT. `68695f9` waits for the first sync to end and checks more of the state. The engine keeps a renamed folder's sync state (its store rename changes only the names), so nothing is downloaded again. Each run is the test alone, `--exact`, from its own worktree's `target`.
+
+| Check | Result | Verdict |
+| --- | --- | --- |
+| The test before the fix, run after run | Idle: 5 of 100, 6 of 200, 0 of 300 failed, each `(Some(103), 5, 4)` against `(Some(103), 1, 4)`; under 30 busy loops: 0 of 200; 8 loops at once: 0 of 400 | Flake reproduced |
+| A 300 ms wait before the first sync's last step (not committed) | Before the fix: 30 of 30 failed, as above; with the fix: 0 of 30 | Pass |
+| The test with the fix | Idle: 0 of 800; under 30 busy loops: 0 of 300; 8 loops at once: 0 of 400; the whole `folders` binary at `--test-threads` 1, 2 and 8: 0 of 30 each | Pass |
+| `LC_ALL=C.UTF-8 SEALWAX_CI_DISPLAY=81 bash tools/ci.sh` on `68695f9` (no `--ui`: only an engine test changed) | Exit 0: 1,638 passed, 0 failed, 93 ignored | Pass |
+| The same rename on the testbed | Not run (the engine isn't changed) | Not verified |
+
 ### PRs #61, #62 and #64 merged (@eliasfaltin) — 2026-12-09
 
 This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3). Branch `work/pr-61-64` from `ff664da`: [PR #64](https://github.com/PixDevsApps/sealwax/pull/64) (Cc and Bcc as two buttons), [PR #61](https://github.com/PixDevsApps/sealwax/pull/61) (the formatting toolbar one Tab stop) and [PR #62](https://github.com/PixDevsApps/sealwax/pull/62) (focus in the list at start, window keys across the panes) merged, then `03660f4` (a key a widget takes ends a pending sequence), `24f7915` (the toolbar fallback's test, Cc and Bcc texts) and the docs ([ADR-017's amendment of 2026-12-09](DECISIONS.md#adr-017-amendment--window-keys-across-the-panes-the-toolbar-one-tab-stop-2026-12-09)). The contributor's own runs are in each PR.
