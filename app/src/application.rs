@@ -2937,11 +2937,23 @@ impl AppState {
             )));
         }
         let model = self.mailbox.sidebar_model();
-        if model.accounts.is_empty() {
+        let was_welcome = window.is_welcome();
+        let has_accounts = !model.accounts.is_empty();
+        if !has_accounts {
             self.first_rows.open();
         }
         window.set_sidebar(model);
         list.refresh_heading();
+        // `install_list` runs while the window's content stack is still on `welcome`, so GTK
+        // ignores its initial focus request. Put focus in the list as soon as the mail view
+        // becomes active, without stealing it from an open dialog or composer.
+        if was_welcome
+            && has_accounts
+            && window.window().visible_dialog().is_none()
+            && composer::focused(window.window()).is_none()
+        {
+            GtkWindowExt::set_focus(window.window(), Some(list.list_view()));
+        }
     }
 
     /// Whether a message is selected, for the commands that act on one.

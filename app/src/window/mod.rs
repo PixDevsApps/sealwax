@@ -23,6 +23,7 @@ pub(crate) mod resize;
 pub(crate) mod sidebar;
 pub(crate) mod tooltips;
 
+use crate::actions::ScopedShortcuts;
 use banner::Banner;
 use gtk4 as gtk;
 use gtk4::prelude::*;
@@ -30,7 +31,7 @@ use gtk4::{gio, glib};
 use libadwaita as adw;
 use libadwaita::prelude::*;
 use panes::{PaneBar, ReaderColumn, classed, icon_button, menu_button, named, title_block};
-use sealwax_ui_model::actions::ActionId;
+use sealwax_ui_model::actions::{ActionId, Scope};
 use sealwax_ui_model::keymap::Keymap;
 use sealwax_ui_model::layout::{LIST_WIDTHS, SIDEBAR_WIDTHS};
 use sidebar::{Sidebar, compose_button};
@@ -198,6 +199,10 @@ struct Inner {
     list_handle: gtk::Box,
     /// Told the widths when a drag ends or a double click resets one.
     widths_changed: RefCell<Option<WidthsHandler>>,
+    /// Window and application scoped shortcuts (`c`, `/`, `g` sequences, `?`, `h`) on `panes`,
+    /// so they work in the sidebar, pane bars and empty reader while text fields and composer
+    /// cards keep their keys.
+    window_keys: RefCell<Option<ScopedShortcuts>>,
     /// Reports a change of the reader's least width, for [`Window::fit_breakpoints`].
     reader_watch: fit::WidthWatch,
     /// The rail's width as last laid out: more than [`RAIL_WIDTH`] at a larger text size.
@@ -500,6 +505,7 @@ impl Window {
                 sidebar_handle,
                 list_handle,
                 widths_changed: RefCell::new(None),
+                window_keys: RefCell::new(None),
                 reader_watch,
                 rail_min: Cell::new(RAIL_WIDTH),
                 breakpoints: Cell::new((WIDE_WIDTH, RAIL_MIN_WIDTH)),
@@ -1021,6 +1027,11 @@ impl Window {
         self.inner.reader_toolbar.set_child(Some(toolbar));
     }
 
+    /// Whether the window is showing the "No accounts yet" welcome page.
+    pub fn is_welcome(&self) -> bool {
+        self.inner.content.visible_child_name().as_deref() == Some("welcome")
+    }
+
     /// Shows `model` in the sidebar. The folder shown stays when the model still has it, else
     /// the window picks its account's Inbox (a deleted folder's), else the first account's;
     /// with no account it shows "No accounts yet".
@@ -1172,12 +1183,18 @@ impl Window {
     }
 
     /// Shows the keys of `keymap` (the registry with `keys.toml` over it) in every tooltip and
-    /// hint that names a command.
+    /// hint that names a command, and keeps the window-scoped shortcuts on `panes` in step.
     pub fn set_keymap(&self, keymap: &Keymap) {
         self.inner.tooltips.set_keymap(keymap);
         self.inner
             .welcome_hint
             .set_text(&empty::palette_hint(keymap));
+        if let Some(keys) = self.inner.window_keys.borrow().as_ref() {
+            keys.update(keymap);
+        } else {
+            let keys = crate::actions::install_scoped(&self.inner.panes, Scope::Window, keymap);
+            self.inner.window_keys.replace(Some(keys));
+        }
     }
 
     /// Gives `widget`, an icon-only button, the tooltip `label (keys)` with the keys of `id`,
