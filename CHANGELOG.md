@@ -2,7 +2,9 @@
 
 Each release, newest first, in plain words. [INSTALL.md](INSTALL.md) says how to install, update and uninstall Sealwax.
 
-## Not released yet
+## 1.7.3 — 2026-12-10
+
+Mark a message read from its dot, and a selected address fills in the link dialog.
 
 - **Mark a message read from its dot** ([issue #66](https://github.com/PixDevsApps/sealwax/issues/66), thanks @Infinifar): click the blue dot at the start of an unread message's row to mark it read without opening it. A read message shows a ring there while the pointer is over its row; click it to mark the message unread again. The click acts on that message alone, leaves the selection as it is, and the right-click menu stays as it was.
 - **Ctrl+K fills in a selected address** ([PR #63](https://github.com/PixDevsApps/sealwax/pull/63), thanks @eliasfaltin): select a web address, a domain such as `example.net` or an email address in a message you're writing and press Ctrl+K (or **Link…**): the dialog opens with the address already filled in, so Enter links it. Anything else selected opens it empty as before, and a file name such as `report.pdf` is never linked without asking.

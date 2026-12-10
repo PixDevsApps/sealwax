@@ -104,6 +104,12 @@
   </screenshots>
 
   <releases>
+    <release version="1.7.3" date="2026-12-10" type="stable">
+      <url type="details">https://github.com/PixDevsApps/sealwax/releases/tag/v1.7.3</url>
+      <description>
+        <p>A click on the dot at the start of an unread message's row marks it read without opening it, and a click on the ring a read message shows there marks it unread again. Ctrl+K fills the link dialog with a selected web or email address, and Keyboard Shortcuts says the window keys also work in the sidebar.</p>
+      </description>
+    </release>
     <release version="1.7.2" date="2026-12-09" type="stable">
       <url type="details">https://github.com/PixDevsApps/sealwax/releases/tag/v1.7.2</url>
       <description>
