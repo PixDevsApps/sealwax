@@ -81,6 +81,17 @@ Each milestone's exit criteria are the acceptance list. Results go here as dated
 
 ## Results
 
+### Issue #66: the unread dot marks read or unread — 2026-12-10
+
+This machine (GTK 4.24.2). Branch `work/issue-66` from `cc894d8`, its own worktree and `target`; the feature is `f21dba6`.
+
+| Check | Result | Verdict |
+| --- | --- | --- |
+| `triage-dot` (new), `tools/headless.sh 91 target/debug/sealwax-selftest --self-test tests/selftest/triage-dot.sealwax-test` | 73 of 73 steps: real clicks on the dot through Broadway mark an unread message read and a read one unread, selecting nothing, no toast, nothing to undo; the ring on a hovered read row, the strip's halo and tooltip ("Mark as Read (Shift+I)", "Mark as Unread (Shift+U)"); a click in the row's middle still selects; Ctrl+click in the strip selects; in the select mode a plain click marks that row alone; with marking on open, a message marked unread from its dot stays unread | Pass |
+| The same with the strip turned off (`in_dot_strip` always false, not committed) | Fails at steps 20, 23 and 24 (the halo, the read state, no op queued). A first control (`x < -1.0`) passed by accident: the test's clicks then landed 2 px left of the row's origin, inside the strip; fixed by aiming at the dot widget | Pass (the test can fail) |
+| `LC_ALL=C.UTF-8 SEALWAX_CI_DISPLAY=93 bash tools/ci.sh --ui` | First run stopped at `saved-searches`: a core dump before its first step after `object_ref: assertion '!object_already_finalized'`, in `gtk_icon_theme_lookup_icon` (the known intermittent GTK crash); 79 scripts had passed. Second run exit 0: 1,639 passed, 0 failed, 93 ignored; 109 scripts, 10,275 of 10,275 steps (`triage-dot` 73, `triage-actions` 175, `triage-select` 152, `a11y-window` 182); hostile `production_failures=[] cases=60 dns=production=0 control=11 glib_criticals=0` | Pass |
+| A real mouse in a live window; the tooltip popping up | Not run (the self-test reads the tooltip's text) | Not verified |
+
 ### PR #63 merged (@eliasfaltin) — 2026-12-10
 
 This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3). [PR #63](https://github.com/PixDevsApps/sealwax/pull/63) (Ctrl+K fills the link dialog with a selected address) at `ec797d3`, the contributor's update after the changes asked for on 2026-12-09, merged as `00c0912` on `fc8a7eb`. The contributor's own runs are in the PR.
