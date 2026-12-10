@@ -38,7 +38,7 @@ use crate::window::empty;
 use groups::Groups;
 use gtk4 as gtk;
 use gtk4::prelude::*;
-use gtk4::{gdk, gio, glib};
+use gtk4::{gdk, gio, glib, graphene};
 use item::MessageItem;
 pub(crate) use row::Quick;
 use row::{MessageRow, RowContext, SectionHeader};
@@ -2449,7 +2449,8 @@ impl MessageList {
 
     /// Clicks and keys of the selection: a plain click leaves the select mode; Shift with the
     /// arrows or with Next and Previous Message's keys extends; in the select mode the arrows
-    /// move the cursor and Escape leaves; GtkListView's own Ctrl+A is no command here.
+    /// move the cursor and Escape leaves; GtkListView's own Ctrl+A is no command here. A plain
+    /// click in a row's dot strip marks its message read or unread and selects nothing.
     fn connect_selection_input(&self) {
         let view = &self.inner.view;
         let click = gtk::GestureClick::new();
@@ -2465,14 +2466,29 @@ impl MessageList {
                     widget.ancestor(gtk::CheckButton::static_type()).is_some()
                         || widget.ancestor(gtk::Button::static_type()).is_some()
                 });
+                let row = picked
+                    .and_then(|widget| widget.ancestor(MessageRow::static_type()))
+                    .and_downcast::<MessageRow>();
+                if !modify
+                    && !extend
+                    && !control
+                    && let Some(row) = row.as_ref()
+                    && list
+                        .inner
+                        .view
+                        .compute_point(row, &graphene::Point::new(x as f32, y as f32))
+                        .is_some_and(|point| row.in_dot_strip(f64::from(point.x())))
+                {
+                    gesture.set_state(gtk::EventSequenceState::Claimed);
+                    list.inner.plain_click.set(false);
+                    row.dot_clicked();
+                    return;
+                }
                 list.inner.plain_click.set(!modify && !extend && !control);
                 // Ctrl and Shift clicks take effect here, on the press: GtkListView's own
                 // Ctrl+click on a selected row selected it alone on the press and unselected it
                 // on the release (seen headless, GTK 4.22).
-                let position = picked
-                    .and_then(|widget| widget.ancestor(MessageRow::static_type()))
-                    .and_downcast::<MessageRow>()
-                    .and_then(|row| row.position());
+                let position = row.and_then(|row| row.position());
                 if (modify || extend)
                     && !control
                     && let Some(position) = position
@@ -2679,7 +2695,7 @@ impl MessageList {
     }
 
     /// Shows the quick actions' keys in their tooltips (`keys.toml`).
-    pub fn set_quick_tooltips(&self, tooltips: Vec<(Quick, String)>) {
+    pub fn set_quick_tooltips(&self, tooltips: Vec<(ActionId, String)>) {
         self.inner.context.set_quick_tooltips(tooltips);
     }
 

@@ -262,13 +262,15 @@ A toast says how it went. Sealwax remembers whom you unsubscribed from, and the 
 | Move to Junk | `!`, Ctrl+J | Moves to Junk; in Junk it is **Not Junk** and moves back to the Inbox |
 | Move to… | `v`, Ctrl+Shift+V | Opens a folder picker: type to filter, Up and Down, Enter moves, Escape closes |
 | Star or Unstar | `s` | Stars the messages, or unstars them when all are starred |
-| Mark as Read, Mark as Unread | Shift+I, Shift+U | |
+| Mark as Read, Mark as Unread | Shift+I, Shift+U | Also a click on a message's unread dot (below) |
 | Mark Folder as Read | — | A right-click on a folder in the sidebar (or Menu, or Shift+F10), or the palette |
 | Empty Trash | — | A right-click on an account's Trash folder in the sidebar (or Menu, or Shift+F10); it is that folder's menu's first item, and it is on no other |
 | Load Older Mail…, Stop Loading Older Mail | — | A right-click on a folder or an account's heading in the sidebar, or the palette ([Older mail](#older-mail)) |
 | Undo | `z`, Ctrl+Z | Undoes the last action |
 
 The same commands are buttons in the reader's toolbar, and hovering a row shows archive, delete and star for that row. A button that doesn't apply says why in its tooltip ("already archived", "the account has no Junk folder").
+
+**Marking read with the mouse.** Click the blue dot at the start of an unread message's row to mark it read without opening it; the dot goes away. A read message shows a ring there while the pointer is over its row: click it to mark the message unread again. The whole strip at the row's left edge, beside the avatar, takes the click, and its tooltip says what the click does ("Mark as Read (Shift+I)"). It acts on that message alone and leaves the selection as it is, as Shift+I and Shift+U do on a selected message; like them, it shows no toast, and clicking again reverses it. Ctrl+click and Shift+click there still select. A conversation's row (Group by Conversation) and a sender's group have no such dot to click.
 
 **Undo.** An action that moves messages or changes several shows a toast, such as "Archived 3 messages", with **Undo** for 7 seconds. `z` or Ctrl+Z undoes the last action while it still can be, also after the toast has gone. Deleting for good waits for those 7 seconds before it reaches the server, so it can be undone too.
 

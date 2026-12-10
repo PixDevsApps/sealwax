@@ -1,0 +1,100 @@
+# Issue #66: a click on a message row's unread dot, in the strip at the row's start, marks the
+# message read, or unread when it is read, with real clicks through Broadway: as Mark as Read
+# and Mark as Unread do on that row alone (in place, no toast, nothing to undo), selecting
+# nothing. A read row under the pointer shows the dot as a ring, and the strip's tooltip says
+# what a click does, with the key. Ctrl and Shift clicks there still select; in the select mode
+# a plain click there marks that row alone; the reader doesn't mark a message read again that
+# was marked unread from its dot. Every message is fictional.
+# Run: tools/headless.sh 23 target/debug/sealwax-selftest --self-test tests/selftest/triage-dot.sealwax-test
+
+desktop tiling
+resize 1440 900
+engine-attach
+triage-mark-read-on-open false
+triage-account Work work
+mail-add Work:inbox 10m "Kvartalsrapport" "from=Ingrid Solberg"
+mail-add Work:inbox 20m "Styremøte torsdag" "from=Marius Dahl"
+mail-add Work:inbox 30m "Kvittering" read "from=Leah Kim"
+mail-add Work:inbox 40m "Hyttetur i oktober" "from=Ingrid Solberg"
+folder inbox Work
+engine-expect folder-opened
+engine-expect load-older
+engine-reply older-loaded 0 complete
+assert-list-count 4
+focus list
+list-select 0
+wait-until assert-reader-page message
+
+# An unread message's dot: the strip under the pointer says Mark as Read; a click marks that
+# message read, in place, and the selection stays where it was.
+assert-row-dot 1 shows unread
+hover-dot 1
+assert-row-dot 1 hot true
+assert-row-dot 1 tooltip "Mark as Read (Shift+I)"
+click-dot 1
+assert-list-row 1 unread false
+engine-expect ops-queued
+assert-list-selection 0
+assert-toasts 0
+assert-undoable false
+
+# Read now, under the pointer: a ring, and a click marks it unread again.
+assert-row-dot 1 shows ring
+assert-row-dot 1 tooltip "Mark as Unread (Shift+U)"
+click-dot 1
+assert-list-row 1 unread true
+engine-expect ops-queued
+assert-row-dot 1 shows unread
+assert-list-selection 0
+
+# A read row shows no dot until the pointer is over it; the middle of the row is no strip, and
+# a click there still selects the row without marking it.
+assert-row-dot 2 shows none
+hover-row 2
+assert-row-dot 2 shows ring
+assert-row-dot 2 hot false
+assert-row-dot 1 hot false
+hover-row 0
+assert-row-dot 2 shows none
+click-row 2
+assert-list-selection 2
+assert-list-row 2 unread false
+
+# The selected message's own dot: marked unread, still selected.
+click-dot 2
+assert-list-row 2 unread true
+engine-expect ops-queued
+assert-list-selection 2
+assert-reader-page message
+
+# Ctrl+click in the strip adds the row to the selection, as anywhere on the row, and marks
+# nothing.
+click-dot 0 ctrl
+assert-list-selection 0,2
+assert-select-mode true
+assert-list-row 0 unread true
+
+# In the select mode a plain click in the strip marks that row alone and keeps the selection.
+click-dot 3
+assert-list-row 3 unread false
+engine-expect ops-queued
+assert-list-row 0 unread true
+assert-list-row 2 unread true
+assert-list-selection 0,2
+assert-select-mode true
+key Escape
+assert-select-mode false
+
+# With the reader marking what it shows: the message shown, marked read, is marked unread from
+# its dot and stays unread.
+triage-mark-read-on-open true
+click-row 1
+wait-until assert-list-row 1 unread false
+engine-expect ops-queued
+click-dot 1
+assert-list-row 1 unread true
+engine-expect ops-queued
+sleep 1500
+assert-list-row 1 unread true
+assert-list-selection 1
+assert-labelled

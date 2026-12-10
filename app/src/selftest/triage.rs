@@ -14,6 +14,8 @@
 //! | `double-click NAME` | Two primary clicks in the middle of the widget named NAME |
 //! | `drag NAME DX` | Presses the primary button in the middle of the widget named NAME, moves the pointer DX px across (left when negative) and releases it |
 //! | `click-quick POS archive\|delete\|star` | Hovers a row and clicks its quick action |
+//! | `hover-dot POS` | Moves the pointer over a row's unread dot |
+//! | `click-dot POS [ctrl\|shift\|ctrl+shift]` | Clicks a row's unread dot with the primary button (issue #66) |
 //! | `triage-account NAME KEY` | An account with a key, as `accounts.toml` lists one, and its six role folders (OpsQueued goes to it) |
 //! | `triage-mark-read-on-open true\|false` | Switches marking a message read when the reader shows it |
 //! | `triage-undo-window MS` | Shortens the undo window (the toast shows at least a second) |
@@ -35,6 +37,7 @@
 //! | `assert-toast-button none\|LABEL` | The toast on screen offers no button, or one labelled LABEL |
 //! | `assert-row-check POS none\|true\|false` | A row's checkbox: hidden, ticked, not ticked |
 //! | `assert-row-quick POS BOOL` | Whether a row shows its quick actions |
+//! | `assert-row-dot POS shows\|hot\|tooltip VALUE` | A row's unread dot: what it shows (`unread`, `ring`, `none`), whether the pointer is over its strip, the strip's tooltip |
 //! | `assert-move-to open\|shown\|selected VALUE` | The Move to… picker: open (BOOL), the folders shown (`A,B`), the folder Enter picks |
 //! | `assert-sidebar-menu closed\|enabled\|disabled [NAME]` | The sidebar's menu, and its item named NAME, else its first (Empty Trash on a `\Trash` folder, Mark Folder as Read on any other) |
 //! | `assert-action-log NAMES\|none` | The commands run since the last check, in order (`win.archive,win.star`) |
@@ -66,6 +69,8 @@ pub(super) const COMMANDS: &[(&str, usize, usize)] = &[
     ("double-click", 1, 1),
     ("double-click-row", 1, 1),
     ("click-quick", 2, 2),
+    ("hover-dot", 1, 1),
+    ("click-dot", 1, 2),
     ("click", 1, 2),
     ("triage-account", 2, 2),
     ("triage-mark-read-on-open", 1, 1),
@@ -89,6 +94,7 @@ pub(super) const COMMANDS: &[(&str, usize, usize)] = &[
     ("assert-toast-button", 1, 1),
     ("assert-row-check", 2, 2),
     ("assert-row-quick", 2, 2),
+    ("assert-row-dot", 3, 3),
     ("assert-move-to", 2, 2),
     ("assert-sidebar-menu", 1, 2),
     ("assert-action-log", 1, 1),
@@ -201,6 +207,22 @@ pub(super) async fn step(harness: &Harness, command: &str, args: &[String]) -> S
                 .filter(|button| button.is_mapped())
                 .ok_or("the row shows no quick actions")?;
             click_button(harness, &button).await
+        }
+        "hover-dot" | "click-dot" => {
+            let row = row_widget(harness, arg(0))?;
+            let dot = row.dot_widget().ok_or("the row has no dot")?;
+            let (x, y) = centre(harness, &dot)?;
+            if command == "hover-dot" {
+                broadway::hover(x, y).map_err(|error| error.to_string())?;
+                hovered(harness, &row).await
+            } else {
+                let state = modifiers(args.get(1).map_or("none", String::as_str))?;
+                let watch = releases(harness);
+                broadway::click(x, y, state, 1).map_err(|error| error.to_string())?;
+                delivered(harness, watch, 1).await;
+                harness.wait_until_settled().await;
+                Ok(())
+            }
         }
         "click" => {
             let widget = harness.widget(arg(0))?;
@@ -424,6 +446,16 @@ async fn check(harness: &Harness, assertion: &str, args: &[String]) -> StepResul
             row_widget(harness, arg(0))?.shows_quick(),
             boolean(arg(1))?,
         ),
+        "assert-row-dot" => {
+            let row = row_widget(harness, arg(0))?;
+            let what = format!("row {}'s dot", arg(0));
+            match arg(1) {
+                "shows" => equal(&what, row.dot_state(), arg(2)),
+                "hot" => equal(&what, row.dot_hot(), boolean(arg(2))?),
+                "tooltip" => equal(&what, row.dot_tooltip().as_str(), arg(2)),
+                other => Err(format!("use shows, hot or tooltip, not {other}")),
+            }
+        }
         "assert-move-to" => {
             let picker = move_to::current();
             match arg(0) {

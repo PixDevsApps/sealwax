@@ -1038,6 +1038,24 @@ list.sw-search-suggestions-list > row.sw-search-suggestion-hint .sw-search-sugge
   margin-top: var(--sw-space-md);
 }
 
+/* Issue #66: a click beside the dot marks the message read or unread. A read row under the
+   pointer shows the dot as a ring; the strip under the pointer haloes it. Shadows, not
+   borders, so the row's layout never moves. */
+.sw-message-row .sw-unread-dot.sw-unread-dot-ring {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--sw-unread-color);
+}
+
+.sw-message-row .sw-unread-dot.sw-unread-dot-hot {
+  box-shadow: 0 0 0 3px alpha(var(--sw-unread-color), 0.3);
+}
+
+.sw-message-row .sw-unread-dot.sw-unread-dot-ring.sw-unread-dot-hot {
+  box-shadow:
+    inset 0 0 0 1px var(--sw-unread-color),
+    0 0 0 3px alpha(var(--sw-unread-color), 0.3);
+}
+
 .sw-message-row .sw-row-indicators {
   min-width: var(--sw-space-xxxl);
   margin-top: var(--sw-space-huge);

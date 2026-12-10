@@ -3055,13 +3055,13 @@ fn compose(app: &SealwaxApplication, uri: &str) {
 }
 
 /// The rows' quick actions' tooltips, with their keys.
-fn quick_tooltips(keymap: &Keymap) -> Vec<(Quick, String)> {
+/// The tooltips of a row's quick actions and of its dot (Mark as Read or Unread), with keys.
+fn quick_tooltips(keymap: &Keymap) -> Vec<(ActionId, String)> {
     Quick::ALL
         .into_iter()
-        .map(|quick| {
-            let id = quick.action();
-            (quick, reader::tooltip(keymap, id, &id.title(), None))
-        })
+        .map(Quick::action)
+        .chain([ActionId::MarkRead, ActionId::MarkUnread])
+        .map(|id| (id, reader::tooltip(keymap, id, &id.title(), None)))
         .collect()
 }
 

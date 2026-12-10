@@ -11,6 +11,11 @@
 //! In the select mode (ML-054) a checkbox takes the avatar's place, so the text doesn't move;
 //! it follows the row's selection and toggles it. Hovering a row shows its quick actions
 //! (archive, delete, star) where the time was; they are built on the first hover.
+//!
+//! A click in the strip at the row's start, around the unread dot, marks the message read, or
+//! unread when it is read (issue #66). The list's own click gesture finds it there
+//! ([`MessageRow::in_dot_strip`]) so the row isn't selected; a hovered read row shows the dot
+//! as a ring, and the strip says what a click does in its tooltip.
 
 use super::item::MessageItem;
 use super::sections::{OLDER, PINNED, Thresholds};
@@ -99,8 +104,8 @@ pub struct RowContext {
     /// Rows show a checkbox in the avatar's place.
     pub select_mode: Cell<bool>,
     quick: RefCell<Option<QuickCallback>>,
-    /// Each quick action's tooltip, with its keys.
-    quick_tooltips: RefCell<Vec<(Quick, String)>>,
+    /// The tooltips of the quick actions and of the dot's Mark as Read and Unread, with keys.
+    quick_tooltips: RefCell<Vec<(ActionId, String)>>,
 }
 
 impl RowContext {
@@ -128,22 +133,19 @@ impl RowContext {
         self.quick.replace(Some(Rc::new(callback)));
     }
 
-    pub fn set_quick_tooltips(&self, tooltips: Vec<(Quick, String)>) {
+    pub fn set_quick_tooltips(&self, tooltips: Vec<(ActionId, String)>) {
         self.quick_tooltips.replace(tooltips);
         for row in self.bound.borrow().iter() {
             row.update_quick_tooltips();
         }
     }
 
-    fn quick_tooltip(&self, quick: Quick) -> String {
+    fn quick_tooltip(&self, action: ActionId) -> String {
         self.quick_tooltips
             .borrow()
             .iter()
-            .find(|(candidate, _)| *candidate == quick)
-            .map_or_else(
-                || quick.action().title().to_owned(),
-                |(_, text)| text.clone(),
-            )
+            .find(|(candidate, _)| *candidate == action)
+            .map_or_else(|| action.title().to_owned(), |(_, text)| text.clone())
     }
 
     fn limits(&self) -> (usize, usize, usize) {
@@ -254,6 +256,10 @@ mod imp {
         /// The quick actions, once the row was first hovered.
         pub(super) quick: RefCell<Option<QuickActions>>,
         pub(super) hovered: Cell<bool>,
+        /// The pointer is over the strip around the unread dot.
+        pub(super) dot_hovered: Cell<bool>,
+        /// The row's message is unread.
+        pub(super) unread: Cell<bool>,
         /// The checkbox is being set from the selection, not clicked.
         pub(super) syncing: Cell<bool>,
     }
@@ -384,12 +390,28 @@ impl MessageRow {
             row,
             move |_, _, _| row.set_hovered(true)
         ));
+        motion.connect_motion(glib::clone!(
+            #[weak]
+            row,
+            move |_, x, _| row.set_dot_hovered(row.in_dot_strip(x))
+        ));
         motion.connect_leave(glib::clone!(
             #[weak]
             row,
-            move |_| row.set_hovered(false)
+            move |_| {
+                row.set_dot_hovered(false);
+                row.set_hovered(false);
+            }
         ));
         row.add_controller(motion);
+        row.set_has_tooltip(true);
+        row.connect_query_tooltip(|row, x, _, keyboard, tooltip| {
+            if keyboard || !row.in_dot_strip(f64::from(x)) {
+                return false;
+            }
+            tooltip.set_text(Some(&row.context().quick_tooltip(row.dot_action())));
+            true
+        });
         let imp = row.imp();
         let _ = imp.parts.set(Parts {
             dot,
@@ -453,6 +475,67 @@ impl MessageRow {
             return;
         }
         self.show_quick();
+        self.show_dot();
+    }
+
+    fn set_dot_hovered(&self, hovered: bool) {
+        if self.imp().dot_hovered.replace(hovered) == hovered {
+            return;
+        }
+        if let Some(parts) = self.imp().parts.get() {
+            set_class(&parts.dot, "sw-unread-dot-hot", hovered);
+        }
+    }
+
+    /// Whether `x`, in the row's coordinates, is in the strip at the row's start that marks a
+    /// loaded message read or unread: from the row's edge to halfway between the dot and the
+    /// avatar (or the checkbox in its place), the row's whole height.
+    pub fn in_dot_strip(&self, x: f64) -> bool {
+        let Some(parts) = self.imp().parts.get() else {
+            return false;
+        };
+        if self.is_placeholder() {
+            return false;
+        }
+        let Some(dot) = parts.dot.compute_bounds(self) else {
+            return false;
+        };
+        let next: &gtk::Widget = if parts.check.is_visible() {
+            parts.check.upcast_ref()
+        } else {
+            parts.avatar.upcast_ref()
+        };
+        let dot_end = f64::from(dot.x() + dot.width());
+        let end = next
+            .compute_bounds(self)
+            .map_or(dot_end, |bounds| (dot_end + f64::from(bounds.x())) / 2.0);
+        x < end
+    }
+
+    /// What a click on the dot does: Mark as Read on an unread message, else Mark as Unread.
+    fn dot_action(&self) -> ActionId {
+        if self.imp().unread.get() {
+            ActionId::MarkRead
+        } else {
+            ActionId::MarkUnread
+        }
+    }
+
+    /// The dot shows on an unread message, and as a ring on a read one while the pointer is
+    /// over the row.
+    fn show_dot(&self) {
+        let Some(parts) = self.imp().parts.get() else {
+            return;
+        };
+        let unread = self.imp().unread.get();
+        let ring = !unread && self.imp().hovered.get() && !self.is_placeholder();
+        set_opacity(&parts.dot, unread || ring);
+        set_class(&parts.dot, "sw-unread-dot-ring", ring);
+    }
+
+    /// A click in the dot's strip: marks the row's message read, or unread when it is read.
+    pub fn dot_clicked(&self) {
+        self.run_quick(self.dot_action());
     }
 
     /// The quick actions show while the pointer is over a loaded row, outside the select mode,
@@ -468,14 +551,17 @@ impl MessageRow {
             quick.add_css_class("sw-quick-actions");
             let mut buttons = Vec::new();
             for action in Quick::ALL {
-                let button = icon_button(action.icons(), &self.context().quick_tooltip(action));
+                let button = icon_button(
+                    action.icons(),
+                    &self.context().quick_tooltip(action.action()),
+                );
                 button.add_css_class("sw-quick-action");
                 button.set_focusable(false);
                 button.set_widget_name(&format!("quick-{}", action.name()));
                 button.connect_clicked(glib::clone!(
                     #[weak(rename_to = row)]
                     self,
-                    move |_| row.quick_clicked(action)
+                    move |_| row.run_quick(action.action())
                 ));
                 quick.append(&button);
                 buttons.push((action, button));
@@ -492,14 +578,15 @@ impl MessageRow {
     fn update_quick_tooltips(&self) {
         if let Some((_, buttons)) = self.imp().quick.borrow().as_ref() {
             for (action, button) in buttons {
-                let text = self.context().quick_tooltip(*action);
+                let text = self.context().quick_tooltip(action.action());
                 button.set_tooltip_text(Some(&text));
                 button.update_property(&[gtk::accessible::Property::Label(&text)]);
             }
         }
     }
 
-    fn quick_clicked(&self, action: Quick) {
+    /// Runs `action` on the row's message alone, selected or not.
+    fn run_quick(&self, action: ActionId) {
         let target = self.item().and_then(|item| {
             item.row().as_ref().map(|row| Target {
                 id: row.id,
@@ -509,7 +596,7 @@ impl MessageRow {
         });
         let callback = self.context().quick.borrow().clone();
         if let (Some(target), Some(callback)) = (target, callback) {
-            callback(action.action(), target);
+            callback(action, target);
         }
     }
 
@@ -532,6 +619,39 @@ impl MessageRow {
                 .find(|(candidate, _)| *candidate == action)
                 .map(|(_, button)| button.clone())
         })
+    }
+
+    /// The unread dot (the self-test clicks its middle).
+    #[cfg(feature = "test-hooks")]
+    pub fn dot_widget(&self) -> Option<gtk::Widget> {
+        Some(self.imp().parts.get()?.dot.clone().upcast())
+    }
+
+    /// What the dot shows: `unread`, `ring` (a read message under the pointer) or `none`.
+    #[cfg(feature = "test-hooks")]
+    pub fn dot_state(&self) -> &'static str {
+        let Some(parts) = self.imp().parts.get() else {
+            return "none";
+        };
+        if parts.dot.opacity() == 0.0 {
+            "none"
+        } else if parts.dot.has_css_class("sw-unread-dot-ring") {
+            "ring"
+        } else {
+            "unread"
+        }
+    }
+
+    /// Whether the pointer is over the dot's strip.
+    #[cfg(feature = "test-hooks")]
+    pub fn dot_hot(&self) -> bool {
+        self.imp().dot_hovered.get()
+    }
+
+    /// The dot strip's tooltip.
+    #[cfg(feature = "test-hooks")]
+    pub fn dot_tooltip(&self) -> String {
+        self.context().quick_tooltip(self.dot_action())
     }
 
     /// The checkbox, while the row shows it (the self-test clicks it).
@@ -713,7 +833,8 @@ impl MessageRow {
         let (sender_chars, subject_chars, snippet_chars) = self.context().limits();
         let unread = !row.flags.is_seen();
         self.set_bold(parts, unread);
-        set_opacity(&parts.dot, unread);
+        self.imp().unread.set(unread);
+        self.show_dot();
         set_opacity(&parts.avatar, true);
         self.show_check(parts, self.context().select_mode.get());
         self.set_tint(parts, avatar_index(&row.sender_email));
@@ -776,7 +897,8 @@ impl MessageRow {
             return;
         };
         self.set_bold(parts, false);
-        set_opacity(&parts.dot, false);
+        self.imp().unread.set(false);
+        self.show_dot();
         parts.avatar.set_text("");
         parts.avatar.set_opacity(0.4);
         parts.sender.set_text(" ");
@@ -795,6 +917,16 @@ fn set_opacity(widget: &impl IsA<gtk::Widget>, shown: bool) {
     let opacity = if shown { 1.0 } else { 0.0 };
     if widget.opacity() != opacity {
         widget.set_opacity(opacity);
+    }
+}
+
+fn set_class(widget: &impl IsA<gtk::Widget>, class: &str, on: bool) {
+    if widget.has_css_class(class) != on {
+        if on {
+            widget.add_css_class(class);
+        } else {
+            widget.remove_css_class(class);
+        }
     }
 }
 
