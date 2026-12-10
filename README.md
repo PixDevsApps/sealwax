@@ -73,7 +73,17 @@ The package: Omarchy, or Arch Linux, on x86_64, with GTK 4.18+, libadwaita 1.9+,
 
 ## Thanks
 
-Thanks to everyone who reports bugs and suggests improvements in the [issues](https://github.com/PixDevsApps/sealwax/issues), and especially to [@ocewers](https://github.com/ocewers) for detailed reports and ideas (issues #2 to #8), to [@hurricaane](https://github.com/hurricaane) and [@biddster](https://github.com/biddster) for the ideas behind 1.1 (issues #14, #24, #25 and #26), and to [@alauppe](https://github.com/alauppe), [@chrisonline](https://github.com/chrisonline) and [@mlamoure](https://github.com/mlamoure) for their fixes (pull requests #19, #28 and #33), and to [@lama7](https://github.com/lama7) for Empty Trash (pull request #35).
+Thanks to everyone who reports bugs and suggests improvements in the [issues](https://github.com/PixDevsApps/sealwax/issues), and especially to:
+
+- [@eliasfaltin](https://github.com/eliasfaltin) for dark-mode mail under a dark theme, smaller builds, and the composer and keyboard improvements in 1.7.2 and 1.7.3 (pull requests #47, #48 and #61 to #64);
+- [@lama7](https://github.com/lama7) for Empty Trash and its Undo, and for finding and fixing sending signed and encrypted mail (pull requests #35, #37, #57 and #58);
+- [@Infinifar](https://github.com/Infinifar) for the Simplified Chinese translation (pull request #56) and for the reports behind the reader's narrow-window fixes and the unread dot (issues #60 and #66);
+- [@jaredmoody](https://github.com/jaredmoody) for the Rackspace fix (pull request #44), and [@alauppe](https://github.com/alauppe), [@chrisonline](https://github.com/chrisonline) and [@mlamoure](https://github.com/mlamoure) for their fixes (pull requests #19, #28 and #33);
+- [@mlamoure](https://github.com/mlamoure) for shaping PGP support and finding two flaws in its signature checks (issue #32);
+- [@ocewers](https://github.com/ocewers) for detailed reports and ideas (issues #2 to #8, #42 and #43);
+- [@niksabaldun](https://github.com/niksabaldun) for Load Older Mail and finding why grouped lists never loaded older mail (issues #55 and #59);
+- [@neuromante](https://github.com/neuromante) for Open With and opening attached emails (issues #39 and #40), and [@YenZi](https://github.com/YenZi) for the IONOS report (issue #38);
+- [@hurricaane](https://github.com/hurricaane) and [@biddster](https://github.com/biddster) for the ideas behind 1.1 (issues #14, #24, #25 and #26).
 
 **Support Sealwax:** Sealwax is free and made by one person in Norway. If it saves you time, you can [sponsor its work on GitHub](https://github.com/sponsors/PixDevsApps), monthly or once.
 
