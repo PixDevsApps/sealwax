@@ -81,6 +81,23 @@ Each milestone's exit criteria are the acceptance list. Results go here as dated
 
 ## Results
 
+### 1.7.3 — 2026-12-10
+
+This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3). The changes since 1.7.2: issue [#66](https://github.com/PixDevsApps/sealwax/issues/66) (the unread dot marks read or unread, `f21dba6`; its checks below), PR [#63](https://github.com/PixDevsApps/sealwax/pull/63) (Ctrl+K fills the link dialog, merged as `00c0912`) and the keyboard table's places (`fc8a7eb`). Version commit `a50a7f3`, tagged `v1.7.3`.
+
+| Check | Result | Verdict |
+| --- | --- | --- |
+| `LC_ALL=C.UTF-8 SEALWAX_CI_DISPLAY=93 bash tools/ci.sh --ui` on `a50a7f3` (the version commit, in the worktree `.local/worktrees/issue-66`, its own `target`) | Exit 0: 1,639 passed, 0 failed, 93 ignored; 109 scripts, 10,275 of 10,275 steps; hostile `production_failures=[] cases=60 dns=production=0 control=11 glib_criticals=0` | Pass |
+| The push range (`cc894d8..a50a7f3`) scanned | Three commits, 15 files; no working doc, no personal data beyond the author lines, no co-author line | Pass |
+| `tools/flatpak-cargo-sources.py --check`; `appstreamcli validate` of the metainfo | Up to date; valid (pedantic 1, as before); the lock files changed only Sealwax's own crates | Pass |
+| `python3 tools/release.py build` on `v1.7.3` | Exit 0; `check()` 1,323 passed, 0 failed, 93 ignored; no compiler warning; package `f83c9513…` | Pass |
+| The clean-container install test (`sealwax-selftest` from `a50a7f3`) | `install-smoke` 16 of 16 steps in a fresh `archlinux:base` container (`.local/install-test/20261210-150857`) | Pass |
+| `python3 tools/flatpak.py build` on `v1.7.3` (flatpak-builder 1.4.12) | Exit 0; metainfo and desktop file valid; `/app/bin/sealwax` 27,746,608 bytes | Pass |
+| `tools/flatpak.py site`: the signed repository | Commit `4a4faa5d…` (parent `0f09f6aa…`, 1.7.2), signed by the repository key (`C3A84406A8A78141`) | Pass |
+| The release [v1.7.3](https://github.com/PixDevsApps/sealwax/releases/tag/v1.7.3) (`tools/release.py github`) | Six files, the `.flatpakref` among them; the latest release; `releases/latest/download/sealwax-x86_64.pkg.tar.zst` has the build's checksum (`f83c9513…`), and the latest `.flatpakref` matches the site's | Pass |
+| The Flatpak repository (`tools/flatpak.py publish`, `sealwax-flatpak` `a9b00f2`) | GitHub Pages served the 1.7.3 `summary` byte for byte on the third try, about 40 s after the push | Pass |
+| The changes in a live window | Not run (no live-window authorization) | Not verified |
+
 ### Issue #66: the unread dot marks read or unread — 2026-12-10
 
 This machine (GTK 4.24.2). Branch `work/issue-66` from `cc894d8`, its own worktree and `target`; the feature is `f21dba6`.
