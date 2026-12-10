@@ -20,7 +20,7 @@ pub use roles::{
     AVATAR_HUE_STEP, AVATAR_LIGHTNESS_DARK, AVATAR_LIGHTNESS_LIGHT, AVATAR_SATURATION,
     AVATAR_TINTS, AvatarTint, BORDER_MIX, INITIALS_DARK, INITIALS_LIGHT, MailRoles, RowRoles,
     SECONDARY_MIX, STATUS_HUES, STATUS_MIN_GAP, TEXT_CONTRAST, UiRoles, account_colors,
-    avatar_index, avatar_tints, initials, secondary_text, secondary_text_on,
+    avatar_index, avatar_tints, domain_initials, initials, secondary_text, secondary_text_on,
 };
 pub use sealwax_domain::appearance::{
     ChromeFont, CornerRadius, MAX_RADIUS, ReadingFont, ThemeOptions,

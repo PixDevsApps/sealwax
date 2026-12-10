@@ -23,7 +23,7 @@ use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use gtk4::{gdk, gio, glib, graphene, pango};
 use sealwax_infrastructure::store::SenderGroup;
-use sealwax_ui_model::theme::{avatar_index, initials};
+use sealwax_ui_model::theme::{avatar_index, domain_initials, initials};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -643,6 +643,28 @@ impl Groups {
         headers.into_iter().map(|(_, text)| text).collect()
     }
 
+    /// The avatar of the shown sender or domain row of the group `key`: its initials and its
+    /// tint classes; `None` when no row shows it.
+    #[cfg(feature = "test-hooks")]
+    pub(super) fn avatar(&self, key: &str) -> Option<(String, Vec<String>)> {
+        self.widgets()
+            .into_iter()
+            .filter_map(|widget| widget.downcast::<gtk::Box>().ok())
+            .filter(|row| row.has_css_class("sw-sender-group"))
+            .filter_map(|row| parts(&row))
+            .find(|parts| parts.detail.text() == key)
+            .map(|parts| {
+                let tints = parts
+                    .avatar
+                    .css_classes()
+                    .into_iter()
+                    .map(|class| class.to_string())
+                    .filter(|class| class.starts_with("sw-avatar-tint-"))
+                    .collect();
+                (parts.avatar.text().to_string(), tints)
+            })
+    }
+
     /// What the shown row of the group `key` shows: whether its pin shows, and its time; `None`
     /// when no row shows it.
     #[cfg(feature = "test-hooks")]
@@ -766,18 +788,30 @@ fn sender_row() -> gtk::Box {
         .ellipsize(pango::EllipsizeMode::End)
         .css_classes(["sw-small"])
         .build();
-    let row = gtk::Box::builder()
+    let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(2)
+        .hexpand(true)
+        .build();
+    content.append(&top);
+    content.append(&detail);
+    content.append(&subject);
+    let avatar = gtk::Label::builder()
+        .valign(gtk::Align::Start)
+        .halign(gtk::Align::Center)
+        .xalign(0.5)
+        .build();
+    avatar.add_css_class("sw-avatar");
+    let row = gtk::Box::builder()
+        .spacing(12)
         .margin_start(12)
         .margin_end(12)
         .margin_top(8)
         .margin_bottom(8)
         .build();
     row.add_css_class("sw-sender-group");
-    row.append(&top);
-    row.append(&detail);
-    row.append(&subject);
+    row.append(&avatar);
+    row.append(&content);
     row
 }
 
@@ -1101,6 +1135,7 @@ fn conversation_text(group: &SenderGroup, time: &str) -> String {
 
 /// A group row's widgets, as `sender_row` makes them.
 struct Parts {
+    avatar: gtk::Label,
     name: gtk::Label,
     pin: gtk::Image,
     count: gtk::Label,
@@ -1110,7 +1145,8 @@ struct Parts {
 }
 
 fn parts(row: &gtk::Box) -> Option<Parts> {
-    let top = row.first_child()?;
+    let avatar = row.first_child()?;
+    let top = avatar.next_sibling()?.first_child()?;
     let name = top.first_child()?;
     let pin = name.next_sibling()?;
     let count = pin.next_sibling()?;
@@ -1118,6 +1154,7 @@ fn parts(row: &gtk::Box) -> Option<Parts> {
     let detail = top.next_sibling()?;
     let subject = detail.next_sibling()?;
     Some(Parts {
+        avatar: avatar.downcast().ok()?,
         name: name.downcast().ok()?,
         pin: pin.downcast().ok()?,
         count: count.downcast().ok()?,
@@ -1155,6 +1192,20 @@ fn bind_sender(list_item: &gtk::ListItem, row: &gtk::Box, group: &SenderGroup, d
         return;
     };
     parts.pin.set_visible(group.pinned);
+    // A sender's group looks as its messages' rows do; a domain's takes the domain's.
+    let (text, tint) = if group.key.contains('@') {
+        (
+            initials(&group.name, &group.address),
+            avatar_index(&group.address),
+        )
+    } else {
+        (domain_initials(&group.key), avatar_index(&group.key))
+    };
+    parts.avatar.set_text(&text);
+    for class in TINTS {
+        parts.avatar.remove_css_class(class);
+    }
+    parts.avatar.add_css_class(TINTS[tint % TINTS.len()]);
     let count_text = count_text(group.count, group.unread);
     parts.name.set_text(&group.name);
     let attributes = pango::AttrList::new();

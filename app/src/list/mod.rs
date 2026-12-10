@@ -866,6 +866,13 @@ impl MessageList {
         self.inner.groups.shown(key).map(|(pin, _)| pin)
     }
 
+    /// The avatar of the row of the group `key`: its initials and its tint classes (the
+    /// self-test's view).
+    #[cfg(feature = "test-hooks")]
+    pub fn group_avatar(&self, key: &str) -> Option<(String, Vec<String>)> {
+        self.inner.groups.avatar(key)
+    }
+
     /// The time the row of the group `key` shows (the self-test's view).
     #[cfg(feature = "test-hooks")]
     pub fn group_time(&self, key: &str) -> Option<String> {

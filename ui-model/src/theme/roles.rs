@@ -140,6 +140,18 @@ pub fn initials(display_name: &str, address: &str) -> String {
     }
 }
 
+/// A domain's initials, for Group by Domain's avatar: the first letters of its first label's
+/// words (`klatring.example` → "K", `shop-online.example` → "SO"), or "?".
+pub fn domain_initials(domain: &str) -> String {
+    let label = domain.trim().split('.').next().unwrap_or_default();
+    let letters = first_letters(label.split(['-', '_']));
+    if letters.is_empty() {
+        "?".to_owned()
+    } else {
+        letters
+    }
+}
+
 fn first_letters<'a>(words: impl Iterator<Item = &'a str>) -> String {
     let letters: Vec<char> = words
         .filter_map(|word| word.chars().next())
@@ -369,6 +381,16 @@ mod tests {
         assert_eq!(initials("øyvind ås", ""), "ØÅ");
         assert_eq!(initials("", ""), "?");
         assert_eq!(initials("(none)", "@example.test"), "?");
+    }
+
+    #[test]
+    fn a_domains_initials_come_from_its_first_label() {
+        assert_eq!(domain_initials("klatring.example"), "K");
+        assert_eq!(domain_initials("shop-online.example"), "SO");
+        assert_eq!(domain_initials("my_big-shop.co.uk"), "MS");
+        assert_eq!(domain_initials("ålesund.example"), "Å");
+        assert_eq!(domain_initials(""), "?");
+        assert_eq!(domain_initials(".example"), "?");
     }
 
     #[test]

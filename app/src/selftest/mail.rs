@@ -89,6 +89,8 @@ pub(super) const COMMANDS: &[(&str, usize, usize)] = &[
     ("assert-list-group-sections", 1, 1),
     ("assert-list-group-headers", 1, 1),
     ("assert-list-group-time", 2, 2),
+    // The avatar of the sender's or domain's group KEY: its initials, and one tint.
+    ("assert-list-group-avatar", 2, 2),
     // The list keeps its place (issue #29): the selected row is where `list-note-place` saw the
     // selected row, and the view is scrolled as it was, within the pixels given (default 1).
     ("assert-list-place-kept", 0, 1),
@@ -1120,6 +1122,13 @@ async fn check(harness: &Harness, assertion: &str, args: &[String]) -> StepResul
             list.group_headers().join(",").as_str(),
             arg(0),
         ),
+        "assert-list-group-avatar" => {
+            let (text, tints) = list
+                .group_avatar(arg(0))
+                .ok_or_else(|| format!("no row shows the group {}", arg(0)))?;
+            equal("the avatar's initials", text.as_str(), arg(1))
+                .and_then(|()| equal("the avatar's tints", tints.len(), 1))
+        }
         "assert-list-group-time" => {
             let groups = list.shown_groups().ok_or("the list shows no groups")?;
             let group = groups

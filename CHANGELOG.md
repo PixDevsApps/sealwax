@@ -2,6 +2,10 @@
 
 Each release, newest first, in plain words. [INSTALL.md](INSTALL.md) says how to install, update and uninstall Sealwax.
 
+## Not released yet
+
+- **Avatars on sender and domain groups** ([issue #66](https://github.com/PixDevsApps/sealwax/issues/66), thanks @Infinifar): in **Group by Sender**, each row now has the same avatar as that sender's messages, and in **Group by Domain** an avatar with the domain's initials.
+
 ## 1.7.4 — 2026-12-10
 
 The unread dot works in Group by Conversation too.

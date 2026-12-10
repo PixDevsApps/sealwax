@@ -41,6 +41,9 @@ assert-list-group 0 nytt@post.butikk.example 1 1
 assert-list-group 1 ordre@butikk.example 1 0
 assert-list-group 2 anna@example.test 1 1
 assert-list-group 3 nyheter@avisa.example 1 0
+# Each sender's group has the avatar its messages' rows have: the name's initials, one tint.
+assert-list-group-avatar nytt@post.butikk.example B
+assert-list-group-avatar anna@example.test AB
 screenshot $DIR/../../.local/selftest/list-senders-groups.png
 
 # A group opens as a search for its sender; Escape comes back to the groups.
@@ -57,6 +60,10 @@ assert-list-groups 3
 assert-list-group 0 butikk.example 2 1
 assert-list-group 1 example.test 1 1
 assert-list-group 2 avisa.example 1 0
+# A domain's group has the domain's initials.
+assert-list-group-avatar butikk.example B
+assert-list-group-avatar example.test E
+assert-list-group-avatar avisa.example A
 list-open-group 0
 assert-list-search 2 false
 search-escape
