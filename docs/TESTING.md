@@ -81,6 +81,19 @@ Each milestone's exit criteria are the acceptance list. Results go here as dated
 
 ## Results
 
+### Issue #66 follow-up: the dot in Group by Conversation — 2026-12-10
+
+This machine (GTK 4.24.2). The reporter found the 1.7.3 dot inert in a grouped list (confirmed: it worked after Don't Group). Branch `work/issue-66-conversations` from `6301db7`, worktree `.local/worktrees/issue-66` (own `target`); the fix is `b1c45fc`.
+
+| Check | Result | Verdict |
+| --- | --- | --- |
+| Headless probes of plain message rows in the setups the reporter might use: the list without the reading pane, a 700 px window (a scratch script) | The dot's click marked the message read in each | Pass |
+| `list-conversation-dot` (new) | 44 of 44 steps: real clicks on a conversation's dot mark its 5 messages in the Inbox read ("Marked 5 messages of the conversation as read", Undo brings back its 2 unread) and unread again, selecting nothing; the ring, the halo and the tooltip; the selected conversation, marked unread from its dot, stays unread | Pass |
+| The same with the conversation strip turned off (not committed) | Fails at steps 13, 17 and 19 (no halo; the click selects the conversation and the reader opens it; no toast) | Pass (the test can fail) |
+| `triage-dot` after the strip's geometry moved into shared helpers | 73 of 73 steps | Pass |
+| `LC_ALL=C.UTF-8 SEALWAX_CI_DISPLAY=93 bash tools/ci.sh --ui` on `b1c45fc` | Exit 0: 1,639 passed, 0 failed, 93 ignored; 110 scripts, 10,319 of 10,319 steps; hostile `production_failures=[] cases=60 dns=production=0 control=11 glib_criticals=0` | Pass |
+| A real mouse on a conversation row | Not run | Not verified |
+
 ### 1.7.3 — 2026-12-10
 
 This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3). The changes since 1.7.2: issue [#66](https://github.com/PixDevsApps/sealwax/issues/66) (the unread dot marks read or unread, `f21dba6`; its checks below), PR [#63](https://github.com/PixDevsApps/sealwax/pull/63) (Ctrl+K fills the link dialog, merged as `00c0912`) and the keyboard table's places (`fc8a7eb`). Version commit `a50a7f3`, tagged `v1.7.3`.
