@@ -653,6 +653,15 @@ impl Editor {
             .is_ok_and(|value| value.to_boolean())
     }
 
+    /// The plain text currently selected in the body, or empty when nothing is selected.
+    pub(crate) async fn selected_text(&self) -> String {
+        self.eval("sealwaxComposer.selectedText()")
+            .await
+            .ok()
+            .and_then(|value| value.is_string().then(|| value.to_str().to_string()))
+            .unwrap_or_default()
+    }
+
     fn connect(&self) {
         let state = &self.state;
         self.ucm.connect_script_message_received(

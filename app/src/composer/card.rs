@@ -2028,7 +2028,8 @@ impl Inner {
                 return;
             }
             ActionId::InsertLink => {
-                self.link_dialog();
+                let inner = self.clone();
+                glib::spawn_future_local(async move { inner.insert_link().await });
                 return;
             }
             ActionId::PasteAsText => {
@@ -2516,10 +2517,25 @@ impl Inner {
         self.finish();
     }
 
-    fn link_dialog(self: &Rc<Self>) {
+    async fn insert_link(self: Rc<Self>) {
         let current = self.editor.block().link;
+        let suggested = if current.is_empty() {
+            selected_link_target(&self.editor.selected_text().await).unwrap_or_default()
+        } else {
+            String::new()
+        };
+        self.link_dialog(current, suggested);
+    }
+
+    /// `current` is the link under the caret, if any; `suggested` prefills a new link's address.
+    fn link_dialog(self: &Rc<Self>, current: String, suggested: String) {
+        let address = if current.is_empty() {
+            &suggested
+        } else {
+            &current
+        };
         let entry = gtk::Entry::builder()
-            .text(&current)
+            .text(address)
             .placeholder_text("https://example.org/")
             .activates_default(true)
             .build();
@@ -2543,7 +2559,7 @@ impl Inner {
         dialog.add_response("apply", &tr!("composer-link-apply"));
         dialog.set_response_appearance("apply", adw::ResponseAppearance::Suggested);
         let valid = |text: &str| link_target(text).is_some();
-        dialog.set_response_enabled("apply", valid(&current));
+        dialog.set_response_enabled("apply", valid(address));
         let target = dialog.downgrade();
         entry.connect_changed(move |entry| {
             if let Some(dialog) = target.upgrade() {
@@ -2857,6 +2873,45 @@ pub(crate) fn link_target(text: &str) -> Option<String> {
         .then(|| format!("https://{text}"))
 }
 
+/// The address to prefill in the link dialog when the selected text already looks like one.
+/// Explicit http(s)/mailto links and email addresses pass as in [`link_target`]; a bare domain
+/// also needs valid host labels and an alphabetic (or punycode) TLD, so prose such as `v1.2` or
+/// `3.14` leaves the field empty.
+pub(crate) fn selected_link_target(text: &str) -> Option<String> {
+    let target = link_target(text)?;
+    let trimmed = text.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("https://")
+        || lower.starts_with("http://")
+        || lower.starts_with("mailto:")
+        || sealwax_domain::address::is_sendable(trimmed)
+    {
+        return Some(target);
+    }
+    let authority = trimmed.split(['/', '?', '#']).next()?;
+    let host = authority.split(':').next()?;
+    let labels: Vec<&str> = host.split('.').collect();
+    if labels.len() < 2 {
+        return None;
+    }
+    let valid_labels = labels.iter().all(|label| {
+        !label.is_empty()
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '-')
+    });
+    let tld = labels.last().copied().unwrap_or_default();
+    let valid_tld = (tld.len() >= 2 && tld.chars().all(|ch| ch.is_ascii_alphabetic()))
+        || (tld.len() > 4
+            && tld.to_ascii_lowercase().starts_with("xn--")
+            && tld[4..]
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '-'));
+    (valid_labels && valid_tld).then_some(target)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2894,6 +2949,56 @@ mod tests {
             "mailto:nobody",
         ] {
             assert_eq!(link_target(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn selected_text_prefills_urls_domains_and_addresses_only() {
+        assert_eq!(
+            selected_link_target("https://example.net"),
+            Some("https://example.net".into())
+        );
+        assert_eq!(
+            selected_link_target("https://example.net/docs?q=1#top"),
+            Some("https://example.net/docs?q=1#top".into())
+        );
+        assert_eq!(
+            selected_link_target("http://example.org"),
+            Some("http://example.org".into())
+        );
+        assert_eq!(
+            selected_link_target("example.net"),
+            Some("https://example.net".into())
+        );
+        assert_eq!(
+            selected_link_target("  docs.example.net/api  "),
+            Some("https://docs.example.net/api".into())
+        );
+        assert_eq!(
+            selected_link_target("example.xn--vermgensberater-ctb"),
+            Some("https://example.xn--vermgensberater-ctb".into())
+        );
+        assert_eq!(
+            selected_link_target("ola@example.org"),
+            Some("mailto:ola@example.org".into())
+        );
+        assert_eq!(
+            selected_link_target("mailto:ola@example.org"),
+            Some("mailto:ola@example.org".into())
+        );
+        for empty in [
+            "plans",
+            "v1.2",
+            "3.14",
+            "foo..bar.com",
+            "-bad.com",
+            "bad-.com",
+            "hello world",
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+            "",
+        ] {
+            assert_eq!(selected_link_target(empty), None, "{empty}");
         }
     }
 

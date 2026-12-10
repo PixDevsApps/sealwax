@@ -88,6 +88,7 @@
 //! | `assert-composer undo\|redo BOOL` | WebKit has something to undo or redo |
 //! | `assert-composer toast TEXT` | A toast containing TEXT shows |
 //! | `assert-composer dialog link\|discard\|pick-key BOOL` | That dialog is open |
+//! | `assert-composer link-address TEXT` | What the link dialog's address field holds |
 
 use super::script::boolean;
 use super::{Harness, StepResult, broadway, equal, number};
@@ -1384,6 +1385,13 @@ async fn check(harness: &Harness, args: &[String]) -> StepResult {
                 dialog(&composer, &name).is_ok(),
                 boolean(arg(2))?,
             )
+        }
+        "link-address" => {
+            let entry = dialog(&composer, "composer-link-dialog")?
+                .extra_child()
+                .and_downcast::<gtk::Entry>()
+                .ok_or("the link dialog has no entry")?;
+            equal("link address", entry.text().as_str(), arg(1))
         }
         other => Err(format!("unknown composer check {other}")),
     }
