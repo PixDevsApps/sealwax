@@ -4,6 +4,7 @@ Each release, newest first, in plain words. [INSTALL.md](INSTALL.md) says how to
 
 ## Not released yet
 
+- **Ctrl+K fills in a selected address** ([PR #63](https://github.com/PixDevsApps/sealwax/pull/63), thanks @eliasfaltin): select a web address, a domain such as `example.net` or an email address in a message you're writing and press Ctrl+K (or **Link…**): the dialog opens with the address already filled in, so Enter links it. Anything else selected opens it empty as before, and a file name such as `report.pdf` is never linked without asking.
 - **Keyboard Shortcuts says where the window keys work:** since 1.7.2, `c`, `/`, the `g` keys, `?` and `h` also work in the sidebar and the panes' bars, but **Keyboard Shortcuts** (`?`) and the user guide's table still said "in the message list and the reader". Both now say "in the sidebar, the message list and the reader", and the comments in a new `keys.toml` say the same.
 
 ## 1.7.2 — 2026-12-09

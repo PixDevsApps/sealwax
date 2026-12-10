@@ -81,6 +81,16 @@ Each milestone's exit criteria are the acceptance list. Results go here as dated
 
 ## Results
 
+### PR #63 merged (@eliasfaltin) — 2026-12-10
+
+This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3). [PR #63](https://github.com/PixDevsApps/sealwax/pull/63) (Ctrl+K fills the link dialog with a selected address) at `ec797d3`, the contributor's update after the changes asked for on 2026-12-09, merged as `00c0912` on `fc8a7eb`. The contributor's own runs are in the PR.
+
+| Check | Result | Verdict |
+| --- | --- | --- |
+| `LC_ALL=C.UTF-8 SEALWAX_CI_DISPLAY=73 bash tools/ci.sh --ui` on `ec797d3` merged with `fc8a7eb` (own worktree and `target`; the same tree as `00c0912`) | Exit 0: 1,639 passed, 0 failed, 93 ignored; 108 scripts, 10,202 of 10,202 steps (`composer-editing` 184, `a11y-composer` 131); hostile `production_failures=[] cases=60 dns=production=0 control=11 glib_criticals=0` | Pass |
+| `composer-editing`'s new case (a selection with a link inside it leaves the field empty) failing without the whole-range check | Not run here (the contributor reports it fails) | Not verified |
+| Ctrl+K on a selection in a live window | Not run (no live-window authorization) | Not verified |
+
 ### 1.7.2 — 2026-12-09
 
 This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3). The changes since 1.7.1: PRs [#62](https://github.com/PixDevsApps/sealwax/pull/62) (focus in the list at start, window keys across the panes; merged as `fcd71ae`, with `03660f4`), [#61](https://github.com/PixDevsApps/sealwax/pull/61) (the formatting toolbar one Tab stop; `1c09e9d`, with `24f7915`) and [#64](https://github.com/PixDevsApps/sealwax/pull/64) (Cc and Bcc buttons; `c4d7bab`), checked in "PRs #61, #62 and #64" below; the `folders` engine test's race fixed (`68695f9`, a test change only); the version commit `c5a634f` (Cargo.toml 1.7.2, both lock files with Sealwax's own crates only, CHANGELOG, the metainfo's release, README).
