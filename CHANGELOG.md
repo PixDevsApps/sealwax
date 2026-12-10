@@ -2,7 +2,9 @@
 
 Each release, newest first, in plain words. [INSTALL.md](INSTALL.md) says how to install, update and uninstall Sealwax.
 
-## Not released yet
+## 1.7.4 — 2026-12-10
+
+The unread dot works in Group by Conversation too.
 
 - **The dot works in Group by Conversation too** ([issue #66](https://github.com/PixDevsApps/sealwax/issues/66), thanks @Infinifar): in 1.7.3 a click on the unread dot did nothing when the list was grouped by conversation. Now it marks all of the conversation's messages in the list read, or unread again, as Mark as Read and Mark as Unread do on a selected conversation, with a toast and **Undo**. Groups by sender or domain have no dot to click.
 

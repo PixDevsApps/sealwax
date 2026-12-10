@@ -104,6 +104,12 @@
   </screenshots>
 
   <releases>
+    <release version="1.7.4" date="2026-12-10" type="stable">
+      <url type="details">https://github.com/PixDevsApps/sealwax/releases/tag/v1.7.4</url>
+      <description>
+        <p>The unread dot works in Group by Conversation too: a click on a conversation's dot marks all of its messages in the list read, or unread again, as Mark as Read and Mark as Unread do on a selected conversation, with Undo.</p>
+      </description>
+    </release>
     <release version="1.7.3" date="2026-12-10" type="stable">
       <url type="details">https://github.com/PixDevsApps/sealwax/releases/tag/v1.7.3</url>
       <description>
