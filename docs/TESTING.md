@@ -81,6 +81,23 @@ Each milestone's exit criteria are the acceptance list. Results go here as dated
 
 ## Results
 
+### 1.7.4 — 2026-12-10
+
+This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3). The change since 1.7.3: the unread dot in Group by Conversation (`b1c45fc`; its checks below). Version commit `90087e4`, tagged `v1.7.4`.
+
+| Check | Result | Verdict |
+| --- | --- | --- |
+| `LC_ALL=C.UTF-8 SEALWAX_CI_DISPLAY=93 bash tools/ci.sh --ui` on `90087e4` (the version commit, in the worktree `.local/worktrees/issue-66`, its own `target`) | Exit 0: 1,639 passed, 0 failed, 93 ignored; 110 scripts, 10,319 of 10,319 steps; hostile `production_failures=[] cases=60 dns=production=0 control=11 glib_criticals=0` | Pass |
+| The push range (`6301db7..90087e4`) scanned | Three commits, 15 files; no working doc, no personal data beyond the author lines, no co-author line | Pass |
+| `tools/flatpak-cargo-sources.py --check`; `appstreamcli validate` of the metainfo | Up to date; valid (pedantic 1, as before); the lock files changed only Sealwax's own crates | Pass |
+| `python3 tools/release.py build` on `v1.7.4` | Exit 0; `check()` 1,323 passed, 0 failed, 93 ignored; no compiler warning; package `3fb3abe7…` | Pass |
+| The clean-container install test (`sealwax-selftest` from `90087e4`) | `install-smoke` 16 of 16 steps in a fresh `archlinux:base` container (`.local/install-test/20261210-164025`) | Pass |
+| `python3 tools/flatpak.py build` on `v1.7.4` (flatpak-builder 1.4.12) | Exit 0; metainfo and desktop file valid; `/app/bin/sealwax` 27,764,248 bytes | Pass |
+| `tools/flatpak.py site`: the signed repository | Commit `f355252e…` (parent `4a4faa5d…`, 1.7.3), signed by the repository key (`C3A84406A8A78141`) | Pass |
+| The release [v1.7.4](https://github.com/PixDevsApps/sealwax/releases/tag/v1.7.4) (`tools/release.py github`) | Six files, the `.flatpakref` among them; the latest release; `releases/latest/download/sealwax-x86_64.pkg.tar.zst` has the build's checksum (`3fb3abe7…`), and the latest `.flatpakref` matches the site's | Pass |
+| The Flatpak repository (`tools/flatpak.py publish`, `sealwax-flatpak` `3266a24`) | GitHub Pages served the 1.7.4 `summary` byte for byte on the fourth try, about a minute after the push | Pass |
+| The change in a live window | Not run (no live-window authorization) | Not verified |
+
 ### Issue #66 follow-up: the dot in Group by Conversation — 2026-12-10
 
 This machine (GTK 4.24.2). The reporter found the 1.7.3 dot inert in a grouped list (confirmed: it worked after Don't Group). Branch `work/issue-66-conversations` from `6301db7`, worktree `.local/worktrees/issue-66` (own `target`); the fix is `b1c45fc`.
