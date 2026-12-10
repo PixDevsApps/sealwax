@@ -10,16 +10,18 @@
 //! Grouped by conversation (issue #4), a row looks like a message row, from the conversation's
 //! newest message here: the unread dot while any of its messages here is unread, the avatar,
 //! the sender, the conversation's size, the time, the subject and the preview, the star and the
-//! clip. Each list item holds both looks and shows the one of the list's mode.
+//! clip. Each list item holds both looks and shows the one of the list's mode. A click in the
+//! strip around a conversation's dot marks its messages here read, or unread when none is
+//! unread (issue #66), as on a message row; sender and domain groups have no such strip.
 
 use super::place;
-use super::row::time_text;
+use super::row::{DOT_HOT, DOT_RING, in_dot_strip, set_class, time_text};
 use super::sections::{Bounds, PINNED, Thresholds};
 use super::splice::{runs, splice};
 use gtk4 as gtk;
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
-use gtk4::{gio, glib, pango};
+use gtk4::{gdk, gio, glib, graphene, pango};
 use sealwax_infrastructure::store::SenderGroup;
 use sealwax_ui_model::theme::{avatar_index, initials};
 use std::cell::{Cell, RefCell};
@@ -212,7 +214,16 @@ pub(super) struct Groups {
     bound: Rc<RefCell<Vec<gtk::ListItem>>>,
     /// The groups are conversations (issue #4).
     conversations: Rc<Cell<bool>>,
+    /// The conversation dot's tooltips, with their keys: Mark as Read, Mark as Unread.
+    dot_tooltips: DotTooltips,
+    dot: Rc<RefCell<Option<DotHandler>>>,
 }
+
+type DotTooltips = Rc<RefCell<[String; 2]>>;
+
+/// Runs on a click in a conversation's dot strip: the conversation's key, and whether any of
+/// its messages here is unread.
+type DotHandler = Rc<dyn Fn(String, bool)>;
 
 impl Groups {
     pub(super) fn new() -> Self {
@@ -223,10 +234,12 @@ impl Groups {
             .autoselect(false)
             .can_unselect(true)
             .build();
+        let dot_tooltips: DotTooltips = Rc::default();
         let factory = gtk::SignalListItemFactory::new();
-        factory.connect_setup(|_, object| {
+        let setup_tooltips = dot_tooltips.clone();
+        factory.connect_setup(move |_, object| {
             if let Some(list_item) = object.downcast_ref::<gtk::ListItem>() {
-                list_item.set_child(Some(&row()));
+                list_item.set_child(Some(&row(&setup_tooltips)));
             }
         });
         let bind_day = day.clone();
@@ -297,6 +310,45 @@ impl Groups {
             .vexpand(true)
             .child(&view)
             .build();
+        let dot: Rc<RefCell<Option<DotHandler>>> = Rc::default();
+        // A plain click in a conversation's dot strip marks it and selects nothing.
+        let click = gtk::GestureClick::new();
+        click.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let (click_conversations, click_bound, click_dot) =
+            (conversations.clone(), bound.clone(), dot.clone());
+        click.connect_pressed(move |gesture, _, x, y| {
+            let state = gesture.current_event_state();
+            if !click_conversations.get()
+                || state.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK)
+            {
+                return;
+            }
+            let Some(view) = gesture.widget() else {
+                return;
+            };
+            let Some(row) = view
+                .pick(x, y, gtk::PickFlags::DEFAULT)
+                .and_then(|picked| conversation_ancestor(&picked))
+            else {
+                return;
+            };
+            let inside = view
+                .compute_point(&row, &graphene::Point::new(x as f32, y as f32))
+                .is_some_and(|point| in_conversation_strip(&row, f64::from(point.x())));
+            let holder = row.parent();
+            let group = click_bound
+                .borrow()
+                .iter()
+                .find(|list_item| list_item.child() == holder)
+                .and_then(|list_item| list_item.item().and_downcast::<glib::BoxedAnyObject>())
+                .map(|item| item.borrow::<SenderGroup>().clone());
+            let handler = click_dot.borrow().clone();
+            if let (true, Some(group), Some(handler)) = (inside, group, handler) {
+                gesture.set_state(gtk::EventSequenceState::Claimed);
+                handler(group.key, group.unread > 0);
+            }
+        });
+        view.add_controller(click);
         Self {
             scroller,
             view,
@@ -306,7 +358,54 @@ impl Groups {
             day,
             bound,
             conversations,
+            dot_tooltips,
+            dot,
         }
+    }
+
+    /// Runs `handler` on a click in a conversation's dot strip (issue #66).
+    pub(super) fn connect_dot(&self, handler: impl Fn(String, bool) + 'static) {
+        self.dot.replace(Some(Rc::new(handler)));
+    }
+
+    /// The conversation dot's tooltips: Mark as Read's and Mark as Unread's, with their keys.
+    pub(super) fn set_dot_tooltips(&self, read: String, unread: String) {
+        self.dot_tooltips.replace([read, unread]);
+    }
+
+    /// A conversation row's dot: what it shows (`unread`, `ring`, `none`), whether its strip is
+    /// under the pointer, and the strip's tooltip (the self-test).
+    #[cfg(feature = "test-hooks")]
+    pub(super) fn conversation_dot(&self, position: u32) -> Option<(&'static str, bool, String)> {
+        let row = self.conversation_row(position)?;
+        let dot = row.first_child()?;
+        let shows = if dot.opacity() == 0.0 {
+            "none"
+        } else if dot.has_css_class(DOT_RING) {
+            "ring"
+        } else {
+            "unread"
+        };
+        let [read, unread] = &*self.dot_tooltips.borrow();
+        let tooltip = if row.has_css_class("sw-unread") {
+            read
+        } else {
+            unread
+        };
+        Some((shows, dot.has_css_class(DOT_HOT), tooltip.clone()))
+    }
+
+    /// The conversation row of the group at `position`, while it is bound (the self-test).
+    #[cfg(feature = "test-hooks")]
+    pub(super) fn conversation_row(&self, position: u32) -> Option<gtk::Box> {
+        self.bound
+            .borrow()
+            .iter()
+            .find(|list_item| list_item.position() == position)
+            .and_then(|list_item| list_item.child())
+            .and_then(|holder| holder.last_child())
+            .and_downcast::<gtk::Box>()
+            .filter(|row| row.is_visible())
     }
 
     /// Shows the groups as conversations (issue #4), or as senders or domains.
@@ -621,12 +720,12 @@ impl Groups {
 
 /// A list item's child: the sender or domain look, then the conversation look; `bind` shows
 /// the one of the list's mode.
-fn row() -> gtk::Box {
+fn row(tooltips: &DotTooltips) -> gtk::Box {
     let holder = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .build();
     holder.append(&sender_row());
-    holder.append(&conversation_row());
+    holder.append(&conversation_row(tooltips));
     holder
 }
 
@@ -705,7 +804,7 @@ fn top_of(
 }
 
 /// A conversation's row (issue #4), as a message row looks (`row.rs`).
-fn conversation_row() -> gtk::Box {
+fn conversation_row(tooltips: &DotTooltips) -> gtk::Box {
     let line = |class: &str| {
         let label = gtk::Label::builder()
             .xalign(0.0)
@@ -789,12 +888,97 @@ fn conversation_row() -> gtk::Box {
     row.append(&avatar);
     row.append(&content);
     row.append(&indicators);
+    let motion = gtk::EventControllerMotion::new();
+    motion.connect_enter(glib::clone!(
+        #[weak]
+        row,
+        move |_, x, _| {
+            row.add_css_class(HOVERED);
+            show_conversation_dot(&row);
+            set_dot_hot(&row, in_conversation_strip(&row, x));
+        }
+    ));
+    motion.connect_motion(glib::clone!(
+        #[weak]
+        row,
+        move |_, x, _| set_dot_hot(&row, in_conversation_strip(&row, x))
+    ));
+    motion.connect_leave(glib::clone!(
+        #[weak]
+        row,
+        move |_| {
+            row.remove_css_class(HOVERED);
+            show_conversation_dot(&row);
+            set_dot_hot(&row, false);
+        }
+    ));
+    row.add_controller(motion);
+    row.set_has_tooltip(true);
+    let tooltips = tooltips.clone();
+    row.connect_query_tooltip(move |row, x, _, keyboard, tooltip| {
+        if keyboard || !in_conversation_strip(row, f64::from(x)) {
+            return false;
+        }
+        let [read, unread] = &*tooltips.borrow();
+        tooltip.set_text(Some(if row.has_css_class("sw-unread") {
+            read
+        } else {
+            unread
+        }));
+        true
+    });
     row
+}
+
+/// A conversation row under the pointer.
+const HOVERED: &str = "sw-row-hovered";
+
+/// The conversation row `widget` is in, if any.
+fn conversation_ancestor(widget: &gtk::Widget) -> Option<gtk::Box> {
+    let mut current = Some(widget.clone());
+    while let Some(widget) = current {
+        if widget.has_css_class("sw-conversation") {
+            return widget.downcast().ok();
+        }
+        current = widget.parent();
+    }
+    None
+}
+
+/// Whether `x`, in the conversation row's coordinates, is in its dot strip (`row.rs`).
+fn in_conversation_strip(row: &gtk::Box, x: f64) -> bool {
+    let Some(dot) = row.first_child() else {
+        return false;
+    };
+    let Some(avatar) = dot.next_sibling() else {
+        return false;
+    };
+    row.is_visible() && in_dot_strip(row.upcast_ref(), &dot, &avatar, x)
+}
+
+/// The dot shows while a message here is unread, and as a ring on a read conversation under
+/// the pointer, as on a message row.
+fn show_conversation_dot(row: &gtk::Box) {
+    let Some(dot) = row.first_child() else {
+        return;
+    };
+    let unread = row.has_css_class("sw-unread");
+    let ring = !unread && row.has_css_class(HOVERED);
+    let opacity = if unread || ring { 1.0 } else { 0.0 };
+    if dot.opacity() != opacity {
+        dot.set_opacity(opacity);
+    }
+    set_class(&dot, DOT_RING, ring);
+}
+
+fn set_dot_hot(row: &gtk::Box, hot: bool) {
+    if let Some(dot) = row.first_child() {
+        set_class(&dot, DOT_HOT, hot);
+    }
 }
 
 /// A conversation row's widgets, as `conversation_row` makes them.
 struct ConversationParts {
-    dot: gtk::Widget,
     avatar: gtk::Label,
     sender: gtk::Label,
     pin: gtk::Widget,
@@ -821,7 +1005,6 @@ fn conversation_parts(row: &gtk::Box) -> Option<ConversationParts> {
     let star = indicators.first_child()?;
     let clip = star.next_sibling()?;
     Some(ConversationParts {
-        dot,
         avatar: avatar.downcast().ok()?,
         sender: sender.downcast().ok()?,
         pin,
@@ -855,7 +1038,7 @@ fn bind_conversation(list_item: &gtk::ListItem, row: &gtk::Box, group: &SenderGr
         row.remove_css_class("sw-unread");
     }
     let shown = |widget: &gtk::Widget, on: bool| widget.set_opacity(if on { 1.0 } else { 0.0 });
-    shown(&parts.dot, unread);
+    show_conversation_dot(row);
     for tint in TINTS {
         parts.avatar.remove_css_class(tint);
     }

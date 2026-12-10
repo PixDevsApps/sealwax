@@ -138,6 +138,7 @@ type CountHandler = Rc<dyn Fn(u32)>;
 type QuickHandler = Rc<dyn Fn(ActionId, Target)>;
 type MenuHandler = Rc<dyn Fn(gdk::Rectangle)>;
 type GroupHandler = Rc<dyn Fn(Option<&SenderGroup>)>;
+type DotHandler = Rc<dyn Fn(String, bool)>;
 
 #[derive(Default)]
 struct Handlers {
@@ -150,6 +151,7 @@ struct Handlers {
     quick: RefCell<Vec<QuickHandler>>,
     menu: RefCell<Vec<MenuHandler>>,
     group: RefCell<Vec<GroupHandler>>,
+    conversation_dot: RefCell<Vec<DotHandler>>,
     reloaded: RefCell<Vec<Handler>>,
 }
 
@@ -544,6 +546,15 @@ impl MessageList {
                     list.open_selected();
                 } else {
                     list.open_group(key);
+                }
+            });
+        });
+        let weak = self.downgrade();
+        inner.groups.connect_dot(move |key, unread| {
+            Self::with(&weak, |list| {
+                let handlers = list.inner.handlers.conversation_dot.borrow().clone();
+                for handler in handlers {
+                    handler(key.clone(), unread);
                 }
             });
         });
@@ -1124,6 +1135,13 @@ impl MessageList {
     /// Reads the selected group's mail again from the store, for a command to act on all of it.
     pub async fn fresh_group_targets(&self) -> Option<Vec<Target>> {
         let key = self.selected_group()?.key;
+        let reply = self.group_mail_request(key)?;
+        reply.recv().await.ok().map(|mail| targets_of(&mail))
+    }
+
+    /// The mail of the group `key` in the view, read from the store, as a command on that
+    /// group takes it, selected or not.
+    pub async fn group_targets_of(&self, key: String) -> Option<Vec<Target>> {
         let reply = self.group_mail_request(key)?;
         reply.recv().await.ok().map(|mail| targets_of(&mail))
     }
@@ -2696,7 +2714,26 @@ impl MessageList {
 
     /// Shows the quick actions' keys in their tooltips (`keys.toml`).
     pub fn set_quick_tooltips(&self, tooltips: Vec<(ActionId, String)>) {
+        let tooltip = |id: ActionId| {
+            tooltips
+                .iter()
+                .find(|(candidate, _)| *candidate == id)
+                .map_or_else(|| id.title().to_owned(), |(_, text)| text.clone())
+        };
+        self.inner
+            .groups
+            .set_dot_tooltips(tooltip(ActionId::MarkRead), tooltip(ActionId::MarkUnread));
         self.inner.context.set_quick_tooltips(tooltips);
+    }
+
+    /// Runs `handler` on a click in a conversation's dot strip (issue #66): the conversation's
+    /// key, and whether any of its messages in the view is unread. Nothing is selected.
+    pub fn connect_conversation_dot(&self, handler: impl Fn(String, bool) + 'static) {
+        self.inner
+            .handlers
+            .conversation_dot
+            .borrow_mut()
+            .push(Rc::new(handler));
     }
 
     /// Runs `handler` when search results come or go (`None`: the folder shows again).
@@ -2819,6 +2856,18 @@ impl MessageList {
                 placeholder: row.is_placeholder(),
             })
             .collect()
+    }
+
+    /// The conversation row of the group at `position`, while the list shows conversations.
+    #[cfg(feature = "test-hooks")]
+    pub fn conversation_row_widget(&self, position: u32) -> Option<gtk::Box> {
+        self.inner.groups.conversation_row(position)
+    }
+
+    /// The conversation row's dot at `position`: what it shows, hot, its strip's tooltip.
+    #[cfg(feature = "test-hooks")]
+    pub fn conversation_dot(&self, position: u32) -> Option<(&'static str, bool, String)> {
+        self.inner.groups.conversation_dot(position)
     }
 
     /// The bound row at `position`.

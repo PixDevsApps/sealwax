@@ -16,6 +16,7 @@
 //! | `click-quick POS archive\|delete\|star` | Hovers a row and clicks its quick action |
 //! | `hover-dot POS` | Moves the pointer over a row's unread dot |
 //! | `click-dot POS [ctrl\|shift\|ctrl+shift]` | Clicks a row's unread dot with the primary button (issue #66) |
+//! | `hover-conversation-dot POS`, `click-conversation-dot POS` | The same on the conversation row at POS (Group by Conversation) |
 //! | `triage-account NAME KEY` | An account with a key, as `accounts.toml` lists one, and its six role folders (OpsQueued goes to it) |
 //! | `triage-mark-read-on-open true\|false` | Switches marking a message read when the reader shows it |
 //! | `triage-undo-window MS` | Shortens the undo window (the toast shows at least a second) |
@@ -38,6 +39,7 @@
 //! | `assert-row-check POS none\|true\|false` | A row's checkbox: hidden, ticked, not ticked |
 //! | `assert-row-quick POS BOOL` | Whether a row shows its quick actions |
 //! | `assert-row-dot POS shows\|hot\|tooltip VALUE` | A row's unread dot: what it shows (`unread`, `ring`, `none`), whether the pointer is over its strip, the strip's tooltip |
+//! | `assert-conversation-dot POS shows\|hot\|tooltip VALUE` | The same on the conversation row at POS |
 //! | `assert-move-to open\|shown\|selected VALUE` | The Move to… picker: open (BOOL), the folders shown (`A,B`), the folder Enter picks |
 //! | `assert-sidebar-menu closed\|enabled\|disabled [NAME]` | The sidebar's menu, and its item named NAME, else its first (Empty Trash on a `\Trash` folder, Mark Folder as Read on any other) |
 //! | `assert-action-log NAMES\|none` | The commands run since the last check, in order (`win.archive,win.star`) |
@@ -71,6 +73,8 @@ pub(super) const COMMANDS: &[(&str, usize, usize)] = &[
     ("click-quick", 2, 2),
     ("hover-dot", 1, 1),
     ("click-dot", 1, 2),
+    ("hover-conversation-dot", 1, 1),
+    ("click-conversation-dot", 1, 1),
     ("click", 1, 2),
     ("triage-account", 2, 2),
     ("triage-mark-read-on-open", 1, 1),
@@ -95,6 +99,7 @@ pub(super) const COMMANDS: &[(&str, usize, usize)] = &[
     ("assert-row-check", 2, 2),
     ("assert-row-quick", 2, 2),
     ("assert-row-dot", 3, 3),
+    ("assert-conversation-dot", 3, 3),
     ("assert-move-to", 2, 2),
     ("assert-sidebar-menu", 1, 2),
     ("assert-action-log", 1, 1),
@@ -223,6 +228,24 @@ pub(super) async fn step(harness: &Harness, command: &str, args: &[String]) -> S
                 harness.wait_until_settled().await;
                 Ok(())
             }
+        }
+        "hover-conversation-dot" | "click-conversation-dot" => {
+            let position = number(arg(0))? as u32;
+            let row = super::mail::list(harness)?
+                .conversation_row_widget(position)
+                .ok_or_else(|| format!("conversation row {position} isn't bound"))?;
+            let dot = row.first_child().ok_or("the row has no dot")?;
+            let (x, y) = centre(harness, &dot)?;
+            let watch = releases(harness);
+            if command == "hover-conversation-dot" {
+                broadway::hover(x, y).map_err(|error| error.to_string())?;
+                glib::timeout_future(Duration::from_millis(100)).await;
+            } else {
+                broadway::click(x, y, 0, 1).map_err(|error| error.to_string())?;
+                delivered(harness, watch, 1).await;
+            }
+            harness.wait_until_settled().await;
+            Ok(())
         }
         "click" => {
             let widget = harness.widget(arg(0))?;
@@ -453,6 +476,19 @@ async fn check(harness: &Harness, assertion: &str, args: &[String]) -> StepResul
                 "shows" => equal(&what, row.dot_state(), arg(2)),
                 "hot" => equal(&what, row.dot_hot(), boolean(arg(2))?),
                 "tooltip" => equal(&what, row.dot_tooltip().as_str(), arg(2)),
+                other => Err(format!("use shows, hot or tooltip, not {other}")),
+            }
+        }
+        "assert-conversation-dot" => {
+            let position = number(arg(0))? as u32;
+            let (shows, hot, tooltip) = super::mail::list(harness)?
+                .conversation_dot(position)
+                .ok_or_else(|| format!("conversation row {position} isn't bound"))?;
+            let what = format!("conversation {}'s dot", arg(0));
+            match arg(1) {
+                "shows" => equal(&what, shows, arg(2)),
+                "hot" => equal(&what, hot, boolean(arg(2))?),
+                "tooltip" => equal(&what, tooltip.as_str(), arg(2)),
                 other => Err(format!("use shows, hot or tooltip, not {other}")),
             }
         }

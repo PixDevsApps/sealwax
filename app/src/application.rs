@@ -1654,6 +1654,12 @@ impl AppState {
                 state.triage_targets(id, vec![target]);
             }
         });
+        let weak = Rc::downgrade(self);
+        list.connect_conversation_dot(move |key, unread| {
+            if let Some(state) = weak.upgrade() {
+                state.conversation_dot(key, unread);
+            }
+        });
         let (applies, activate) = (Rc::downgrade(self), Rc::downgrade(self));
         window.sidebar().connect_mark_read(
             move |key| {
@@ -1899,10 +1905,7 @@ impl AppState {
             _ => return,
         };
         if matches!(action, Triage::Read(_)) {
-            self.read_on_leave
-                .borrow_mut()
-                .1
-                .retain(|pending| targets.iter().all(|target| target.id != pending.id));
+            self.forget_read_on_leave(&targets);
         }
         let conversation = list.selected_conversation().is_some();
         advance(&list, &targets);
@@ -1911,6 +1914,44 @@ impl AppState {
         } else {
             triage.queue(action, targets, Origin::User);
         }
+    }
+
+    /// A message marked read or unread by hand isn't marked read again when it leaves the
+    /// reader.
+    fn forget_read_on_leave(&self, targets: &[Target]) {
+        self.read_on_leave
+            .borrow_mut()
+            .1
+            .retain(|pending| targets.iter().all(|target| target.id != pending.id));
+    }
+
+    /// A click on a conversation's dot (issue #66): Mark as Read on all of its messages in the
+    /// view while one is unread, else Mark as Unread, as the command does on the selected
+    /// conversation, without selecting it.
+    fn conversation_dot(self: &Rc<Self>, key: String, unread: bool) {
+        let Some(list) = self.list() else {
+            return;
+        };
+        self.mark_started();
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let targets = list.group_targets_of(key.clone()).await;
+            let Some(state) = weak.upgrade() else {
+                return;
+            };
+            let (Some(triage), Some(targets)) = (state.triage(), targets) else {
+                state.show_notice(&Notice::plain(tr!("app-conversation-not-loaded")), true);
+                return;
+            };
+            if targets.is_empty() {
+                return;
+            }
+            state.forget_read_on_leave(&targets);
+            if list.selected_conversation().is_some_and(|group| group.key == key) {
+                list.advance_group();
+            }
+            triage.queue_conversation(Triage::Read(unread), targets);
+        });
     }
 
     /// Move to…: the picker over the account's folders; insensitive across accounts.

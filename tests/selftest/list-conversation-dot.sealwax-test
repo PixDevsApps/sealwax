@@ -1,0 +1,67 @@
+# Issue #66 in Group by Conversation: a click in a conversation row's dot strip marks all of
+# its messages here read, as Mark as Read does on the selected conversation (its toast, its
+# Undo), or unread when none is unread, with real clicks through Broadway; it selects nothing.
+# A read conversation under the pointer shows the dot as a ring, and the strip's tooltip says
+# what a click does. On the selected conversation, marked unread from its dot, the reader
+# doesn't mark it read again.
+# Every message is fictional (app/src/reader/samples.rs).
+# Run: tools/headless.sh 23 target/debug/sealwax-selftest --self-test tests/selftest/list-conversation-dot.sealwax-test
+
+desktop tiling
+resize 1440 900
+mail-account Personal
+mail-add inbox 3d "A message on its own" read
+conversation-add trip
+# Five of trip's six messages are in the Inbox (trip-5 and trip-6 unread); trip-3, the user's
+# reply, is in Sent.
+action win.group-by-conversation
+assert-list-groups 2
+assert-list-conversation 0 trip-6 6 2 unstarred
+assert-list-conversation 1 "A message on its own" 1 0
+assert-reader-page empty
+
+# An unread conversation's dot: Mark as Read on its strip; a click marks its messages here
+# read and selects nothing.
+assert-conversation-dot 0 shows unread
+hover-conversation-dot 0
+assert-conversation-dot 0 hot true
+assert-conversation-dot 0 tooltip "Mark as Read (Shift+I)"
+click-conversation-dot 0
+wait-until assert-list-conversation 0 trip-6 6 0
+assert-reader-page empty
+assert-list-groups 2
+assert-toast "Marked 5 messages of the conversation as read"
+toast-undo
+wait-until assert-list-conversation 0 trip-6 6 2
+click-conversation-dot 0
+wait-until assert-list-conversation 0 trip-6 6 0
+
+# Read now, under the pointer: a ring, Mark as Unread; a click marks its messages here unread.
+wait-until assert-conversation-dot 0 shows ring
+assert-conversation-dot 0 tooltip "Mark as Unread (Shift+U)"
+click-conversation-dot 0
+wait-until assert-list-conversation 0 trip-6 6 5
+assert-toast "Marked 5 messages of the conversation as unread"
+assert-reader-page empty
+
+# A read conversation shows no dot until the pointer is over its row.
+assert-conversation-dot 1 shows none
+hover-conversation-dot 1
+assert-conversation-dot 1 shows ring
+assert-conversation-dot 0 hot false
+
+# The selected conversation, shown and so marked read, marked unread from its dot: it stays
+# unread and selected.
+list-select-group 1
+wait-until assert-reader-page message
+wait-until assert-label reader-subject "A message on its own"
+click-conversation-dot 1
+wait-until assert-list-conversation 1 "A message on its own" 1 1
+sleep 1500
+assert-list-conversation 1 "A message on its own" 1 1
+assert-label reader-subject "A message on its own"
+
+# Don't Group: message rows again, their own dots.
+action win.dont-group
+wait-until assert-list-count 6
+assert-labelled

@@ -483,7 +483,7 @@ impl MessageRow {
             return;
         }
         if let Some(parts) = self.imp().parts.get() {
-            set_class(&parts.dot, "sw-unread-dot-hot", hovered);
+            set_class(&parts.dot, DOT_HOT, hovered);
         }
     }
 
@@ -497,19 +497,12 @@ impl MessageRow {
         if self.is_placeholder() {
             return false;
         }
-        let Some(dot) = parts.dot.compute_bounds(self) else {
-            return false;
-        };
         let next: &gtk::Widget = if parts.check.is_visible() {
             parts.check.upcast_ref()
         } else {
             parts.avatar.upcast_ref()
         };
-        let dot_end = f64::from(dot.x() + dot.width());
-        let end = next
-            .compute_bounds(self)
-            .map_or(dot_end, |bounds| (dot_end + f64::from(bounds.x())) / 2.0);
-        x < end
+        in_dot_strip(self.upcast_ref(), parts.dot.upcast_ref(), next, x)
     }
 
     /// What a click on the dot does: Mark as Read on an unread message, else Mark as Unread.
@@ -530,7 +523,7 @@ impl MessageRow {
         let unread = self.imp().unread.get();
         let ring = !unread && self.imp().hovered.get() && !self.is_placeholder();
         set_opacity(&parts.dot, unread || ring);
-        set_class(&parts.dot, "sw-unread-dot-ring", ring);
+        set_class(&parts.dot, DOT_RING, ring);
     }
 
     /// A click in the dot's strip: marks the row's message read, or unread when it is read.
@@ -635,7 +628,7 @@ impl MessageRow {
         };
         if parts.dot.opacity() == 0.0 {
             "none"
-        } else if parts.dot.has_css_class("sw-unread-dot-ring") {
+        } else if parts.dot.has_css_class(DOT_RING) {
             "ring"
         } else {
             "unread"
@@ -920,7 +913,31 @@ fn set_opacity(widget: &impl IsA<gtk::Widget>, shown: bool) {
     }
 }
 
-fn set_class(widget: &impl IsA<gtk::Widget>, class: &str, on: bool) {
+/// The dot of a read row under the pointer: a ring (issue #66).
+pub(super) const DOT_RING: &str = "sw-unread-dot-ring";
+/// The dot whose strip is under the pointer: a halo (issue #66).
+pub(super) const DOT_HOT: &str = "sw-unread-dot-hot";
+
+/// Whether `x`, in `row`'s coordinates, is in the strip at the row's start that a click marks
+/// read or unread (issue #66): from the row's edge to halfway between `dot` and `next`, the
+/// widget after it (the avatar, or the checkbox in its place).
+pub(super) fn in_dot_strip(
+    row: &gtk::Widget,
+    dot: &gtk::Widget,
+    next: &gtk::Widget,
+    x: f64,
+) -> bool {
+    let Some(bounds) = dot.compute_bounds(row) else {
+        return false;
+    };
+    let dot_end = f64::from(bounds.x() + bounds.width());
+    let end = next
+        .compute_bounds(row)
+        .map_or(dot_end, |next| (dot_end + f64::from(next.x())) / 2.0);
+    x < end
+}
+
+pub(super) fn set_class(widget: &impl IsA<gtk::Widget>, class: &str, on: bool) {
     if widget.has_css_class(class) != on {
         if on {
             widget.add_css_class(class);
