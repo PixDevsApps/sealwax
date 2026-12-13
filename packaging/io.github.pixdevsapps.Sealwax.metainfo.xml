@@ -104,6 +104,12 @@
   </screenshots>
 
   <releases>
+    <release version="1.7.5" date="2026-12-13" type="stable">
+      <url type="details">https://github.com/PixDevsApps/sealwax/releases/tag/v1.7.5</url>
+      <description>
+        <p>Group by Sender now shows the same avatar as the sender's messages. Group by Domain shows a coloured avatar with the domain's initials.</p>
+      </description>
+    </release>
     <release version="1.7.4" date="2026-12-10" type="stable">
       <url type="details">https://github.com/PixDevsApps/sealwax/releases/tag/v1.7.4</url>
       <description>
