@@ -81,6 +81,24 @@ Each milestone's exit criteria are the acceptance list. Results go here as dated
 
 ## Results
 
+### 1.7.5 — 2026-12-13
+
+This machine runs rustc 1.100.0, GTK 4.24.2 and WebKitGTK 2.54.3. Version `d1ec868`, tagged `v1.7.5`, ships the sender and domain group avatars from `7ee3af2` ([issue #66](https://github.com/PixDevsApps/sealwax/issues/66)).
+
+| Check | Result | Verdict |
+| --- | --- | --- |
+| `bash tools/ci.sh --ui` with `LC_ALL=C.UTF-8`, `SEALWAX_CI_DISPLAY=93`, a private `XDG_RUNTIME_DIR` and `CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$PWD/tools/headless.sh 91"` | 1,640 passed, 0 failed, 93 ignored, 0 filtered. All 110 scripts passed, 10,324 of 10,324 steps. The hostile suite reported `production_failures=[] cases=60 dns=production=0 control=11 glib_criticals=0`. See interruptions below. | Pass across runs |
+| `list-senders` and the domain initials unit test | 135 of 135 steps, including initials and one tint on two sender and three domain rows. Checked the sender screenshot. The unit test passed for single and multiple words, non-ASCII letters and missing labels. | Pass |
+| `python3 tools/flatpak-cargo-sources.py --check` and `appstreamcli validate --no-net` | Sources current, metainfo valid (one pedantic notice). Both lock files changed only for Sealwax crates. | Pass |
+| `python3 tools/release.py build` on `v1.7.5` | Exit 0. The package tests passed 1,324 with 0 failed and 93 ignored. After normalising the two local paths in the build metadata, all installed files matched the build byte for byte. Final package SHA-256 starts with `5d91c2bc`. | Pass |
+| `bash tools/install-test.sh` in fresh `archlinux:base` containers, self-test from the release tree | First frame and 16 of 16 steps both before and after repackaging. Final run in `.local/install-test/20261213-210816`. | Pass |
+| `python3 tools/flatpak.py build` and `site` (flatpak-builder 1.4.12) | Valid metainfo and desktop file. The app was 27,768,360 bytes. Commit `985e39a7…` follows `f355252e…`. Verified the signature with the public key from 1.7.4's Flatpak reference and ran `ostree fsck` successfully. | Pass |
+| [GitHub release v1.7.5](https://github.com/PixDevsApps/sealwax/releases/tag/v1.7.5) via `python3 tools/release.py github` | Latest release. All six files from `releases/latest/download` matched the local files byte for byte, including the Flatpak reference. All four entries in `SHA256SUMS` verified. | Pass |
+| `python3 tools/flatpak.py publish` to `sealwax-flatpak` (`841c22b`) | GitHub Pages served the matching summary, index, signatures, commit, Flatpak reference and landing page. | Pass |
+| Live window on this machine | Headless checks only. | Not verified |
+
+The first CI run stopped with a SIGSEGV in `webkit_checks` without a display. Reproduced in isolation without a runtime directory. It passed with the private directory and Broadway wrapper above. The second run received SIGTERM at `triage-read` after 99 scripts. Verified the completed names against the ordered CI list, then ran the remaining 11 scripts from `triage-read` and the hostile suite using the same CI commands on the unchanged tree.
+
 ### 1.7.4 — 2026-12-10
 
 This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3). The change since 1.7.3: the unread dot in Group by Conversation (`b1c45fc`; its checks below). Version commit `90087e4`, tagged `v1.7.4`.
