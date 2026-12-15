@@ -1,6 +1,7 @@
 //! The private folder a backup is prepared in, inside Sealwax's data folder so that it has the
 //! data's file system and permissions, and what both directions ask of that file system.
 
+use super::place;
 use crate::store::StoreError;
 use crate::xdg::{SealwaxDirs, ensure_private_dir};
 use std::ffi::CString;
@@ -12,14 +13,14 @@ use std::path::{Path, PathBuf};
 /// A folder of its own, emptied when taken and removed when dropped.
 pub(super) struct Staging {
     pub(super) dir: PathBuf,
-    /// The data folder's lock, which says that one backup is made or read. A crash lets go of
-    /// it.
-    _lock: File,
+    lock: File,
+    /// The folder outlives this.
+    kept: bool,
 }
 
 #[derive(Debug)]
 pub(super) enum StagingError {
-    /// Another backup is being made or read.
+    /// Another backup is being made or read, or one waits to be moved into place.
     Busy,
     Io(io::Error),
 }
@@ -30,22 +31,43 @@ impl From<io::Error> for StagingError {
     }
 }
 
+/// The lock of the data folder `data`, which says that one backup is made, read or moved into
+/// place. A crash lets go of it.
+pub(super) fn lock(data: &Path) -> Result<File, StagingError> {
+    let lock = File::open(data)?;
+    match lock.try_lock() {
+        Ok(()) => Ok(lock),
+        Err(TryLockError::WouldBlock) => Err(StagingError::Busy),
+        Err(TryLockError::Error(error)) => Err(error.into()),
+    }
+}
+
 impl Staging {
     pub(super) fn new(dirs: &SealwaxDirs, name: &str) -> Result<Staging, StagingError> {
         ensure_private_dir(&dirs.data)?;
-        let lock = File::open(&dirs.data)?;
-        match lock.try_lock() {
-            Ok(()) => {}
-            Err(TryLockError::WouldBlock) => return Err(StagingError::Busy),
-            Err(TryLockError::Error(error)) => return Err(error.into()),
+        let lock = lock(&dirs.data)?;
+        let dir = dirs.data.join(name);
+        if place::is_marked(&dir) {
+            return Err(StagingError::Busy);
         }
         let staging = Staging {
-            dir: dirs.data.join(name),
-            _lock: lock,
+            dir,
+            lock,
+            kept: false,
         };
         staging.remove()?;
         ensure_private_dir(&staging.dir)?;
         Ok(staging)
+    }
+
+    /// The same lock once more, which lasts until both are dropped.
+    pub(super) fn lock(&self) -> io::Result<File> {
+        self.lock.try_clone()
+    }
+
+    /// Leaves the folder where it is.
+    pub(super) fn keep(&mut self) {
+        self.kept = true;
     }
 
     /// Removes the folder, when its space is needed before the lock can go.
@@ -59,7 +81,9 @@ impl Staging {
 
 impl Drop for Staging {
     fn drop(&mut self) {
-        if let Err(error) = self.remove() {
+        if !self.kept
+            && let Err(error) = self.remove()
+        {
             tracing::warn!(%error, "a backup's private folder couldn't be removed");
         }
     }

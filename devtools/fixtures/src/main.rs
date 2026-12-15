@@ -43,6 +43,7 @@ const USAGE: &str = "usage:
   sealwax-fixtures remove-account --store PATH [--blobs DIR] [--account NAME]
   sealwax-fixtures export-backup --root DIR --out FILE [--passphrase TEXT] [--cancel-after MS]
   sealwax-fixtures restore-backup --root DIR --file FILE [--passphrase TEXT] [--cancel-after MS]
+                                  [--place now|start]
 
 The blob store defaults to `blobs` next to the store file. Messages are numbered newest first,
 the order of a first sync. `bench-unified` measures All Inboxes over several accounts, each
@@ -55,7 +56,8 @@ Conversation on the INBOX, read-only. `bench-search` times search and Rebuild Se
 indexes an earlier build's store again once (schema v10); `--date-keyed yes` adds S3's date-keyed
 table to compare, so run it on a copy. `export-backup` makes a backup (ADR-036) of the store at
 DIR/data/sealwax/store.sqlite and reads it back. `restore-backup` rebuilds one in
-DIR/data/sealwax/restore as a restore does, and removes it again.";
+DIR/data/sealwax/restore as a restore does, and removes it again; `--place now` moves it into the place
+of an empty profile, `--place start` leaves that to the next start of Sealwax.";
 
 /// What both of them use without `--passphrase`.
 const BACKUP_PASSPHRASE: &str = "fictional fixture mail";
@@ -300,6 +302,12 @@ fn main() -> Result<()> {
             args.path("file")?,
             args.get("passphrase").unwrap_or(BACKUP_PASSPHRASE),
             args.cancel_after()?,
+            match args.get("place") {
+                None => backup::Place::Never,
+                Some("now") => backup::Place::Now,
+                Some("start") => backup::Place::Start,
+                Some(other) => bail!("--place: now or start, not {other}"),
+            },
         ),
         "remove-account" => {
             let store = args.path("store")?;

@@ -16,6 +16,7 @@ pub mod imap;
 pub mod net;
 pub mod oauth;
 pub mod pop3;
+pub(crate) mod restored;
 pub mod secrets;
 pub mod service;
 pub mod smtp;

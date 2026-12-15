@@ -2,6 +2,9 @@
 //! mail that is missing or damaged, settings with mistakes and with commands, files nobody's
 //! Sealwax made, cancelling, and that nothing but the private folder is ever written.
 
+#[path = "restore/place.rs"]
+mod place;
+
 use sealwax_domain::account::AccountKey;
 use sealwax_domain::backup::{
     EntryPath, FORMAT, Manifest, ManifestAccount, SettingsFile, SignaturePath,

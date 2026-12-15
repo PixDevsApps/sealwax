@@ -16,14 +16,14 @@ use crate::imap::Stop;
 use crate::net::Trust;
 use crate::net::testing::{Peer, bind, test_ca};
 use crate::secrets::{SecretKind, SecretStore};
-use crate::service::bodies;
+use crate::service::{self, bodies};
 use crate::service::{EngineConfig, SecretBackend, SignInOptions, SyncConfig};
 use base64::Engine as _;
 use sealwax_domain::account::{AccountKey, Endpoint, Identity, Security};
 use sealwax_domain::compose::{Draft, ReplyKind, ids, reply};
 use sealwax_domain::model::{Address, FolderRole, MessageId};
 use sealwax_domain::triage::Triage;
-use sealwax_infrastructure::accounts::AccountPaths;
+use sealwax_infrastructure::accounts::{AccountPaths, Pending, PendingOp};
 use sealwax_infrastructure::blobs::BlobStore;
 use sealwax_infrastructure::store::{
     BodyState, NewAccount, Pop3Download, QueueTriage, SaveDraft, SendQueued, Store, StoreOptions,
@@ -551,6 +551,21 @@ fn a_status_header_with_r_marks_a_message_read() {
 /// M9 (F15): an actor that panics (here at two logins in a row) shows the account offline and
 /// is started again after the backoff; it then downloads, sends nothing twice and stops for
 /// good when stopped.
+/// A restored account's old password (ADR-036): the engine's own way to it finds none.
+#[tokio::test]
+async fn a_restored_accounts_old_password_is_never_used() {
+    let harness = harness(Pop3Policy::default(), quick(), None, Fake::default()).await;
+    let (shared, settings) = (&harness.shared, &harness.settings);
+    assert!(service::password(shared, settings).await.is_ok());
+    let journal = Pending::new(shared.paths.pending.clone());
+    journal.begin(PendingOp::Restored, &settings.key).unwrap();
+    assert!(matches!(
+        service::password(shared, settings).await,
+        Err(LoginFailure::WrongPassword)
+    ));
+    assert!(journal.list().unwrap().is_empty());
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_panic_starts_the_actor_again_after_the_backoff() {
     let fake = Fake::with(1..=2);

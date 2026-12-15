@@ -65,7 +65,7 @@ target/release/sealwax-fixtures export-backup --root DIR --out FILE   # the stor
 
 `bench-search` (M7) times the first 50 results of 38 query shapes cold and warm, a word typed a key at a time, the index's size, schema v10's pass when the store comes from an earlier build, Rebuild Search Index with flag changes and searches beside it, and optionally (`--date-keyed yes`) S3's date-keyed table to compare; run it on a copy, since it migrates and rebuilds.
 
-`export-backup` (ADR-036) times a backup of a fictional store and reads it back; `--cancel-after MS` times a cancel instead. `restore-backup` rebuilds one in the profile's private folder as a restore does, times it and removes it again.
+`export-backup` (ADR-036) times a backup of a fictional store and reads it back; `--cancel-after MS` times a cancel instead. `restore-backup` rebuilds one in the profile's private folder as a restore does, times it and removes it again; `--place now` moves it into the place of an empty profile, and `--place start` leaves that to the next start of Sealwax.
 
 Always give `--store` a scratch path; the app's own store is `SealwaxDirs::from_env().store_file()`. The store links the system SQLite and refuses one older than 3.45.3 (the oldest rusqlite 0.43 builds against) or without FTS5 and `contentless_delete`.
 

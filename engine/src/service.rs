@@ -7,8 +7,9 @@
 //! `accounts.toml`, the keyring entries or an account's store rows runs in one lane, one job at
 //! a time, so an add never races a removal or a reconcile; a re-sign-in's refresh token and a
 //! new password (ML-048), each checked on the servers beside the lane, are stored there too.
-//! The only other keyring write is an account's sync storing a rotated refresh token, and the
-//! lane stops that actor before it removes the account or replaces its token.
+//! The other keyring writes are an account's sync storing a rotated refresh token (the lane stops
+//! that actor before it removes the account or replaces its token) and the deletion of a restored
+//! account's old secrets, which comes before any use of them (`crate::restored`).
 
 use crate::accounts::{Accounts, secret_label};
 use crate::api::{
@@ -19,6 +20,7 @@ use crate::autoconfig::{self, DetectOptions};
 use crate::imap::{self, Credentials, ImapError, Stop};
 use crate::net::{self, Trust};
 use crate::oauth::{self, AccessToken, AccessTokens, Identity};
+use crate::restored::Guarded;
 use crate::secrets::{MemoryStore, Secret, SecretKind, SecretStore, Secrets};
 use crate::smtp;
 use crate::verify::verify;
@@ -29,7 +31,7 @@ use sealwax_domain::account::{
 };
 use sealwax_domain::autoconfig::{address_domain, presets};
 use sealwax_domain::model::{AccountId, FolderId};
-use sealwax_infrastructure::accounts::{self as files, AccountPaths};
+use sealwax_infrastructure::accounts::{self as files, AccountPaths, Pending};
 use sealwax_infrastructure::blobs::BlobStore;
 use sealwax_infrastructure::pgp::Gpg;
 use sealwax_infrastructure::store::Store;
@@ -203,7 +205,7 @@ struct Shared {
     paths: AccountPaths,
     trust: Trust,
     backend: SecretBackend,
-    secrets: OnceCell<Secrets>,
+    secrets: OnceCell<Guarded<Secrets>>,
     detect: DetectOptions,
     sign_in: SignInOptions,
     /// The client ID in use and its client, built on first use (so the engine's start makes no
@@ -253,19 +255,22 @@ impl Shared {
 
     /// The keyring, opened on first use so it never delays a lookup or the first frame. When
     /// no Secret Service answers, secrets stay in memory and the app hears it once (ML-048).
-    async fn secrets(&self) -> &Secrets {
+    async fn secrets(&self) -> &Guarded<Secrets> {
         self.secrets
             .get_or_init(|| async {
-                match self.backend {
+                let secrets = match self.backend {
                     SecretBackend::Keyring => {
                         let secrets = Secrets::open(&self.application).await;
                         if !secrets.is_persistent() {
                             self.send(Event::KeyringUnavailable);
+                            // It may be there next time, with whatever it holds.
+                            return Guarded::unguarded(secrets);
                         }
                         secrets
                     }
                     SecretBackend::Memory => Secrets::Memory(MemoryStore::default()),
-                }
+                };
+                Guarded::new(secrets, Pending::new(self.paths.pending.clone()))
             })
             .await
     }
@@ -886,6 +891,7 @@ async fn lane(shared: Arc<Shared>, jobs: async_channel::Receiver<Job>) {
         tracing::warn!(%error, "an interrupted account operation is still pending");
     }
     let mut listed: Vec<AccountKey> = Vec::new();
+    shared.secrets().await.forget_old().await;
     while let Ok(job) = jobs.recv().await {
         match job {
             Job::Accounts(list) => {
@@ -1368,7 +1374,7 @@ async fn check_servers(
 /// A re-sign-in's refresh token replaces the account's, and its access token is kept.
 async fn store_sign_in(
     shared: &Shared,
-    accounts: &Accounts<'_, Secrets>,
+    accounts: &Accounts<'_, Guarded<Secrets>>,
     settings: &AccountSettings,
     kept: Kept,
 ) -> Result<String, LoginError> {
@@ -1444,7 +1450,7 @@ async fn check_password(
 /// while it was checked.
 async fn store_password(
     shared: &Shared,
-    accounts: &Accounts<'_, Secrets>,
+    accounts: &Accounts<'_, Guarded<Secrets>>,
     settings: &AccountSettings,
     password: &Password,
 ) -> Result<(), LoginError> {

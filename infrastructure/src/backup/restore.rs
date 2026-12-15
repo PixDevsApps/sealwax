@@ -88,11 +88,12 @@ pub struct Unusable {
     pub errors: Vec<FileError>,
 }
 
-/// A new profile in its private folder. Dropping it removes the folder, which takes a moment
+/// A new profile in its private folder, until [`Prepared::make_ready`]. Dropping it removes the folder, which takes a moment
 /// with much mail, and lets the next backup be made or read.
 pub struct Prepared {
     pub review: Review,
-    staging: Staging,
+    pub(super) dirs: SealwaxDirs,
+    pub(super) staging: Staging,
     /// `config.toml` as it was, when its Open With commands were switched off.
     config: Option<Vec<u8>>,
 }
@@ -123,7 +124,7 @@ impl Prepared {
 pub enum RestoreError {
     #[error("cancelled")]
     Cancelled,
-    /// Or one is being made.
+    /// Or one is being made, or waits for the next start.
     #[error("another backup is being read")]
     Busy,
     /// `needed` is about what it takes in Sealwax's data folder.
@@ -304,6 +305,7 @@ fn restore(
     );
     Ok(Prepared {
         review,
+        dirs: request.dirs.clone(),
         staging,
         config,
     })

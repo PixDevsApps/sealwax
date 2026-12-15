@@ -1,10 +1,12 @@
 //! `export-backup`: a backup of a fictional store (ADR-036), timed and read back whole.
-//! `restore-backup`: one rebuilt as a restore does it, timed, and removed again.
+//! `restore-backup`: one rebuilt as a restore does it, timed, and
+//! removed again or moved into place.
 
 use crate::stats::ms;
 use anyhow::{Context, Result, bail};
 use sealwax_infrastructure::backup::archive::ArchiveReader;
 use sealwax_infrastructure::backup::export::{self, ExportError, Progress, Request};
+use sealwax_infrastructure::backup::place;
 use sealwax_infrastructure::backup::restore::{self, RestoreError};
 use sealwax_infrastructure::backup::seal::{self, Passphrase};
 use sealwax_infrastructure::blobs::BlobStore;
@@ -92,13 +94,25 @@ fn cancel_later(cancel: &Cancel, after: Option<Duration>) -> Option<Timer> {
     })
 }
 
+/// What becomes of a backup that was read.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// It is removed.
+    Never,
+    /// It is moved into the empty profile's place.
+    Now,
+    /// The next start of Sealwax does that.
+    Start,
+}
+
 /// Reads the backup `file` into the private folder of the profile in `root`, says what it holds
-/// and removes it again. With `cancel_after` it says how long stopping took instead.
+/// and removes it again, or puts it where `place` says. With `cancel_after` it says how long stopping took instead.
 pub fn restore_backup(
     root: &Path,
     file: PathBuf,
     passphrase: &str,
     cancel_after: Option<Duration>,
+    place: Place,
 ) -> Result<()> {
     let request = restore::Request {
         dirs: SealwaxDirs::under(root),
@@ -116,7 +130,7 @@ pub fn restore_backup(
         restore::Progress::Checking => checking = Some(started.elapsed()),
     });
     let ended = Instant::now();
-    let prepared = match (result, timer) {
+    let mut prepared = match (result, timer) {
         (Err(RestoreError::Cancelled), Some(timer)) => {
             let asked = timer.join().ok().context("the timer failed")?;
             println!("cancelled; stopped after {:.0} ms", ms(ended - asked));
@@ -144,6 +158,17 @@ pub fn restore_backup(
         ms(total)
     );
     let started = Instant::now();
+    if place != Place::Never {
+        let waiting = prepared.make_ready()?;
+        println!("made ready in {:.0} ms", ms(started.elapsed()));
+        drop((prepared, waiting));
+        if place == Place::Now {
+            let started = Instant::now();
+            let placed = place::finish(&request.dirs)?;
+            println!("{placed:?} in {:.0} ms", ms(started.elapsed()));
+        }
+        return Ok(());
+    }
     drop(prepared);
     println!("removed in {:.0} ms", ms(started.elapsed()));
     Ok(())

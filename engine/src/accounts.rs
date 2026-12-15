@@ -89,6 +89,19 @@ impl<S: SecretStore> Accounts<'_, S> {
         })
     }
 
+    /// What the journal has for `key`: a restored account's old secrets may still be there when
+    /// it is removed.
+    async fn journalled(&self, key: &AccountKey) -> Result<Option<PendingOp>, AccountError> {
+        let pending = self.pending();
+        let entries = blocking(move || pending.list()).await?.map_err(|error| {
+            tracing::warn!(%error, "the account journal could not be read");
+            AccountError::SettingsFile
+        })?;
+        Ok(entries
+            .into_iter()
+            .find_map(|(op, known)| (&known == key).then_some(op)))
+    }
+
     async fn listed(&self) -> Result<Vec<AccountSettings>, AccountsFileError> {
         let path = self.paths.settings.clone();
         blocking(move || files::read(&path))
@@ -231,11 +244,12 @@ impl<S: SecretStore> Accounts<'_, S> {
         if !in_file && !in_store {
             return Err(AccountError::Missing);
         }
+        let before = self.journalled(key).await?;
         self.journal(Some(PendingOp::Remove), key).await?;
         // Until the entry is out of the file nothing has changed: a failure there ends the
         // removal instead of leaving it journalled for a later start.
         if let Err(error) = self.remove_entry(key).await {
-            let _ = self.journal(None, key).await;
+            let _ = self.journal(before, key).await;
             return Err(error);
         }
         self.finish_removal(key).await
@@ -336,6 +350,8 @@ impl<S: SecretStore> Accounts<'_, S> {
                     Err(error) => Err(file_error(error)),
                 },
                 PendingOp::Remove => self.finish_removal(&key).await,
+                // `restored::Guarded`, which every read of a secret goes through, finishes it.
+                PendingOp::Restored => Ok(()),
             };
             if let Err(error) = outcome {
                 tracing::warn!(%error, "an interrupted account operation stays journalled");
@@ -669,6 +685,25 @@ mod tests {
         taken.key = files::read(&bench.paths.settings).unwrap()[0].key.clone();
         let (key, _) = run(accounts.add(taken.clone(), &password())).unwrap();
         assert_ne!(key, taken.key, "a taken key is replaced");
+    }
+
+    #[test]
+    fn a_restored_account_that_cant_be_removed_stays_restored() {
+        let bench = Bench::new();
+        let accounts = bench.accounts();
+        let (key, _) = run(accounts.add(settings("ada@example.test"), &password())).unwrap();
+        let journal = Pending::new(bench.paths.pending.clone());
+        journal.begin(PendingOp::Restored, &key).unwrap();
+        run(accounts.recover()).unwrap();
+        let good = bench.file();
+        fs::write(&bench.paths.settings, format!("{good}[[account]\n")).unwrap();
+        assert_eq!(run(accounts.remove(&key)), Err(AccountError::SettingsFile));
+        assert_eq!(bench.journal(), [(PendingOp::Restored, key.clone())]);
+
+        fs::write(&bench.paths.settings, good).unwrap();
+        run(accounts.remove(&key)).unwrap();
+        assert!(bench.journal().is_empty());
+        assert!(!run(bench.secrets.has(&key)));
     }
 
     #[test]

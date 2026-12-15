@@ -44,6 +44,14 @@ pub fn main() -> glib::ExitCode {
     if let Some(script) = &parsed.self_test {
         crate::selftest::pin_language(script);
     }
+    // Before anything reads the profile. A self-test has one of its own.
+    #[cfg(feature = "test-hooks")]
+    let own_profile = parsed.self_test.is_some();
+    #[cfg(not(feature = "test-hooks"))]
+    let own_profile = false;
+    if !own_profile && !finish_restore() {
+        return glib::ExitCode::FAILURE;
+    }
     // Before the first thread and before GTK reads `LANGUAGE`.
     let language = language::start();
     tracing::debug!(language = language.tag(), "language");
@@ -70,6 +78,20 @@ pub fn main() -> glib::ExitCode {
         tracing::debug!(?outcome, "command line");
     }
     application::run(config, started)
+}
+
+/// Puts a restored profile that waits for this start into place (ADR-036); false when Sealwax
+/// must not open the profile, because it may be half moved. The next start goes on from there.
+fn finish_restore() -> bool {
+    let dirs = sealwax_infrastructure::xdg::SealwaxDirs::named(config::DIR_NAME);
+    match sealwax_infrastructure::backup::place::finish(&dirs) {
+        Ok(_) => true,
+        Err(error) => {
+            tracing::error!(%error, "a restore couldn't be finished");
+            eprintln!("Sealwax couldn't finish restoring the backup: {error}");
+            false
+        }
+    }
 }
 
 /// `--unread`: the running Sealwax's number on stdout, or exit 1 when none runs.

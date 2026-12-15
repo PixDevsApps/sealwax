@@ -7,7 +7,9 @@ mod fake;
 mod mock;
 
 use fake::{Fake, Flavor, NOW};
-use sealwax_domain::account::{AccountKey, AccountSettings, AuthMethod, Endpoint, Security};
+use sealwax_domain::account::{
+    AccountKey, AccountSettings, AuthMethod, Endpoint, LoginFailure, Security,
+};
 use sealwax_domain::compose::Draft;
 use sealwax_domain::model::{AccountId, Address, DraftId, FolderId};
 use sealwax_domain::triage::Triage;
@@ -16,7 +18,8 @@ use sealwax_engine::autoconfig::DetectOptions;
 use sealwax_engine::imap::SyncOptions;
 use sealwax_engine::net::Trust;
 use sealwax_engine::service::{Engine, EngineConfig, SecretBackend, SignInOptions, SyncConfig};
-use sealwax_infrastructure::accounts::AccountPaths;
+use sealwax_infrastructure::accounts::{AccountPaths, Pending, PendingOp};
+use sealwax_infrastructure::backup::place::{self, Placed};
 use sealwax_infrastructure::backup::seal::Passphrase;
 use sealwax_infrastructure::backup::{export, restore};
 use sealwax_infrastructure::blobs::BlobStore;
@@ -204,20 +207,23 @@ impl Profile {
     }
 
     async fn synced(&self) -> AccountId {
+        self.status(SyncStatus::Synced).await
+    }
+
+    async fn status(&self, want: SyncStatus) -> AccountId {
         let events = self.engine.as_ref().unwrap().events();
         tokio::time::timeout(WAIT, async {
             loop {
-                if let Event::AccountStatus {
-                    account,
-                    status: SyncStatus::Synced,
-                } = events.recv().await.expect("the engine stopped")
+                let event = events.recv().await.expect("the engine stopped");
+                if let Event::AccountStatus { account, status } = event
+                    && status == want
                 {
                     return account;
                 }
             }
         })
         .await
-        .expect("not synced in time")
+        .unwrap_or_else(|_| panic!("not {want:?} in time"))
     }
 
     async fn folder(&self, account: AccountId, name: &str) -> (FolderId, u32) {
@@ -383,25 +389,31 @@ async fn a_restored_mailbox_syncs_and_sends_nothing() {
         passphrase: passphrase(),
     };
     let prepared = restore::run(&request, &Cancel::default(), &mut |_| {});
-    let prepared = prepared.unwrap_or_else(|error| panic!("{error}"));
+    let mut prepared = prepared.unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(
         (prepared.review.held, prepared.review.back_to_drafts),
         (1, 1)
     );
-    let key = prepared.review.accounts[0].key.clone();
-    // As the next start will.
-    fs::create_dir_all(&new.config).unwrap();
-    for (name, to) in [
-        ("store.sqlite", new.store_file()),
-        ("blobs", new.blobs_dir()),
-        ("accounts.toml", new.accounts_file()),
-    ] {
-        fs::rename(prepared.folder().join(name), to).unwrap();
-    }
+    let accounts = prepared.review.accounts.clone();
+    let key = accounts[0].key.clone();
+    drop(prepared.make_ready().unwrap());
     drop(prepared);
+    assert_eq!(place::finish(&new).unwrap(), Placed::Restored);
+    let journal = Pending::new(AccountPaths::new(&new).pending);
+    assert_eq!(
+        journal.list().unwrap(),
+        [(PendingOp::Restored, key.clone())]
+    );
 
     let commands = fake.world().commands.len();
     let new = Profile::start(new, &trust);
+    // It has no password until the user types one, and the journal's work is done.
+    new.send(Command::Accounts {
+        accounts: accounts.clone(),
+    });
+    let refused = SyncStatus::NeedsSignIn(LoginFailure::WrongPassword);
+    assert_eq!(new.status(refused).await, account);
+    assert!(journal.list().unwrap().is_empty());
     assert_eq!(new.sign_in(key).await, account);
     // The Sent copy is found, and the message is done.
     let deadline = tokio::time::Instant::now() + WAIT;

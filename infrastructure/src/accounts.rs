@@ -240,6 +240,9 @@ pub enum PendingOp {
     Add,
     /// Removal was confirmed: it is finished.
     Remove,
+    /// The account came from a backup (ADR-036): whatever the keyring still holds under its key
+    /// was meant for other settings, and is deleted before anything reads it.
+    Restored,
 }
 
 impl PendingOp {
@@ -247,11 +250,13 @@ impl PendingOp {
         match self {
             Self::Add => "add",
             Self::Remove => "remove",
+            Self::Restored => "restored",
         }
     }
 }
 
-/// The journal of account operations in progress, one `add <key>` or `remove <key>` per line.
+/// The journal of account operations in progress, one `add <key>`, `remove <key>` or
+/// `restored <key>` per line.
 /// It holds keys only, never an address or a secret.
 #[derive(Clone, Debug)]
 pub struct Pending {
@@ -273,6 +278,7 @@ impl Pending {
                 let op = match op {
                     "add" => PendingOp::Add,
                     "remove" => PendingOp::Remove,
+                    "restored" => PendingOp::Restored,
                     _ => return None,
                 };
                 AccountKey::parse(key).ok().map(|key| (op, key))

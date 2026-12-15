@@ -12,10 +12,11 @@ use super::{BodyState, StoreError, check, copy, schema};
 use crate::cancel::Cancel;
 use rusqlite::config::DbConfig;
 use rusqlite::limits::Limit;
-use rusqlite::{Connection, ErrorCode, params};
+use rusqlite::{Connection, ErrorCode, OpenFlags, params};
 use sealwax_domain::model::{BlobKey, DraftId, ThreadId};
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::time::Duration;
 
 /// The longest value taken, in bytes: far above the largest draft, far below SQLite's own limit
 /// of 1 GB for each value of a row.
@@ -77,6 +78,25 @@ impl From<rusqlite::Error> for RebuildError {
             }
         }
     }
+}
+
+/// Whether the store at `path` has an account, hidden ones too. One that isn't there hasn't.
+pub(crate) fn has_accounts(path: &Path) -> Result<bool, StoreError> {
+    if !path.try_exists()? {
+        return Ok(false);
+    }
+    // Not read-only: such a connection leaves the files beside the store that it had to make.
+    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    conn.busy_timeout(Duration::from_secs(5))?;
+    let made = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'accounts')",
+        [],
+        |row| row.get::<_, bool>(0),
+    )?;
+    Ok(made
+        && conn.query_row("SELECT EXISTS (SELECT 1 FROM accounts)", [], |row| {
+            row.get(0)
+        })?)
 }
 
 /// Makes the new store `to` from a backup's database `from`, whose schema has the version
