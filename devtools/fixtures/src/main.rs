@@ -2,6 +2,7 @@
 //! Every name and address is fictional, at example.test. Write stores only to scratch paths;
 //! the app's own store is at `SealwaxDirs::from_env().store_file()`.
 
+mod backup;
 mod bench;
 mod compose;
 mod conversation;
@@ -40,6 +41,7 @@ const USAGE: &str = "usage:
   sealwax-fixtures bench-search --store PATH [--blobs DIR] [--cold N] [--warm N] [--rebuild yes] [--date-keyed yes]
   sealwax-fixtures check --store PATH
   sealwax-fixtures remove-account --store PATH [--blobs DIR] [--account NAME]
+  sealwax-fixtures export-backup --root DIR --out FILE [--passphrase TEXT] [--cancel-after MS]
 
 The blob store defaults to `blobs` next to the store file. Messages are numbered newest first,
 the order of a first sync. `bench-unified` measures All Inboxes over several accounts, each
@@ -50,7 +52,8 @@ it on a copy too. `bench-pins` measures the INBOX with pinned senders (issue #26
 unpins, so run it on a copy as well. `bench-groups` times Group by Sender, Domain and
 Conversation on the INBOX, read-only. `bench-search` times search and Rebuild Search Index (`--rebuild yes`), and
 indexes an earlier build's store again once (schema v10); `--date-keyed yes` adds S3's date-keyed
-table to compare, so run it on a copy.";
+table to compare, so run it on a copy. `export-backup` makes a backup (ADR-036) of the store at
+DIR/data/sealwax/store.sqlite and reads it back.";
 
 struct Args {
     command: String,
@@ -272,6 +275,17 @@ fn main() -> Result<()> {
             now: args.now()?,
         }),
         "check" => check(&args),
+        "export-backup" => backup::export_backup(
+            &args.path("root")?,
+            args.path("out")?,
+            args.get("passphrase").unwrap_or("fictional fixture mail"),
+            match args.get("cancel-after") {
+                Some(_) => Some(std::time::Duration::from_millis(
+                    args.number("cancel-after", 0)?,
+                )),
+                None => None,
+            },
+        ),
         "remove-account" => {
             let store = args.path("store")?;
             remove::run(&remove::Options {

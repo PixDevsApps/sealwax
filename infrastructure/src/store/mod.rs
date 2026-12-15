@@ -11,6 +11,7 @@ mod compose;
 mod compose_api;
 mod contacts;
 mod conversation;
+pub(crate) mod copy;
 mod folders_api;
 pub mod fts;
 mod maintenance;

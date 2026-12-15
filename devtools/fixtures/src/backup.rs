@@ -1,0 +1,84 @@
+//! `export-backup`: a backup of a fictional store (ADR-036), timed and read back whole.
+
+use crate::stats::ms;
+use anyhow::{Context, Result, bail};
+use sealwax_infrastructure::backup::archive::ArchiveReader;
+use sealwax_infrastructure::backup::export::{self, ExportError, Progress, Request};
+use sealwax_infrastructure::backup::seal::{self, Passphrase};
+use sealwax_infrastructure::blobs::BlobStore;
+use sealwax_infrastructure::cancel::Cancel;
+use sealwax_infrastructure::store::SCHEMA_VERSION;
+use sealwax_infrastructure::xdg::SealwaxDirs;
+use std::fs::File;
+use std::io::BufReader;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// Backs up the store in `root` (`SealwaxDirs::under`) to `out`. With `cancel_after` it cancels
+/// after that time instead and says how long the export took to stop.
+pub fn export_backup(
+    root: &Path,
+    out: PathBuf,
+    passphrase: &str,
+    cancel_after: Option<Duration>,
+) -> Result<()> {
+    let dirs = SealwaxDirs::under(root);
+    let passphrase = Passphrase::new(passphrase.to_owned());
+    let request = Request {
+        blobs: BlobStore::open(&dirs.blobs_dir())?,
+        dirs,
+        target: out.clone(),
+        passphrase: passphrase.clone(),
+    };
+    let cancel = Cancel::default();
+    let timer = cancel_after.map(|after| {
+        let cancel = cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(after);
+            cancel.cancel();
+            Instant::now()
+        })
+    });
+    let started = Instant::now();
+    let (mut writing, mut finishing) = (None, None);
+    let result = export::run(&request, &cancel, &mut |progress| match progress {
+        Progress::Copying => {}
+        Progress::Writing { .. } => drop(writing.get_or_insert_with(|| started.elapsed())),
+        Progress::Finishing => finishing = Some(started.elapsed()),
+    });
+    let ended = Instant::now();
+    let exported = match (result, timer) {
+        (Err(ExportError::Cancelled), Some(timer)) => {
+            let asked = timer.join().ok().context("the timer failed")?;
+            println!("cancelled; stopped after {:.0} ms", ms(ended - asked));
+            return Ok(());
+        }
+        (result, _) => result?,
+    };
+    let total = ended - started;
+    let (writing, finishing) = (writing.unwrap_or(total), finishing.unwrap_or(total));
+    println!(
+        "{} messages, {} files, {} missing, {} damaged, {} bytes",
+        exported.messages, exported.blobs, exported.missing, exported.damaged, exported.bytes
+    );
+    println!(
+        "copy, list and lock {:.0} ms; write {:.0} ms; finish {:.0} ms; total {:.0} ms",
+        ms(writing),
+        ms(finishing - writing),
+        ms(total - finishing),
+        ms(total)
+    );
+
+    let started = Instant::now();
+    let plain = seal::open(BufReader::new(File::open(&out)?), &passphrase)?;
+    let mut archive = ArchiveReader::new(plain, SCHEMA_VERSION as u32)?;
+    let mut files = 0_u64;
+    while archive.next()?.is_some() {
+        files += 1;
+    }
+    if archive.end().is_none_or(|end| end.blobs != exported.blobs) {
+        bail!("the backup doesn't hold what was exported");
+    }
+    println!("read back {files} files in {:.0} ms", ms(started.elapsed()));
+    Ok(())
+}

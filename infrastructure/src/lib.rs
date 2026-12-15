@@ -6,6 +6,7 @@
 pub mod accounts;
 pub mod backup;
 pub mod blobs;
+pub mod cancel;
 #[cfg(any(test, feature = "fuzz"))]
 #[doc(hidden)]
 pub mod fuzz;

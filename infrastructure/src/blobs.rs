@@ -2,16 +2,20 @@
 //! 0700 and files 0600. A write goes to a temporary file, is synced, renamed into place and the
 //! directory synced, so after a crash a name holds the whole message or nothing. Identical
 //! content is stored once.
+//!
+//! While a backup is being made ([`BlobStore::hold`]) nothing is deleted: a removal waits until
+//! the last hold ends, and storing the same content again takes it back.
 
 use crate::xdg::ensure_private_dir;
 use sealwax_domain::model::BlobKey;
 use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
 use std::fs::{self, DirBuilder, File, OpenOptions, Permissions};
 use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
 const TEMP_DIR: &str = "tmp";
@@ -28,6 +32,40 @@ struct Inner {
     root: PathBuf,
     temp: PathBuf,
     counter: AtomicU64,
+    held: Mutex<Held>,
+}
+
+/// The holds on the store and the removals that wait for them.
+#[derive(Debug, Default)]
+struct Held {
+    holds: usize,
+    waiting: BTreeSet<BlobKey>,
+}
+
+/// Keeps every blob there is in the store until it is dropped, on every clone of the store. The
+/// removals asked for meanwhile are made when the last one is dropped: not on the GTK thread.
+/// A crash forgets them, which leaves files that nothing refers to.
+#[derive(Debug)]
+pub struct BlobHold {
+    blobs: BlobStore,
+}
+
+impl Drop for BlobHold {
+    fn drop(&mut self) {
+        let mut held = self.blobs.held();
+        held.holds -= 1;
+        // The lock is let go between two files, so storing mail never waits for all of them;
+        // what is stored meanwhile leaves the set, and a new hold stops this one.
+        while held.holds == 0
+            && let Some(key) = held.waiting.pop_first()
+        {
+            if let Err(error) = self.blobs.unlink(&key) {
+                tracing::warn!(%error, "a blob held for a backup couldn't be removed");
+            }
+            drop(held);
+            held = self.blobs.held();
+        }
+    }
 }
 
 /// What the blob store holds on disk.
@@ -64,8 +102,24 @@ impl BlobStore {
                 root: root.to_owned(),
                 temp,
                 counter: AtomicU64::new(0),
+                held: Mutex::default(),
             }),
         })
+    }
+
+    /// Puts off every removal until the hold is dropped.
+    pub fn hold(&self) -> BlobHold {
+        self.held().holds += 1;
+        BlobHold {
+            blobs: self.clone(),
+        }
+    }
+
+    fn held(&self) -> MutexGuard<'_, Held> {
+        self.inner
+            .held
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     pub fn root(&self) -> &Path {
@@ -87,8 +141,12 @@ impl BlobStore {
     pub fn put(&self, bytes: &[u8]) -> io::Result<BlobKey> {
         let key = Self::key(bytes);
         let path = self.path(&key);
-        if path.exists() {
-            return Ok(key);
+        {
+            let mut held = self.held();
+            held.waiting.remove(&key);
+            if path.exists() {
+                return Ok(key);
+            }
         }
         let dir = path.parent().expect("blob paths have a directory");
         self.create_dirs(dir)?;
@@ -116,8 +174,21 @@ impl BlobStore {
         self.path(key).is_file()
     }
 
-    /// Removes the message stored under `key`; returns whether there was one.
+    /// Removes the message stored under `key`, once no [`BlobHold`] keeps it; returns whether
+    /// there was one.
     pub fn remove(&self, key: &BlobKey) -> io::Result<bool> {
+        let mut held = self.held();
+        if held.holds > 0 {
+            let there = self.contains(key);
+            if there {
+                held.waiting.insert(*key);
+            }
+            return Ok(there);
+        }
+        self.unlink(key)
+    }
+
+    fn unlink(&self, key: &BlobKey) -> io::Result<bool> {
         match fs::remove_file(self.path(key)) {
             Ok(()) => Ok(true),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
@@ -229,6 +300,29 @@ mod tests {
             io::ErrorKind::NotFound
         );
         assert_eq!(fs::read_dir(root.join(TEMP_DIR)).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_hold_puts_removals_off_on_every_clone() {
+        let dir = crate::store::unit_tests::scratch();
+        let blobs = BlobStore::open(&dir.path().join("blobs")).unwrap();
+        let [gone, back, kept] =
+            ["gone", "back", "kept"].map(|text| blobs.put(text.as_bytes()).unwrap());
+        let first = blobs.hold();
+        let second = blobs.clone().hold();
+        assert!(blobs.remove(&gone).unwrap());
+        assert!(blobs.clone().remove(&back).unwrap());
+        assert!(!blobs.remove(&BlobKey([1; 32])).unwrap());
+        drop(first);
+        assert_eq!(blobs.get(&gone).unwrap(), b"gone");
+        // Stored again while its removal waited: the new message needs it.
+        assert_eq!(blobs.put(b"back").unwrap(), back);
+        drop(second);
+        assert!(!blobs.contains(&gone));
+        assert_eq!(blobs.get(&back).unwrap(), b"back");
+        assert!(blobs.contains(&kept));
+        assert!(blobs.remove(&back).unwrap());
+        assert!(!blobs.contains(&back));
     }
 
     #[test]

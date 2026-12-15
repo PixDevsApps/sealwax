@@ -1,14 +1,16 @@
 //! The encrypted backup's file (ADR-036): a tar archive ([`tar`]) inside an age file locked
 //! with a passphrase ([`seal`]), its contents written and checked by [`archive`]. The `age` and
-//! `tar` programs open it without Sealwax. Nothing here knows the store or the settings
-//! folders: it takes bytes and gives them back.
+//! `tar` programs open it without Sealwax. Those three take bytes and give them back; [`export`]
+//! is what knows the store and the settings folders.
 //!
 //! A backup is untrusted input whoever made it: the passphrase shows only that its maker knew
 //! it. Nothing read from one may be used before [`archive::ArchiveReader::next`] has returned
 //! `None`, which it does once the whole file has been read and agrees with its own record.
 
 pub mod archive;
+pub mod export;
 pub mod seal;
+mod settings;
 pub mod tar;
 
 use std::io;

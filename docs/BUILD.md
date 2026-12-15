@@ -60,9 +60,12 @@ target/release/sealwax-fixtures import --count 100000 --seed 1 --store target/m1
 target/release/sealwax-fixtures bench --store target/m1-store/100k/store.sqlite
 target/release/sealwax-fixtures check --store target/m1-store/100k/store.sqlite
 target/release/sealwax-fixtures bench-search --store COPY/store.sqlite --blobs COPY/blobs --cold 10 --warm 30 --rebuild yes
+target/release/sealwax-fixtures export-backup --root DIR --out FILE   # the store at DIR/data/sealwax/store.sqlite
 ```
 
 `bench-search` (M7) times the first 50 results of 38 query shapes cold and warm, a word typed a key at a time, the index's size, schema v10's pass when the store comes from an earlier build, Rebuild Search Index with flag changes and searches beside it, and optionally (`--date-keyed yes`) S3's date-keyed table to compare; run it on a copy, since it migrates and rebuilds.
+
+`export-backup` (ADR-036) times a backup of a fictional store and reads it back; `--cancel-after MS` times a cancel instead.
 
 Always give `--store` a scratch path; the app's own store is `SealwaxDirs::from_env().store_file()`. The store links the system SQLite and refuses one older than 3.45.3 (the oldest rusqlite 0.43 builds against) or without FTS5 and `contentless_delete`.
 
