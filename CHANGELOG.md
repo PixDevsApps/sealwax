@@ -5,6 +5,7 @@ Each release, newest first, in plain words. [INSTALL.md](INSTALL.md) says how to
 ## Not released yet
 
 - **Wide newsletters fit the reader** ([issue #60](https://github.com/PixDevsApps/sealwax/issues/60), thanks @Infinifar): a message designed wider than the reading pane is shrunk to fit it, instead of being cut off at the right edge. It's never shrunk below 60 % of its size, so the text stays readable; a design wider than that scrolls sideways. Make the window wider and the message grows back to its own size. Printing isn't affected.
+- **Security updates:** the libraries Sealwax uses for sending mail, for JSON and for its network connections (lettre 0.11.26, serde_json 1.0.157, tokio 1.54.2), with fixes for published advisories.
 
 ## 1.7.5 — 2026-12-13
 
