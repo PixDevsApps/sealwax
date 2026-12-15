@@ -1,0 +1,165 @@
+# Export Backup… (ADR-036): the passphrase typed twice, the place, the progress, Stop Backup, the
+# result and each of its messages; the dialog closed while the backup runs, the main window closed
+# while it runs, and Quit's question. The file is opened again with its passphrase and read to the
+# end. No file chooser opens (`backup-answer`). Every name, address and message is fictional.
+# Run: tools/headless.sh 57 target/debug/sealwax-selftest --self-test tests/selftest/export-backup.sealwax-test
+
+desktop tiling
+resize 1440 900
+engine-attach
+
+# Nothing to back up without an account.
+assert-action-enabled app.export-backup false
+triage-account Work work
+mail-add Work:inbox 2h "Kvartalsrapport" "from=Anna Berg" "text=Rapporten for tredje kvartal."
+mail-add Work:inbox 3h "Hyttetur" "from=Anders Lie" attachment
+list-wait
+wait-until assert-action-enabled app.export-backup true
+
+# The form: the first field has the focus, and Choose Where… waits for two equal passphrases.
+action app.export-backup
+assert-backup-page form
+assert-dialog "Export Backup"
+assert-accessible dialog
+assert-focus backup-passphrase
+assert-text-contains backup-hint "At least 12 characters"
+assert-sensitive backup-choose false
+setup-type backup-passphrase "blue lemon"
+assert-text-contains backup-hint "2 more characters are needed."
+setup-type backup-passphrase "blue lemon train"
+assert-text-contains backup-hint "aren't the same yet"
+assert-sensitive backup-choose false
+setup-type backup-passphrase-again "blue lemon train"
+assert-text-contains backup-hint "Keep the passphrase somewhere safe"
+assert-sensitive backup-choose true
+wait-until assert-text-contains backup-size "The file will be about"
+
+# The chooser cancelled, and a place that isn't on this computer: still the form.
+backup-answer cancel
+setup-click backup-choose
+assert-backup-page form
+backup-answer remote
+setup-click backup-choose
+wait-until assert-text-contains backup-hint "Sealwax can't write there"
+assert-announced "Sealwax can't write there. Choose a folder on this computer or on a disk connected to it."
+assert-backup-running false
+
+# Running, then stopped: back to the form with the passphrase kept, and no file left.
+backup-hold
+backup-answer $TMP/first.tar.age
+setup-click backup-choose
+wait-until assert-backup-page running
+assert-dialog "Making the Backup"
+assert-accessible dialog
+assert-text-contains backup-status "Copying the mail database"
+setup-click backup-stop
+assert-text-contains backup-status "Stopping"
+assert-sensitive backup-stop false
+backup-release
+wait-until assert-backup-page form
+assert-sensitive backup-choose true
+assert-backup-missing $TMP/first.tar.age
+
+# To the end, with the keyboard: Enter goes on to the second field, and there it chooses.
+backup-answer $TMP/first.tar.age
+assert-focus backup-passphrase
+key Return
+assert-focus backup-passphrase-again
+key Return
+wait-until assert-backup-page result
+assert-dialog "Export Backup"
+assert-accessible dialog
+assert-shown backup-again false
+assert-text-contains backup-outcome "“first.tar.age” is"
+assert-text-contains backup-outcome "and holds 2 messages."
+assert-backup-file $TMP/first.tar.age "blue lemon train" 2
+setup-click backup-close
+assert-dialog none
+assert-backup-page closed
+
+# The next one starts with empty fields.
+action app.export-backup
+assert-backup-page form
+assert-text-contains backup-hint "At least 12 characters"
+setup-type backup-passphrase "green river stone"
+setup-type backup-passphrase-again "green river stone"
+
+# A folder that isn't there: why, and Try Again with the passphrase kept.
+backup-answer $TMP/gone/second.tar.age
+setup-click backup-choose
+wait-until assert-backup-page result
+assert-text-contains backup-outcome "The disk may be full, removed or write-protected."
+assert-shown backup-again true
+setup-click backup-again
+assert-backup-page form
+assert-sensitive backup-choose true
+
+# Closed while it runs: the command shows it again, and a toast says when it is done.
+backup-hold
+backup-answer $TMP/second.tar.age
+setup-click backup-choose
+wait-until assert-backup-page running
+key Escape
+assert-dialog none
+assert-backup-running true
+action app.export-backup
+assert-backup-page running
+setup-click backup-close
+assert-dialog none
+backup-release
+backup-wait
+wait-until assert-toast "Backup Finished"
+assert-backup-file $TMP/second.tar.age "green river stone" 2
+assert-backup-notified title none
+action app.export-backup
+assert-backup-page result
+key Escape
+assert-dialog none
+
+# The main window closed while it runs (libadwaita closes an open dialog first, as everywhere):
+# the backup goes on, and a notification says when it is made. Its click opens a window with the
+# result.
+action app.export-backup
+assert-backup-page form
+setup-type backup-passphrase "green river stone"
+setup-type backup-passphrase-again "green river stone"
+backup-hold
+backup-answer $TMP/third.tar.age
+setup-click backup-choose
+wait-until assert-backup-page running
+close-window
+wait-until assert-dialog none
+close-window
+wait-until assert-window false
+assert-backup-running true
+backup-release
+backup-wait
+assert-backup-page closed
+assert-backup-notified title "Backup Finished"
+assert-backup-notified body "“third.tar.age” is"
+assert-backup-file $TMP/third.tar.age "green river stone" 2
+action app.export-backup
+wait-until assert-window true
+wait-until assert-backup-page result
+setup-click backup-close
+assert-dialog none
+
+# Quit asks while a backup runs; Keep Going keeps it, Stop and Quit ends both.
+action app.export-backup
+setup-type backup-passphrase "green river stone"
+setup-type backup-passphrase-again "green river stone"
+backup-hold
+backup-answer $TMP/fourth.tar.age
+setup-click backup-choose
+wait-until assert-backup-page running
+action app.quit
+wait-until assert-dialog "Stop the Backup and Quit?"
+assert-accessible dialog
+setup-respond backup-quit stay
+assert-backup-running true
+wait-until assert-dialog "Making the Backup"
+action app.quit
+wait-until assert-dialog "Stop the Backup and Quit?"
+setup-respond backup-quit stop
+assert-backup-missing $TMP/fourth.tar.age
+quit

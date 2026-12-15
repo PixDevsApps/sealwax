@@ -120,6 +120,7 @@ action-customize-shortcuts = Customize Shortcuts (keys.toml)
 action-language = Language…
 action-rebuild-search-index = Rebuild Search Index
 action-start-at-login = Start Sealwax at Login
+action-export-backup = Export Backup…
 action-default-mail-app = Make Sealwax the Default Mail App…
 action-user-guide = User Guide
 action-contact-support = Contact Support…
@@ -2579,3 +2580,82 @@ setup-account-why-sign-in-expired = the sign-in expired
 # { $address } is the new account's email address.
 setup-added = Added { $address }
 
+
+## Export Backup… (backup.rs): one encrypted file with the mail and settings on this computer
+
+# The dialog's title.
+backup-title = Export Backup
+backup-body = Makes one encrypted file with the mail, drafts, accounts, rules and settings Sealwax has on this computer. Passwords and sign-ins are left out.
+backup-passphrase = Passphrase
+backup-passphrase-again = Passphrase again
+# { $count } is the fewest characters a passphrase can have, 12.
+backup-hint = At least { $count } characters; a few unrelated words work well. Without the passphrase nobody can open the backup, and Sealwax can't recover it.
+# { $count } is how many characters are still missing.
+backup-too-short = { $count ->
+    [one] { $count } more character is needed.
+   *[other] { $count } more characters are needed.
+}
+backup-differs = The two passphrases aren't the same yet.
+backup-ready = Keep the passphrase somewhere safe. Sealwax can't recover it.
+# { $size } is a size such as 1.2 GB.
+backup-size = The file will be about { $size }.
+# Button: opens the desktop's file chooser.
+backup-choose = Choose Where…
+# The file chooser's title.
+backup-chooser = Save the Backup
+backup-not-local = Sealwax can't write there. Choose a folder on this computer or on a disk connected to it.
+backup-running = Making the Backup
+# While the backup is made: the mail database is copied first.
+backup-copying = Copying the mail database…
+# { $percent } is a whole number, { $size } a size such as 1.2 GB.
+backup-writing = { $percent } % of { $size }
+backup-finishing = Waiting for the disk…
+backup-stopping = Stopping…
+backup-running-body = You can close this and keep using Sealwax. Export Backup… shows it again.
+# The progress bar's name for screen readers.
+backup-progress = Backup progress
+# Button: ends the backup under way and removes the unfinished file.
+backup-stop = Stop Backup
+backup-close = Close
+backup-done = Backup Finished
+# { $name } is the file's name, { $size } its size, { $messages } is backup-messages.
+backup-done-body = “{ $name }” is { $size } and holds { $messages }.
+# { $count } decides the plural, { $formatted } is the number to show, such as 1,234.
+backup-messages = { $count ->
+    [one] { $formatted } message
+   *[other] { $formatted } messages
+}
+# Messages or attachments whose files were gone or damaged before the backup was made.
+backup-missing = { $count ->
+    [one] The content of { $count } message or attachment was already missing or damaged on this computer.
+   *[other] The content of { $count } messages or attachments was already missing or damaged on this computer.
+}
+# Files in the signatures folder that no signature can use.
+backup-skipped = { $count ->
+    [one] { $count } file in the signatures folder was left out: Sealwax can't use it.
+   *[other] { $count } files in the signatures folder were left out: Sealwax can't use them.
+}
+backup-failed = The Backup Wasn't Made
+# Button: back to the passphrase, to choose another place.
+backup-again = Try Again
+backup-why-busy = Another backup is being made. Wait until it is finished.
+# { $size } is about how much the backup takes.
+backup-why-no-space = There isn't enough free space there: the backup needs about { $size }.
+# The copy of the mail database that is made first, on the disk with Sealwax's own folder.
+backup-why-no-space-here = There isn't enough free space on the disk where Sealwax keeps its mail: making a backup needs about { $size } there for a while.
+backup-why-too-large = That disk can't hold a file this large. FAT32, which many USB sticks use, ends at 4 GB; choose another disk.
+# { $file } is a settings file's name, such as accounts.toml or rules/work.sieve.
+backup-why-settings = { $file } can't be read, so the backup would be incomplete. Check the file and try again.
+backup-why-store = Sealwax's mail database couldn't be copied.
+# { $name } is the backup's file name; .part is added to it while it is being written.
+backup-why-in-the-way = A file called “{ $name }.part” is in the way there. Move it, or choose another name.
+backup-why-not-allowed = Sealwax isn't allowed to write there. Choose another folder.
+backup-why-target = The file couldn't be written. The disk may be full, removed or write-protected.
+backup-why-lost = The backup stopped unexpectedly.
+# A toast's or a notification's button: shows how the backup went.
+backup-show = Show
+backup-quit-title = Stop the Backup and Quit?
+backup-quit-body = The backup isn't finished. If it was to replace an older one, that one stays as it is.
+# Button: doesn't quit.
+backup-quit-stay = Keep Going
+backup-quit-stop = Stop and Quit

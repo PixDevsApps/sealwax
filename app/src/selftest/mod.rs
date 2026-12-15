@@ -8,6 +8,7 @@
 
 mod a11y;
 mod background;
+mod backup;
 mod bodies;
 mod broadway;
 mod composer;
@@ -479,6 +480,7 @@ impl Harness {
             command if notify::handles(command) => notify::step(self, command, args).await,
             command if search::handles(command) => search::step(self, command, args).await,
             command if background::handles(command) => background::step(self, command, args).await,
+            command if backup::handles(command) => backup::step(command, args).await,
             command if bodies::handles(command) => bodies::step(self, command, args).await,
             command if setup::handles(command) => setup::step(self, command, args).await,
             command if triage::handles(command) => triage::step(self, command, args).await,
@@ -860,6 +862,7 @@ impl Harness {
             assertion if conversation::handles(assertion) => {
                 conversation::step(self, assertion, args).await
             }
+            assertion if backup::handles(assertion) => backup::step(assertion, args).await,
             assertion if bodies::handles(assertion) => bodies::step(self, assertion, args).await,
             assertion if setup::checks(assertion) => setup::check(self, assertion, args),
             assertion if triage::handles(assertion) => triage::step(self, assertion, args).await,

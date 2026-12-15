@@ -565,6 +565,7 @@ The full keymap, with each command's name in `keys.toml` (a test keeps this tabl
 | General | Language… | — |  | `language` |
 | General | Rebuild Search Index | — |  | `rebuild-search-index` |
 | General | Start Sealwax at Login | — |  | `start-at-login` |
+| General | Export Backup… | — |  | `export-backup` |
 | General | Make Sealwax the Default Mail App… | — |  | `default-mail-app` |
 | General | User Guide | — |  | `user-guide` |
 | General | Contact Support… | — |  | `contact-support` |

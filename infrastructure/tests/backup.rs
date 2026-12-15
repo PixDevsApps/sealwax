@@ -485,12 +485,13 @@ fn a_started_backup_reports_and_can_be_cancelled() {
     let profile = Profile::open(dir.path());
     let inbox = profile.folder();
     profile.ingest(inbox, 0..5);
-    let started = export::start(profile.request()).unwrap();
+    let started = export::start(profile.request(), Cancel::default()).unwrap();
     assert_eq!(started.done.recv_blocking().unwrap().unwrap().messages, 5);
     assert!(started.progress.recv_blocking().is_ok());
     fs::remove_file(&profile.target).unwrap();
-    let started = export::start(profile.request()).unwrap();
-    started.cancel.cancel();
+    let cancel = Cancel::default();
+    let started = export::start(profile.request(), cancel.clone()).unwrap();
+    cancel.cancel();
     let result = started.done.recv_blocking().unwrap();
     assert!(matches!(result, Err(ExportError::Cancelled)), "{result:?}");
     assert!(!profile.target.exists());

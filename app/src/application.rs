@@ -758,7 +758,8 @@ impl AppState {
     }
 
     /// Quits the application: the one path for signals, the exit timer and the Quit action.
-    /// Open composer windows save their drafts first (`composer::save_all`).
+    /// Open composer windows save their drafts first (`composer::save_all`), and a backup under
+    /// way stops; the Quit action has asked about that (`backup::ask_before_quit`).
     pub fn quit(&self, app: &SealwaxApplication) {
         if self.quitting.replace(true) {
             return;
@@ -772,9 +773,13 @@ impl AppState {
             }
             app.quit();
         };
-        if crate::composer::is_open() {
+        let backup = crate::backup::stop();
+        if backup.is_some() || crate::composer::is_open() {
             glib::spawn_future_local(async move {
                 crate::composer::save_all().await;
+                if let Some(backup) = backup {
+                    backup.await;
+                }
                 finish();
             });
         } else {
@@ -851,6 +856,7 @@ impl AppState {
         crate::rules::install(self);
         crate::older::install(self);
         background::install(app, self);
+        crate::backup::install(app, self);
         if let Some(options) = self.config.engine.clone() {
             let ready = self.mailbox.wait_ready();
             let weak = Rc::downgrade(self);
@@ -1046,7 +1052,9 @@ impl AppState {
         let weak_app = app.downgrade();
         let weak = Rc::downgrade(self);
         app_actions.connect(ActionId::Quit, move || {
-            if let (Some(app), Some(state)) = (weak_app.upgrade(), weak.upgrade()) {
+            if let (Some(app), Some(state)) = (weak_app.upgrade(), weak.upgrade())
+                && !crate::backup::ask_before_quit(&app, &state)
+            {
                 state.quit(&app);
             }
         });

@@ -310,6 +310,7 @@ pub enum ActionId {
     Language,
     RebuildSearchIndex,
     StartAtLogin,
+    ExportBackup,
     DefaultMailApp,
     UserGuide,
     ContactSupport,
@@ -326,7 +327,7 @@ pub enum ActionId {
 }
 
 impl ActionId {
-    pub const ALL: [Self; 125] = [
+    pub const ALL: [Self; 126] = [
         Self::NextMessage,
         Self::PreviousMessage,
         Self::NextInConversation,
@@ -439,6 +440,7 @@ impl ActionId {
         Self::Language,
         Self::RebuildSearchIndex,
         Self::StartAtLogin,
+        Self::ExportBackup,
         Self::DefaultMailApp,
         Self::UserGuide,
         Self::ContactSupport,
@@ -798,6 +800,12 @@ impl ActionId {
                 menu: Some(MenuSection::Settings),
                 ..command("start-at-login", General, Scope::App, &[])
             },
+            // One encrypted file with the mail and the settings on this computer (ADR-036), while
+            // there is an account. No default key (ADR-017).
+            Self::ExportBackup => ActionSpec {
+                menu: Some(MenuSection::Settings),
+                ..command("export-backup", General, Scope::App, &[])
+            },
             // Asks before it makes Sealwax the desktop's handler for mailto: links (PRD C8): the
             // only change Sealwax makes outside its own folders, and only on the user's word.
             Self::DefaultMailApp => command("default-mail-app", General, Scope::App, &[]),
@@ -1084,6 +1092,7 @@ mod tests {
                 ActionId::CustomizeShortcuts,
                 ActionId::Language,
                 ActionId::StartAtLogin,
+                ActionId::ExportBackup,
                 ActionId::UserGuide,
                 ActionId::ContactSupport,
                 ActionId::ReportIssue,
@@ -1306,6 +1315,7 @@ mod tests {
             ActionId::DefaultMailApp,
             ActionId::RebuildSearchIndex,
             ActionId::StartAtLogin,
+            ActionId::ExportBackup,
             ActionId::UserGuide,
             ActionId::ContactSupport,
             ActionId::ReportIssue,

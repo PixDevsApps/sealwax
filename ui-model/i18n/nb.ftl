@@ -112,6 +112,7 @@ action-customize-shortcuts = Tilpass snarveier (keys.toml)
 action-language = Språk…
 action-rebuild-search-index = Bygg søkeindeks på nytt
 action-start-at-login = Start Sealwax ved innlogging
+action-export-backup = Eksporter sikkerhetskopi…
 action-default-mail-app = Gjør Sealwax til standard e-postprogram…
 action-user-guide = Brukerveiledning
 action-contact-support = Kontakt brukerstøtte…
@@ -2181,3 +2182,82 @@ setup-account-why-sign-in-expired = påloggingen har utløpt
 
 # { $address } is the new account's email address.
 setup-added = La til { $address }
+
+## Export Backup… (backup.rs): one encrypted file with the mail and settings on this computer
+
+# The dialog's title.
+backup-title = Eksporter sikkerhetskopi
+backup-body = Lager én kryptert fil med e-posten, utkastene, kontoene, reglene og innstillingene Sealwax har på denne datamaskinen. Passord og pålogginger er ikke med.
+backup-passphrase = Passordfrase
+backup-passphrase-again = Passordfrasen én gang til
+# { $count } is the fewest characters a passphrase can have, 12.
+backup-hint = Minst { $count } tegn; noen ord som ikke hører sammen, fungerer godt. Uten passordfrasen kan ingen åpne sikkerhetskopien, og Sealwax kan ikke finne den igjen.
+# { $count } is how many characters are still missing.
+backup-too-short = { $count ->
+    [one] Det mangler { $count } tegn.
+   *[other] Det mangler { $count } tegn.
+}
+backup-differs = De to passordfrasene er ikke like ennå.
+backup-ready = Ta godt vare på passordfrasen. Sealwax kan ikke finne den igjen.
+# { $size } is a size such as 1.2 GB.
+backup-size = Filen blir på omtrent { $size }.
+# Button: opens the desktop's file chooser.
+backup-choose = Velg hvor…
+# The file chooser's title.
+backup-chooser = Lagre sikkerhetskopien
+backup-not-local = Sealwax kan ikke skrive der. Velg en mappe på denne datamaskinen eller på en disk som er koblet til den.
+backup-running = Lager sikkerhetskopien
+# While the backup is made: the mail database is copied first.
+backup-copying = Kopierer e-postdatabasen…
+# { $percent } is a whole number, { $size } a size such as 1.2 GB.
+backup-writing = { $percent } % av { $size }
+backup-finishing = Venter på disken…
+backup-stopping = Stopper…
+backup-running-body = Du kan lukke dette og fortsette å bruke Sealwax. Eksporter sikkerhetskopi… viser det igjen.
+# The progress bar's name for screen readers.
+backup-progress = Fremdrift for sikkerhetskopien
+# Button: ends the backup under way and removes the unfinished file.
+backup-stop = Stopp sikkerhetskopien
+backup-close = Lukk
+backup-done = Sikkerhetskopien er ferdig
+# { $name } is the file's name, { $size } its size, { $messages } is backup-messages.
+backup-done-body = «{ $name }» er på { $size } og inneholder { $messages }.
+# { $count } decides the plural, { $formatted } is the number to show, such as 1,234.
+backup-messages = { $count ->
+    [one] { $formatted } melding
+   *[other] { $formatted } meldinger
+}
+# Messages or attachments whose files were gone or damaged before the backup was made.
+backup-missing = { $count ->
+    [one] Innholdet i { $count } melding eller vedlegg manglet eller var skadet på denne datamaskinen fra før.
+   *[other] Innholdet i { $count } meldinger eller vedlegg manglet eller var skadet på denne datamaskinen fra før.
+}
+# Files in the signatures folder that no signature can use.
+backup-skipped = { $count ->
+    [one] { $count } fil i signaturmappen er ikke med: Sealwax kan ikke bruke den.
+   *[other] { $count } filer i signaturmappen er ikke med: Sealwax kan ikke bruke dem.
+}
+backup-failed = Sikkerhetskopien ble ikke laget
+# Button: back to the passphrase, to choose another place.
+backup-again = Prøv igjen
+backup-why-busy = En annen sikkerhetskopi er under arbeid. Vent til den er ferdig.
+# { $size } is about how much the backup takes.
+backup-why-no-space = Det er ikke nok ledig plass der: sikkerhetskopien trenger omtrent { $size }.
+# The copy of the mail database that is made first, on the disk with Sealwax's own folder.
+backup-why-no-space-here = Det er ikke nok ledig plass på disken der Sealwax har e-posten: å lage en sikkerhetskopi trenger omtrent { $size } der en stund.
+backup-why-too-large = Den disken kan ikke ha en så stor fil. FAT32, som mange minnepinner bruker, stopper ved 4 GB; velg en annen disk.
+# { $file } is a settings file's name, such as accounts.toml or rules/work.sieve.
+backup-why-settings = { $file } kan ikke leses, så sikkerhetskopien ville blitt ufullstendig. Se på filen og prøv igjen.
+backup-why-store = E-postdatabasen til Sealwax kunne ikke kopieres.
+# { $name } is the backup's file name; .part is added to it while it is being written.
+backup-why-in-the-way = En fil som heter «{ $name }.part», er i veien der. Flytt den, eller velg et annet navn.
+backup-why-not-allowed = Sealwax har ikke lov til å skrive der. Velg en annen mappe.
+backup-why-target = Filen kunne ikke skrives. Disken kan være full, fjernet eller skrivebeskyttet.
+backup-why-lost = Sikkerhetskopieringen stoppet uventet.
+# A toast's or a notification's button: shows how the backup went.
+backup-show = Vis
+backup-quit-title = Stoppe sikkerhetskopien og avslutte?
+backup-quit-body = Sikkerhetskopien er ikke ferdig. Hvis den skulle erstatte en eldre, blir den eldre liggende som den er.
+# Button: doesn't quit.
+backup-quit-stay = Fortsett
+backup-quit-stop = Stopp og avslutt

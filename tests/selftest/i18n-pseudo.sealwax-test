@@ -3,8 +3,8 @@
 # and a label too narrow for a longer translation is cut short where it shows. The window with
 # a message open, the main menu, the command palette, the keyboard shortcuts dialog, Move to,
 # Go to Folder, the folder dialogs, the Rules dialog and its editor, Show Original, the default
-# mail app and Start at Login questions, the account assistant, the composer and the Language
-# dialog. Skipped, as they aren't Sealwax's words: the mail itself (senders, subjects, snippets,
+# mail app and Start at Login questions, Export Backup, the account assistant, the composer and
+# the Language dialog. Skipped, as they aren't Sealwax's words: the mail itself (senders, subjects, snippets,
 # addresses, attachments' names and types, folder and account names), keys (Ctrl+Enter, the
 # keycaps), sizes (GLib's words), and libadwaita's own (the close and back buttons, its search
 # field, the shortcut dialog's search). Every message is fictional.
@@ -108,6 +108,30 @@ wait-until assert-setup open true
 assert-translated dialog close setup-address
 key Escape
 wait-until assert-setup open false
+
+# Export Backup: the form, the progress, Quit's question and the result. The buttons in the
+# password rows are libadwaita's.
+action app.export-backup
+assert-translated dialog backup-row-button
+setup-type backup-passphrase "blue lemon"
+assert-translated dialog backup-row-button
+setup-type backup-passphrase "blue lemon train"
+assert-translated dialog backup-row-button
+setup-type backup-passphrase-again "blue lemon train"
+assert-translated dialog backup-row-button
+backup-hold
+backup-answer $TMP/backup.tar.age
+setup-click backup-choose
+wait-until assert-backup-page running
+assert-translated dialog
+action app.quit
+wait-until assert-shown backup-quit true
+assert-translated dialog
+setup-respond backup-quit stay
+backup-release
+wait-until assert-backup-page result
+assert-translated dialog
+setup-click backup-close
 
 # The Language dialog.
 action app.language

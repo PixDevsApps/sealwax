@@ -96,6 +96,7 @@ mod tests {
                     "app.customize-shortcuts",
                     "app.language",
                     "app.start-at-login",
+                    "app.export-backup",
                     "win.pinned-senders",
                     "win.edit-rules",
                 ],

@@ -74,7 +74,7 @@ pub(crate) fn result_text(rebuilt: &IndexRebuilt) -> String {
     )
 }
 
-fn thousands(count: u64) -> String {
+pub(crate) fn thousands(count: u64) -> String {
     let digits = count.to_string();
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);
     for (index, digit) in digits.chars().enumerate() {

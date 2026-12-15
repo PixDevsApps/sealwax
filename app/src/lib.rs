@@ -52,6 +52,7 @@ harness_mod!(
 mod accessibility;
 mod activation;
 mod autostart;
+mod backup;
 mod cli;
 mod compose_actions;
 mod config;

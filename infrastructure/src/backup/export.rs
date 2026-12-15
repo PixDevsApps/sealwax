@@ -104,24 +104,22 @@ pub enum Place {
 
 /// An export on its way.
 pub struct Export {
-    pub cancel: Cancel,
     /// The latest progress, when asked for often enough.
     pub progress: async_channel::Receiver<Progress>,
     /// One result.
     pub done: async_channel::Receiver<Result<Exported, ExportError>>,
 }
 
-/// Makes a backup on a thread of its own. Dropping the [`Export`] doesn't stop it.
-pub fn start(request: Request) -> io::Result<Export> {
-    let cancel = Cancel::default();
+/// Makes a backup on a thread of its own, until `cancel` stops it. Dropping the [`Export`]
+/// doesn't.
+pub fn start(request: Request, cancel: Cancel) -> io::Result<Export> {
     let (progress_to, progress) = async_channel::bounded(1);
     let (done_to, done) = async_channel::bounded(1);
-    let watched = cancel.clone();
     std::thread::Builder::new()
         .name("sealwax-backup".into())
         .spawn(move || {
             let mut last: Option<Instant> = None;
-            let result = run(&request, &watched, &mut |progress| {
+            let result = run(&request, &cancel, &mut |progress| {
                 let writing = matches!(progress, Progress::Writing { .. });
                 if !writing || last.is_none_or(|at| at.elapsed() >= REPORT_EVERY) {
                     last = Some(Instant::now());
@@ -135,11 +133,7 @@ pub fn start(request: Request) -> io::Result<Export> {
             }
             let _ = done_to.send_blocking(result);
         })?;
-    Ok(Export {
-        cancel,
-        progress,
-        done,
-    })
+    Ok(Export { progress, done })
 }
 
 /// Removes what a crashed export left in the data folder; nothing while one runs.

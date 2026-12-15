@@ -561,7 +561,7 @@ pub(super) fn check(harness: &Harness, assertion: &str, args: &[String]) -> Step
         }
         "assert-field" => {
             let found = harness.widget(&args[0])?;
-            if found.is::<gtk::PasswordEntry>() {
+            if found.is::<gtk::PasswordEntry>() || found.is::<adw::PasswordEntryRow>() {
                 return Err("the password is never read back".to_owned());
             }
             let value = if let Some(editable) = found.dynamic_cast_ref::<gtk::Editable>() {

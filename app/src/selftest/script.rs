@@ -136,6 +136,7 @@ fn arity(command: &str) -> Option<(usize, usize)> {
         .chain(super::notify::COMMANDS)
         .chain(super::search::COMMANDS)
         .chain(super::background::COMMANDS)
+        .chain(super::backup::COMMANDS)
         .chain(super::setup::COMMANDS)
         .chain(super::triage::COMMANDS)
         .find(|(name, _, _)| *name == command)
