@@ -13,9 +13,12 @@ workspace = true
 # The store's schema steps and internals its suites (tests/store/) check, and the loopback socket
 # lookup the app's self-tests use: for tests only (ADR-025 amendment).
 test-support = []
+# The entry points of the fuzz targets in fuzz/ (docs/m9/security.md).
+fuzz = []
 
 [dependencies]
 sealwax-domain.workspace = true
+age.workspace = true
 sealwax-ui-model.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

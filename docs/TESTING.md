@@ -18,7 +18,8 @@ Evidence rules: record only what was actually run, with date, command, machine a
 | UI (headless) | The app on GTK Broadway with a private D-Bus bus, self-terminating; `sealwax-selftest --self-test` scripts (`tests/selftest/`; `sealwax-selftest` is the `uitest` crate's binary, Sealwax built with the `test-hooks` feature) that resize, activate actions, assert layout and state, take screenshots, and load fixture stores (`store-dir`, `fixtures`); `uitest/examples/theme_switch.rs` and `uitest/examples/palette.rs` | `tools/headless.sh`, `bash tools/ci.sh --ui` | Yes (scripts except `preview*`, `perf-*`, `live-*` and `testbed-*`) |
 | Security | Hostile-HTML suite against a local HTTP canary and a DNS canary (M5); secret grep over config, database and logs; outgoing-mail checks (no Bcc, no hostname); STARTTLS and STLS injection; TLS key exchange with an in-process server (`X25519MLKEM768` negotiated, X25519 without a HelloRetryRequest, P-256 after one; the provider's groups and the process default lettre takes, ADR-034); every fuzz target's entry point over `fuzz/corpus/` (M9) | `uitest/examples/hostile.rs` in `tools/ci.sh --ui`; `app/` and `engine/` tests (`engine::net`) | Yes |
 | Translations | Every catalog parses and holds only English's message ids with English's variables; the catalogs kept complete (`i18n::COMPLETE`: nb) have every English message; every `tr!` in the workspace names an English message with exactly its variables; every English message is used; the pseudo-locale and the fallback; dates in the catalog's words (`app::dates`); `config.toml`'s `language` and the line the Language dialog writes (ADR-033) | `ui-model/src/i18n/tests.rs`, `domain/src/language.rs`, `domain::config` and `infrastructure::settings_files` tests; the self-tests `language` and `i18n-pseudo` | Yes |
-| Fuzzing | 13 coverage-guided libFuzzer targets on the stable toolchain (M9, ML-093): message parsing, HTML, text, links, attachment names, autoconfig XML, search, `mailto:`, the config files, the theme, POP3, IMAP, and Sieve rules (parse, check, run, and the rules model written and read back); crashes kept as regression inputs | `fuzz/` (its own workspace), `tools/fuzz.sh <target> [seconds]` | The corpus only, through `cargo test`; fuzzing by hand |
+| Backup (ADR-036) | The file format, so far: paths, order and versions; the manifest and the end record; the passphrase lock (a wrong passphrase, a changed or cut-short file, a work factor or a header too large); the tar encoding held to fixed bytes, unpacked by GNU tar, other archives refused; a whole backup written and read back, and ones that don't agree with themselves refused | `domain::backup`, `infrastructure::backup` (`seal`, `tar`, `archive`), the fuzz target `backup` | Yes; fuzzing by hand |
+| Fuzzing | 14 coverage-guided libFuzzer targets on the stable toolchain (M9, ML-093): message parsing, HTML, text, links, attachment names, autoconfig XML, search, `mailto:`, the config files, the theme, POP3, IMAP, and Sieve rules (parse, check, run, and the rules model written and read back), and the backup's archive (ADR-036); crashes kept as regression inputs | `fuzz/` (its own workspace), `tools/fuzz.sh <target> [seconds]` | The corpus only, through `cargo test`; fuzzing by hand |
 | Live | Real Wayland session (NVIDIA rendering, notifications, activation, fcitx5) and real test accounts | Manual or agent with authorization | No |
 
 ## Headless runs
@@ -80,6 +81,19 @@ Measured with release builds unless noted; each entry names its spike or milesto
 Each milestone's exit criteria are the acceptance list. Results go here as dated entries, newest first, with screenshots in `tools/progress/`.
 
 ## Results
+
+### The backup's file format (ADR-036, stage 1), not released — 2026-12-15
+
+This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3), on the backup's branch after 1.7.5, with lettre 0.11.26, serde_json 1.0.157 and tokio 1.54.2. Nothing in the app uses the format yet.
+
+| Check | Result | Verdict |
+| --- | --- | --- |
+| `LC_ALL=C.UTF-8 SEALWAX_CI_DISPLAY=93 bash tools/ci.sh --ui` (its own worktree and `target`, 18:51–19:08 UTC) | Exit 0: 1,674 passed, 0 failed, 93 ignored; 111 scripts, 10,353 of 10,353 steps; hostile `production_failures=[] cases=60 dns=production=0 control=11 glib_criticals=0`. The first run stopped at `cargo doc` (a public comment linked to a private function), fixed | Pass |
+| `tools/fuzz.sh backup 600` | 34,259,489 inputs, no crash, hang or slow input; 34 MB at most | Pass |
+| A backup sealed at the real work factor, opened by a separate decryptor (Python's `cryptography`, written from age's specification), its archive listed by GNU tar, bsdtar and Python's `tarfile` | The same bytes as went in; every file listed, a long path with `å` and a 9 GiB size too | Pass |
+| `python3 tools/advisories.py` | 0 vulnerabilities in 510 packages; new among the notices: `basic-toml` unmaintained, at build time only | Pass |
+| The `age` tool itself | Not run (not installed) | Not verified |
+| The testbed suites with the new lettre and tokio | Not run (they need Docker) | Not verified |
 
 ### Fitting wide designs merged, releases built in a neutral folder, not released — 2026-12-15
 

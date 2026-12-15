@@ -9,6 +9,7 @@ pub mod address;
 pub mod appearance;
 pub mod attachment;
 pub mod autoconfig;
+pub mod backup;
 pub mod bodies;
 pub mod compose;
 pub mod config;

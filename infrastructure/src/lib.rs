@@ -4,7 +4,11 @@
 #![warn(clippy::unwrap_used)]
 
 pub mod accounts;
+pub mod backup;
 pub mod blobs;
+#[cfg(any(test, feature = "fuzz"))]
+#[doc(hidden)]
+pub mod fuzz;
 pub mod ingest;
 pub mod layout;
 pub mod logging;

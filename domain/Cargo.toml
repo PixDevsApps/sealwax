@@ -18,6 +18,8 @@ mail-builder.workspace = true
 mail-parser.workspace = true
 psl.workspace = true
 quick-xml.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 toml.workspace = true
 toml_edit.workspace = true
 

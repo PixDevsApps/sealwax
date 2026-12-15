@@ -115,7 +115,7 @@ tools/headless.sh 21 target/debug/sealwax-selftest --self-test tests/selftest/te
 ## Fuzzing and the advisory check (M9)
 
 ```sh
-bash tools/fuzz.sh list                    # the 13 targets
+bash tools/fuzz.sh list                    # the 14 targets
 bash tools/fuzz.sh message 900             # build, then fuzz one target for 900 s
 bash tools/fuzz.sh all 600 4               # every target, 600 s each, 4 at a time
 bash tools/fuzz.sh repro html target/fuzz-artifacts/html/crash-…   # one input again
@@ -124,7 +124,7 @@ git clone --depth 1 https://github.com/rustsec/advisory-db target/advisory-db
 python3 tools/advisories.py -v target/advisory-db Cargo.lock
 ```
 
-The fuzz targets live in `fuzz/`, a workspace of its own (excluded from the main one), so `cargo build` and CI never compile them. They link libFuzzer through the `libfuzzer-sys` crate on the stable toolchain, instrumented with SanitizerCoverage flags (`-C passes=sancov-module`); no nightly, no `cargo-fuzz` and no AddressSanitizer. Debug assertions and overflow checks are on (`fuzz/Cargo.toml`). Each target calls an entry point in the crates (`sealwax_domain::fuzz`, `sealwax_ui_model::fuzz`, `sealwax_engine::fuzz`, built for tests and with the `fuzz` feature) that also checks what the parser promises, so a property that fails is a crash. Working corpora, crashes and logs go to `target/fuzz-corpus/`, `target/fuzz-artifacts/` and `target/fuzz-logs/`; the checked-in seeds and every crash found are in `fuzz/corpus/<target>/`, which `cargo test -p sealwax-domain -p sealwax-ui-model -p sealwax-engine` runs through the same entry points. The advisory check reads the public RustSec database (cloned into `target/`, never committed) instead of installing `cargo audit`.
+The fuzz targets live in `fuzz/`, a workspace of its own (excluded from the main one), so `cargo build` and CI never compile them. They link libFuzzer through the `libfuzzer-sys` crate on the stable toolchain, instrumented with SanitizerCoverage flags (`-C passes=sancov-module`); no nightly, no `cargo-fuzz` and no AddressSanitizer. Debug assertions and overflow checks are on (`fuzz/Cargo.toml`). Each target calls an entry point in the crates (`sealwax_domain::fuzz`, `sealwax_ui_model::fuzz`, `sealwax_infrastructure::fuzz`, `sealwax_engine::fuzz`, built for tests and with the `fuzz` feature) that also checks what the parser promises, so a property that fails is a crash. Working corpora, crashes and logs go to `target/fuzz-corpus/`, `target/fuzz-artifacts/` and `target/fuzz-logs/`; the checked-in seeds and every crash found are in `fuzz/corpus/<target>/`, which `cargo test -p sealwax-domain -p sealwax-ui-model -p sealwax-infrastructure -p sealwax-engine` runs through the same entry points. The advisory check reads the public RustSec database (cloned into `target/`, never committed) instead of installing `cargo audit`.
 
 ## Headless GTK runs
 
