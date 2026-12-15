@@ -59,7 +59,8 @@ const HEIGHT_JS: &str = r#"(() => {
     const root = document.documentElement;
     if (!root) return -1;
     const box = Math.ceil(root.getBoundingClientRect().height);
-    const scroll = root.scrollHeight;
+    // scrollHeight counts in the root's own pixels: a fitted design's zoom scales it to the view's.
+    const scroll = Math.ceil(root.scrollHeight * (parseFloat(getComputedStyle(root).zoom) || 1));
     return scroll > window.innerHeight ? Math.max(box, scroll) : box;
   };
   const report = () => {
@@ -88,6 +89,7 @@ const HEIGHT_JS: &str = r#"(() => {
     previousStep = step;
   });
   new ResizeObserver(report).observe(document.documentElement);
+  window.sealwaxHeight = report;
   report();
   frame();
   const loaded = () => post('loaded', {load});
@@ -273,6 +275,7 @@ const MARGINS_JS: &str = r#"(() => {
   const set = (element, name, value) => element.style.setProperty(name, value, 'important');
   const find = () => {
     if (getComputedStyle(root).backgroundImage !== 'none') return null;
+    if ((parseFloat(getComputedStyle(root).zoom) || 1) !== 1) return null;
     const width = root.getBoundingClientRect().width;
     let left = Infinity;
     let right = -Infinity;
@@ -416,6 +419,71 @@ const MARGINS_JS: &str = r#"(() => {
   new ResizeObserver(run).observe(root);
   window.addEventListener('load', run, {once: true});
 })();"#;
+
+/// Fits a design wider than the view to the view's width (issue #60, the owner's word of
+/// 2026-12-08): a newsletter laid out at a fixed 680 px in a 580 px reader shows whole, at 85%.
+/// The design's least width is measured with the root at no width and no zoom, so a fixed
+/// table counts and a fluid one doesn't, then put back before anything paints. Above it, the
+/// root's CSS `zoom` scales the page to the view's width. WebKit then reports boxes and link
+/// positions in the view's pixels but the root's scroll and client sizes in its own, so the
+/// fit keys on the window's width and the height script scales the root's scrollHeight.
+/// Below [`FIT_FLOOR`] the text would be too small to read: the page stays at that size and
+/// scrolls sideways inside its view. The fit is found again when the view's width changes and
+/// once the images are in, and a new zoom has the height and margin scripts look again, since
+/// no ResizeObserver sees it. The zoom goes out as `fit`, for the log.
+const FIT_JS: &str = r#"(() => {
+  const load = SEALWAX_LOAD;
+  const root = document.documentElement;
+  const body = document.body;
+  const post = (zoom) => window.webkit.messageHandlers.fit.postMessage({load, zoom});
+  if (!root || !body) { post(1); return; }
+  const FLOOR = SEALWAX_FIT_FLOOR;
+  const style = root.style;
+  const zoom = [style.getPropertyValue('zoom'), style.getPropertyPriority('zoom')];
+  const width = [style.getPropertyValue('width'), style.getPropertyPriority('width')];
+  const put = (name, [value, priority]) => {
+    if (value) style.setProperty(name, value, priority);
+    else style.removeProperty(name);
+  };
+  const least = () => {
+    style.setProperty('zoom', '1', 'important');
+    style.setProperty('width', '0px', 'important');
+    const measured = Math.max(root.scrollWidth, body.scrollWidth);
+    put('width', width);
+    return measured;
+  };
+  let view = -1;
+  let shown = -1;
+  const fit = (again) => {
+    // The view's width in its own pixels: the root's clientWidth follows the zoom in quirks mode.
+    const now = window.innerWidth;
+    if (now === view && !again) return;
+    view = now;
+    let wanted = 1;
+    try {
+      const design = least();
+      if (now > 0 && design > now + 1) wanted = Math.max(FLOOR, now / design);
+    } catch (error) {
+      wanted = 1;
+    }
+    if (wanted < 1) style.setProperty('zoom', String(wanted), 'important');
+    else put('zoom', zoom);
+    if (wanted !== shown) {
+      shown = wanted;
+      post(wanted);
+      // A new zoom leaves the root's own size as it was: no ResizeObserver sees it.
+      if (window.sealwaxMargins) window.sealwaxMargins.run();
+      if (window.sealwaxHeight) window.sealwaxHeight();
+    }
+  };
+  fit(true);
+  window.addEventListener('resize', () => fit(false));
+  window.addEventListener('load', () => fit(true), {once: true});
+})();"#;
+
+/// The least a design is scaled to fit the view (see `FIT_JS`); a design that needs more
+/// scrolls sideways inside its view.
+const FIT_FLOOR: f64 = 0.6;
 
 /// Turns a styled body's colours dark (issue #27, `dark_styled_mail` under a dark theme): the
 /// reader stylesheet gives the theme's background and text (`--sealwax-dark-background`,
@@ -742,6 +810,9 @@ struct State {
     collapse_quotes: Cell<bool>,
     /// Loads fit a styled body's margins to its column (the page's choice per body).
     fit_margins: Cell<bool>,
+    /// Loads fit a design wider than the view to its width (the reader's bodies; not a print
+    /// document).
+    fit_width: Cell<bool>,
     handler: RefCell<Option<Handler>>,
     height: Cell<i32>,
 }
@@ -773,7 +844,7 @@ impl MessageView {
     ) -> Self {
         let ucm = webkit6::UserContentManager::new();
         for name in [
-            "height", "frame", "loaded", "link", "hover", "quotes", "margins",
+            "height", "frame", "loaded", "link", "hover", "quotes", "margins", "fit",
         ] {
             ucm.register_script_message_handler(name, Some(WORLD));
         }
@@ -858,6 +929,12 @@ impl MessageView {
         self.state.fit_margins.set(fit);
     }
 
+    /// Whether the next loads fit a design wider than the view to its width: the reader sets
+    /// it for every body it shows. Off for a blank view, so a print document keeps its size.
+    pub(super) fn set_fit_width(&self, fit: bool) {
+        self.state.fit_width.set(fit);
+    }
+
     /// A new load: fresh helper scripts that tag their reports with its number, and one
     /// navigation decision expected for it.
     fn start(&self, html: &str) {
@@ -870,6 +947,9 @@ impl MessageView {
         if self.state.fit_margins.get() {
             scripts.push(DARK_JS.to_owned());
             scripts.push(tagged(MARGINS_JS));
+        }
+        if self.state.fit_width.get() {
+            scripts.push(tagged(FIT_JS).replace("SEALWAX_FIT_FLOOR", &FIT_FLOOR.to_string()));
         }
         scripts.extend([tagged(HEIGHT_JS), tagged(LINKS_JS)]);
         if self.state.collapse_quotes.get() {
@@ -926,6 +1006,7 @@ impl MessageView {
         self.state.handler.replace(None);
         self.state.collapse_quotes.set(false);
         self.state.fit_margins.set(false);
+        self.state.fit_width.set(false);
         if self.view.parent().is_some() {
             self.view.unparent();
         }
@@ -1113,6 +1194,24 @@ impl MessageView {
                         .object_get_property("fitted")
                         .is_some_and(|value| value.to_boolean());
                     state.emit(ViewEvent::Margins(fitted));
+                }
+            ),
+        );
+        self.ucm.connect_script_message_received(
+            Some("fit"),
+            glib::clone!(
+                #[strong]
+                state,
+                move |_, value| {
+                    let number = |name: &str| {
+                        value
+                            .object_get_property(name)
+                            .map_or(-1.0, |value| value.to_double())
+                    };
+                    if number("load") != state.load.get() as f64 {
+                        return;
+                    }
+                    tracing::debug!(zoom = number("zoom"), "reader: a design fitted to the view");
                 }
             ),
         );
@@ -1315,7 +1414,7 @@ mod tests {
     /// (SECURITY.md "Message rendering", ML-093).
     #[test]
     fn helper_scripts_load_nothing() {
-        for script in [HEIGHT_JS, LINKS_JS, QUOTES_JS, MARGINS_JS, DARK_JS] {
+        for script in [HEIGHT_JS, LINKS_JS, QUOTES_JS, MARGINS_JS, DARK_JS, FIT_JS] {
             for call in [
                 "fetch",
                 "XMLHttpRequest",

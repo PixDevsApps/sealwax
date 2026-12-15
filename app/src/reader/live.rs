@@ -461,6 +461,7 @@ impl Inner {
                 self.engine.set_parts(view.page_id(), html.parts.clone());
                 view.set_collapse_quotes(html.collapse_quotes);
                 view.set_fit_margins(html.style == BodyStyle::Paper);
+                view.set_fit_width(true);
                 view.load(
                     &html.html,
                     &stylesheet(&theme, html.style),

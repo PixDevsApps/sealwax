@@ -10,6 +10,8 @@
 //! | `assert-bodies-requested NAME…` | The last `FetchBodies` the fake engine took asked for these samples, in order |
 //! | `assert-body STATE` | The app's reader shows `downloading`, `download-failed`, `not-downloaded`, `plain`, `html-themed`, `html-paper`, `empty`, `missing` or `none` |
 //! | `assert-body-text TEXT` | The app's reader's body (plain text or the HTML's text) contains TEXT |
+//! | `assert-body-zoom ZOOM` | The app's reader's HTML body is scaled to ZOOM (±0.01) to fit its view, 1 as designed, and its view is as tall as it, with no blank space under it (issue #60) |
+//! | `assert-body-overflow BOOL` | The app's reader's HTML body is wider than its view, so it scrolls sideways |
 
 use super::{Harness, StepResult, blocking, equal};
 use crate::reader::samples;
@@ -26,6 +28,8 @@ pub(super) const COMMANDS: &[(&str, usize, usize)] = &[
     ("assert-bodies-requested", 1, usize::MAX),
     ("assert-body", 1, 1),
     ("assert-body-text", 1, 1),
+    ("assert-body-zoom", 1, 1),
+    ("assert-body-overflow", 1, 1),
 ];
 
 /// The first sync's preview of a body, in bytes.
@@ -40,7 +44,11 @@ pub(super) fn handles(command: &str) -> bool {
     command.starts_with("bodies-")
         || matches!(
             command,
-            "assert-bodies-requested" | "assert-body" | "assert-body-text"
+            "assert-bodies-requested"
+                | "assert-body"
+                | "assert-body-text"
+                | "assert-body-zoom"
+                | "assert-body-overflow"
         )
 }
 
@@ -100,6 +108,54 @@ pub(super) async fn step(harness: &Harness, command: &str, args: &[String]) -> S
             } else {
                 Err(format!("the body lacks {:?}", args[0]))
             }
+        }
+        "assert-body-zoom" => {
+            let reader = harness.state.reader().ok_or("the reader isn't installed")?;
+            let wanted = args[0]
+                .parse::<f64>()
+                .map_err(|_| format!("expected a zoom, got {}", args[0]))?;
+            let found = reader
+                .eval(
+                    "const root = document.documentElement; \
+                     return [parseFloat(getComputedStyle(root).zoom) || 1, \
+                             Math.ceil(root.getBoundingClientRect().height), window.innerHeight];",
+                )
+                .await?;
+            let at = |index: u32| {
+                found
+                    .object_get_property_at_index(index)
+                    .map_or(0.0, |value| value.to_double())
+            };
+            let (zoom, content, view) = (at(0), at(1), at(2));
+            println!("  # the body's zoom: {zoom:.3}; {content} px of it in a {view} px tall view");
+            if (zoom - wanted).abs() > 0.01 {
+                Err(format!("the body's zoom is {zoom:.3}, not {wanted}"))
+            } else if (view - content).abs() > 2.0 {
+                Err(format!("the body's view is {view} px tall, not {content}"))
+            } else {
+                Ok(())
+            }
+        }
+        "assert-body-overflow" => {
+            let reader = harness.state.reader().ok_or("the reader isn't installed")?;
+            let widths = reader
+                .eval(
+                    "const page = document.scrollingElement || document.documentElement; \
+                     return [page.scrollWidth, page.clientWidth];",
+                )
+                .await?;
+            let at = |index: u32| {
+                widths
+                    .object_get_property_at_index(index)
+                    .map_or(0.0, |value| value.to_double())
+            };
+            let (content, view) = (at(0), at(1));
+            println!("  # the body: {content} px wide in a {view} px view");
+            equal(
+                "the body overflows",
+                content > view + 1.0,
+                super::script::boolean(&args[0])?,
+            )
         }
         other => Err(format!("unknown command {other}")),
     }

@@ -1,0 +1,46 @@
+# Issue #60: a design wider than the reader is shrunk to fit its width, down to 60 % of its size,
+# and scrolls sideways past that. A design that fits is shown as designed, and the view ends
+# where the shrunk design does, with no blank space under it. Widening the window shows the
+# design at its own size again. On the reporter's 1102 × 762 window. Every name and message is
+# fictional.
+# Run: tools/headless.sh 61 target/debug/sealwax-selftest --self-test tests/selftest/reader-fit.sealwax-test
+
+desktop tiling
+resize 1102 762
+mail-account Personal
+mail-add Personal:inbox 30m "Fits as designed" "from=Research Digest" html "text=</p><table role='presentation' width='100%' bgcolor='#eef0f2' cellpadding='0' cellspacing='0'><tr><td align='center' style='padding:16px 0'><table role='presentation' width='520' bgcolor='#ffffff' cellpadding='0' cellspacing='0' style='width:520px'><tr><td align='center' style='padding:24px;font:28px Helvetica,Arial,sans-serif;color:#555'>This week's research from your network</td></tr><tr><td style='padding:0 24px'><table width='100%' bgcolor='#3b6ea5' style='height:240px'><tr><td style='color:#fff;font:bold 18px Arial'>Featured article</td></tr></table></td></tr><tr><td align='center' style='padding:24px;font:20px Arial;color:#333'><a href='https://example.test/d'>Discover more</a> on Example Research</td></tr></table></td></tr></table><p>"
+mail-add Personal:inbox 20m "Very wide" "from=Research Digest" html "text=</p><table role='presentation' width='100%' bgcolor='#eef0f2' cellpadding='0' cellspacing='0'><tr><td align='center' style='padding:16px 0'><table role='presentation' width='1400' bgcolor='#ffffff' cellpadding='0' cellspacing='0' style='width:1400px'><tr><td align='center' style='padding:24px;font:28px Helvetica,Arial,sans-serif;color:#555'>This week's research from your network</td></tr><tr><td style='padding:0 24px'><table width='100%' bgcolor='#3b6ea5' style='height:240px'><tr><td style='color:#fff;font:bold 18px Arial'>Featured article</td></tr></table></td></tr><tr><td align='center' style='padding:24px;font:20px Arial;color:#333'><a href='https://example.test/d'>Discover more</a> on Example Research</td></tr></table></td></tr></table><p>"
+mail-add Personal:inbox 10m "Wide newsletter" "from=Research Digest" html "text=</p><table role='presentation' width='100%' bgcolor='#eef0f2' cellpadding='0' cellspacing='0'><tr><td align='center' style='padding:16px 0'><table role='presentation' width='680' bgcolor='#ffffff' cellpadding='0' cellspacing='0' style='width:680px'><tr><td align='center' style='padding:24px;font:28px Helvetica,Arial,sans-serif;color:#555'>This week's research from your network</td></tr><tr><td style='padding:0 24px'><table width='100%' bgcolor='#3b6ea5' style='height:240px'><tr><td style='color:#fff;font:bold 18px Arial'>Featured article</td></tr></table></td></tr><tr><td align='center' style='padding:24px;font:20px Arial;color:#333'><a href='https://example.test/d'>Discover more</a> on Example Research</td></tr></table></td></tr></table><p>"
+folder inbox Personal
+
+# 680 px in a 577 px view: shrunk to fit, nothing to scroll.
+list-select 0
+wait-until assert-reader-page message
+wait-until assert-body-zoom 0.84
+assert-body-overflow false
+wait-frames 5
+screenshot $DIR/../../.local/selftest/reader-fit-shrunk.png
+
+# A wider window has room for it: as designed.
+resize 1440 900
+wait-until assert-body-zoom 1
+assert-body-overflow false
+
+# And back.
+resize 1102 762
+wait-until assert-body-zoom 0.84
+assert-body-overflow false
+
+# 1400 px would need 41 %: 60 %, and the rest scrolls sideways.
+list-select 1
+wait-until assert-reader-page message
+wait-until assert-body-zoom 0.6
+assert-body-overflow true
+wait-frames 5
+screenshot $DIR/../../.local/selftest/reader-fit-floor.png
+
+# 520 px fits: as designed.
+list-select 2
+wait-until assert-reader-page message
+wait-until assert-body-zoom 1
+assert-body-overflow false
