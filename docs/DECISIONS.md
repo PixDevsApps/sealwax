@@ -42,6 +42,7 @@ Use this page for decisions with meaningful long-term cost. Keep each entry shor
 | 033 | A language choice: Fluent catalogs built into the binary | Accepted (owner, 2026-12-04, on issue #52); stage 1 built (the registry, the Language dialog, the pseudo-locale) |
 | 034 | TLS crypto from aws-lc-rs, with post-quantum key exchange | Accepted (owner, 2026-12-04); built on `work/tls-aws-lc` |
 | 035 | Load Older Mail…: back to a day or the whole folder; `first_sync` per account | Accepted (owner, 2026-12-06, on issue #59); built on `work/issue-59` |
+| 036 | A local encrypted backup: one age file, restored only into an empty profile | Proposed, awaiting the owner's review (issue #54); nothing built |
 
 ## ADR-001 — Standalone native application (2026-10-04)
 
@@ -1197,6 +1198,10 @@ The owner's decisions on the sign-off sheet (2026-10-19). (1) The 150 ms rule of
 
 **Status:** Accepted — the owner, 2026-12-06: "Let's accept, I go with your recommendations. Post a reply, and start the implementation", on [issue #59](https://github.com/PixDevsApps/sealwax/issues/59), which asks to load a folder's older mail back to a chosen day, with progress and a way to stop it, and how far back an account's first sync goes. Both join the 1.x list and are built now, beside the language choice; the local encrypted backup (issue #54) stays next. Downloading the bodies of that older mail for offline reading stays off the list: a later decision. How: [ADR-035](#adr-035--load-older-mail-back-to-a-day-or-the-whole-folder-first_sync-per-account-2026-12-06).
 
+### ADR-013 amendment — a local encrypted backup onto the 1.x list (2026-12-15)
+
+**Status:** Proposed — awaiting the owner's review. The [2026-12-04 amendment](#adr-013-amendment--a-language-choice-translations-off-the-never-list-2026-12-04) put a local encrypted backup ([issue #54](https://github.com/PixDevsApps/sealwax/issues/54)) next after the language choice; this one says what that covers. On the list: **Export Backup…**, one file encrypted with a passphrase, and **Restore from a Backup…** in a new installation's setup assistant. Off the list: copies to WebDAV, S3 or any other server, syncing between computers, an unencrypted export, scheduled backups, and restoring into a Sealwax that already has accounts. How: [ADR-036](#adr-036--a-local-encrypted-backup-one-age-file-restored-only-into-an-empty-profile-2026-12-15).
+
 ## ADR-014 — WYSIWYG composer in an editable WebKit view (2026-10-04)
 
 **Status:** The WYSIWYG format is accepted — user decision, 2026-10-04 (over a Markdown composer). The mechanism is proposed; S7 confirms it.
@@ -2105,3 +2110,64 @@ GTK 4.24.2 (installed here 2026-11-26) still gets the patched daemon: its NEWS l
 
 **Consequences:** a large `"all"` first sync takes longer before the folder is first complete, and the store grows with every header loaded (not measured). A load only runs while the account is connected, and one folder at a time per account. Checked with the fake IMAP server's three flavours (engine tests: back to a day, the whole folder, stopping, a longer `first_sync` filling in folders synced before) and the app's scripted self-tests; **not** run against the Docker testbed or a real server.
 
+## ADR-036 — A local encrypted backup: one age file, restored only into an empty profile (2026-12-15)
+
+**Status:** Proposed — awaiting the owner's review; nothing is built. For [issue #54](https://github.com/PixDevsApps/sealwax/issues/54); the scope is the [ADR-013 amendment](#adr-013-amendment--a-local-encrypted-backup-onto-the-1x-list-2026-12-15) of the same day. Decided by the owner already: local only; one file, always encrypted with a passphrase, in the [age](https://age-encryption.org/v1) format; passwords and sign-in tokens left out; restore only into an empty profile, with every file checked before anything is moved into place; the same file for the Arch package and the Flatpak.
+
+**Decision:**
+
+*The file*
+- **A tar archive inside an age file,** named `sealwax-2026-12-15.tar.age` by default. `age -d FILE | tar x` opens it without Sealwax. Not compressed: there is no decompression bomb to defend against, and the format needs no second library.
+- **In this order:** `manifest.json` (format number, Sealwax version, database schema version, date, the accounts' names and servers, counts and the total size), the settings files, `store.sqlite`, the message files as `blobs/ab/cd/<SHA-256>` in rising order, and last `end.json` (what was really written, the SHA-256 of every settings file and of the database, and the message files that were missing or damaged on the old computer). A message file's name is already its SHA-256, so the manifest doesn't list them.
+- **A strict reader and writer of Sealwax's own,** a small subset of POSIX tar: regular files at known paths, with pax records only for a long path or a size of 8 GiB or more. Anything else is refused: links, devices, folders, unknown or repeated paths, `..`, a wrong order, data after the end.
+- **Versions:** `format` is 1 and rises only when an older Sealwax could not read the file correctly. Every later Sealwax reads every earlier format. An older database is brought up to date by the ordinary migrations. A newer format or database is refused with "update Sealwax first".
+- **Encryption:** age's passphrase (scrypt) recipient through the `age` crate, behind one small module. The work factor is fixed at 2^18 (256 MiB of memory), not fitted to the computer's speed, so a backup from a fast computer opens on a slow one. Restore accepts at most 2^20 (1 GiB) and refuses more before doing the work, so a hostile file can't exhaust memory. The passphrase is typed twice, has at least 12 characters, is never stored, and can't be recovered.
+
+*Making it*
+- **What goes in:** the database's own tables; every message file they refer to, downloaded IMAP mail included; `config.toml`, `keys.toml`, `accounts.toml`, `rules/`, `signatures/`, and `layout.toml` (the saved searches). **What stays out:** everything in the keyring, GnuPG keys, the search index, the cache, logs, the account journal, start at login, default-app settings, and the unread-count file.
+- **The database is copied table by table** into a new file, inside one read transaction, on a thread and a connection of its own. Sync, sending and the window go on meanwhile. It is not `VACUUM INTO`: half the database is the search index, which a restore must not trust and rebuilds anyway.
+- **Message files are held while the export runs:** a deletion waits in the blob store until the export ends, and storing the same bytes again cancels the waiting deletion. A crash while holding leaves at most files nobody refers to.
+- **A missing or damaged message file doesn't stop the export.** It is left out, recorded in `end.json`, and told to the user.
+- **Progress, Cancel and quitting:** progress by bytes; Cancel and quitting remove the unfinished file and the temporary copy. An unfinished file can't pass for a whole one, because age marks the last chunk.
+
+*Restoring it*
+- **The file is untrusted input,** whoever it came from: encryption shows that its maker knew the passphrase, nothing more. Everything is unpacked into a private folder beside the real data and checked there. Nothing is used until the whole age file has been read to its end and `end.json` agrees.
+- **The backup's database is never opened as Sealwax's own.** Sealwax creates a new database with its own schema at the backup's version, copies the known columns of the known tables into it with the backup attached as untrusted, and then migrates and checks it. Triggers, views and extra tables in the backup have no effect.
+- **A review page before anything is moved:** the date, each account with its servers, the amount of mail, what is missing, and the commands under Open With. Those commands are left switched off in the restored `config.toml` unless the user keeps them; no other setting runs a program.
+- **Old secrets are removed:** anything the keyring still holds under a restored account's name is deleted before the account connects, so a made-up `accounts.toml` can't send a stored password to another server.
+- **Moving into place survives a crash at any point.** When all is checked and on disk, a `ready` mark is written and Sealwax restarts. The start, before it reads settings or opens the database, moves the parts into place one by one, `accounts.toml` last. Every step can be repeated. A crash before the mark leaves the empty profile as it was; a crash after it is finished by the next start.
+- **Only into an empty profile:** no account in `accounts.toml` and none in the database. Settings files already there are kept beside the new ones as `*.before-restore`.
+
+*Nothing is sent twice, and old changes aren't replayed* (done on the copy during restore, so it holds for every backup)
+- **No mail leaves by itself after a restore.** Every message that was waiting or being sent becomes **uncertain**, the state Sealwax already has for a send it can't account for, with its own explanation: the old computer may have sent it since. The user chooses Send Again (the same bytes and Message-ID), It Was Sent, or Back to Drafts. One whose message wasn't built yet goes back to a draft. A future scheduled send must be held the same way.
+- **A copy still owed to the Sent folder** is looked for by Message-ID in the whole folder before it is added.
+- **Waiting changes to mail are dropped** (read, star, move, delete made offline and not yet on the server), and the messages shown as the server last had them. Weeks later, such a change could delete or move mail the user has since dealt with.
+- **Drafts** that have a copy on the server are not uploaded, and no server copy is deleted, until the user edits them. A draft that never reached the server is uploaded as usual.
+- **Sync goes on from where the backup was,** as on a computer that was switched off: a changed UIDVALIDITY starts that folder again, and everything newer comes in as new mail. Mail whose file is missing is downloaded again.
+- **POP3:** the record of what was downloaded comes along, so nothing is fetched twice. A message whose file is missing from the backup loses that record, so it is downloaded again if the server still has it and is never deleted there. The review page says that two computers on the same POP3 account split its mail when the account deletes from the server.
+
+*Where it lives*
+- `domain`: the manifest, the path rules and the version rules, with no I/O. `infrastructure`: age, tar, the copy, the hold, the export and the restore, on standard threads. `engine`: removing old secrets, as a new entry in the account journal. `app`: the two dialogs and the restart. **Export Backup…** is in the main menu and the palette (`export-backup`), **Restore from a Backup…** in the setup assistant (`restore-backup`); neither has a key (ADR-017).
+
+**Reason:** the file format is the part that can't be changed once people have backups, so it is made of two public formats that will still open if Sealwax doesn't. Settling unsent mail at restore rather than at export is what makes it safe: a backup may be a year old, and only the computer that restores it knows that it was restored. Using the uncertain state adds no second set of rules for sending. Copying rows into a database Sealwax built itself removes a whole class of attack, and the same copy routine serves both directions.
+
+**Measured** (2026-12-15, a throwaway program, 24 threads, NVMe, btrfs; 100,000 generated messages, 667 MiB of message files, schema v15):
+
+| What | Result |
+| --- | --- |
+| The database, search index included | 231 MB |
+| `VACUUM INTO` with another connection writing (two runs) | 0.94 and 0.40 s, 219 MB; the writer's p99 16 and 20 ms, its slowest commit 27 ms |
+| Copying every table but the search index into a new file, indexes included (no writer running) | 0.62 s, 103 MB; `integrity_check` and `foreign_key_check` clean |
+| The age passphrase at 2^18, 2^20 and 2^21 | 0.41 s and 258 MiB; 1.7 s and 1.0 GiB; 3.4 s and 2.0 GiB. With the limit at 2^20, a 2^21 file is refused in under 0.1 ms |
+| Encrypting 2 GiB to disk; decrypting it | 2.9 s; 1.7 s |
+| Unpacking 100,000 message files with GNU tar, then one `syncfs` | 4.5 s + 0.5 s |
+
+An age file made by the crate was opened by a separate short decryptor (Python) written from the specification, and GNU tar listed its contents. A cut-short file, a changed byte and a wrong passphrase were each refused. Not checked: the `age` tool itself, and saving through the Flatpak's file portal.
+
+**Alternatives:** `VACUUM INTO` (simpler to call, twice the size, and it carries the index nobody may trust); SQLite's backup API (starts again whenever another connection writes); copying the database file and its WAL (not consistent while sync runs); a zip or a format of our own (`age` and `tar` wouldn't open it); zstd inside (generated mail shrank to 29 %, but real mail is largely attachments that are already compressed; a later format can add it); the `tar` crate (its long-name handling reads sizes the archive chooses, and only a small part of it is needed); an implementation of age's passphrase mode of our own (about 8 new crates instead of 74, for cryptographic code we would have to maintain; the file would be identical, so this can change later); holding the outbox in a new state (a second path through the code that must never send twice); restoring into a profile with mail (merging two histories of the same accounts); finishing the restore without a restart (a second path beside the one a crash needs anyway).
+
+**Consequences:** the `age` crate (0.13.0, MIT or Apache-2.0, MSRV 1.87, beta by its own word) adds 74 packages to the lock file with its default features off, most of them for recipients Sealwax doesn't use. `cargo deny`'s licence, source and ban checks pass with them; the advisory check adds one notice, `basic-toml` unmaintained (RUSTSEC-2026-0374), used at build time only. The effect on the binary's size isn't measured. An export needs free space for the copied tables beside the mail, and a restore for the whole backup. A FAT32 stick can't hold a backup over 4 GiB; the error says so. Search covers less of the mail that was never downloaded until it is opened, because the index held more of its preview than the database does. age files can't be added to, so every export is a whole one. A forgotten passphrase means the backup is lost. SECURITY.md gets a row for a hostile backup file and the user guide a chapter when it is built.
+
+**Tests it must pass:** `kill -9` at points through an export and before and after each step of moving into place; a set of hostile files (paths, links, sizes, order, a cut-short file, a huge work factor, triggers in the database, commands in the settings) and a fuzz target for the reader; an export while sync writes and deletes; no secret in any file; every outbox state restored with the fake SMTP server seeing nothing sent; POP3 without duplicates or deletions; a kept backup from each schema version from the first release on; package to Flatpak and back.
+
+**Build order,** each a reviewable change: (1) the format: manifest, tar, age, fuzz target; (2) the export without a window: copy, hold, kill tests; (3) Export Backup…; (4) reading, checking and rebuilding a backup in its private folder, with the rules for unsent mail; (5) moving into place, old secrets, crash tests; (6) Restore from a Backup…, the restart, the guide. Released together, after (6): until a restore has been proven, the format is not fixed.
