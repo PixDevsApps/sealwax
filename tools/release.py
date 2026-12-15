@@ -12,9 +12,10 @@
 
 The version is Cargo.toml's. HEAD must be the commit tagged v<version>, the working tree clean,
 and CHANGELOG.md must have a "## <version>" section. build runs tools/package-source.py and
-makepkg (the Microsoft client ID as package-source.py finds it). github needs the tag pushed;
-aur needs the owner's AUR account and SSH key (SEALWAX_AUR_SSH_KEY names the key file if ssh
-doesn't find it). Publishing is the owner's act: an agent runs github and aur only on the
+makepkg (the Microsoft client ID as package-source.py finds it), in /var/tmp/sealwax-build, and
+stops if the package names the builder's home folder; github checks that again. github needs the
+tag pushed; aur needs the owner's AUR account and SSH key (SEALWAX_AUR_SSH_KEY names the key file
+if ssh doesn't find it). Publishing is the owner's act: an agent runs github and aur only on the
 owner's word.
 """
 import gzip
@@ -38,6 +39,10 @@ STABLE_NAME = "sealwax-x86_64.pkg.tar.zst"
 # the downloads (ADR-027 amendment), so every release carries it. It is the one tools/flatpak.py
 # site wrote for the published repository; it changes only with that repository's address or key.
 FLATPAK_REF = root / ".local" / "flatpak" / "site" / "io.github.pixdevsapps.Sealwax.flatpakref"
+
+# makepkg writes the folder it runs in into the package (.BUILDINFO's builddir and startdir), so
+# a release is built in this one, which names no one's home.
+BUILD_DIR = pathlib.Path("/var/tmp/sealwax-build")
 
 
 def run(*args: str, cwd: pathlib.Path = root, env: dict | None = None) -> None:
@@ -96,16 +101,44 @@ def package_list(text: str, name: str) -> list[str]:
     return re.findall(r"'([^']*)'", match.group(1))
 
 
+def check_paths(package: pathlib.Path) -> None:
+    """Stops if a file in the package, or makepkg's own records in it, names the builder's home."""
+    home = str(pathlib.Path.home()).encode()
+    with tarfile.open(package) as source:
+        holding = [
+            member.name for member in source
+            if home in member.name.encode() or home in member.linkname.encode()
+            or (member.isfile() and home in source.extractfile(member).read())
+        ]
+    if holding:
+        raise SystemExit(f"{package.name} names the builder's home folder in {', '.join(holding)}")
+
+
+def makepkg(ver: str, package_dir: pathlib.Path, *options: str) -> None:
+    """Runs makepkg on package_dir's PKGBUILD in BUILD_DIR; the package goes to package_dir."""
+    if BUILD_DIR.exists():
+        shutil.rmtree(BUILD_DIR)
+    # Fails if someone else made the folder in the meantime.
+    BUILD_DIR.mkdir(mode=0o700)
+    for name in ("PKGBUILD", f"sealwax-{ver}.tar.gz", "THIRD-PARTY-LICENSES.txt"):
+        shutil.copy2(package_dir / name, BUILD_DIR)
+    folders = {name: str(BUILD_DIR) for name in ("BUILDDIR", "SRCDEST")}
+    run("makepkg", *options, cwd=BUILD_DIR,
+        env={**os.environ, **folders, "PKGDEST": str(package_dir)})
+    shutil.rmtree(BUILD_DIR)
+
+
 def build(ver: str) -> None:
     check_release(ver)
     run(sys.executable, "tools/package-source.py")
     package_dir = root / ".local" / "package"
-    makepkg = ["makepkg", "--cleanbuild", "--force"]
+    options = ["--cleanbuild", "--force"]
     # Rust from rustup's own installer isn't a pacman package (INSTALL.md).
     if subprocess.run(["pacman", "-T", "rust", "cargo"], capture_output=True).returncode != 0:
-        makepkg.append("--nodeps")
-    run(*makepkg, cwd=package_dir)
+        options.append("--nodeps")
+    makepkg(ver, package_dir, *options)
     package = package_dir / f"sealwax-{ver}-1-x86_64.pkg.tar.zst"
+    check_paths(package)
     out = release_dir(ver)
     if out.exists():
         shutil.rmtree(out)
@@ -157,6 +190,9 @@ def github(ver: str) -> None:
     missing = [path for path in files(ver) if not path.exists()]
     if missing:
         raise SystemExit(f"run build first: {', '.join(path.name for path in missing)} missing")
+    # The files may have been changed since build checked them.
+    for path in files(ver)[:3]:
+        check_paths(path)
     if not FLATPAK_REF.exists():
         raise SystemExit(
             f"{FLATPAK_REF.relative_to(root)} is missing: run tools/flatpak.py site first "
