@@ -526,6 +526,11 @@ pub fn user_version(conn: &Connection) -> Result<i64, StoreError> {
 /// Applies the missing migrations; refuses a newer schema and leaves it untouched. v9's
 /// contacts are filled from the stored messages in its transaction.
 pub fn migrate(conn: &mut Connection) -> Result<(), StoreError> {
+    migrate_to(conn, VERSION)
+}
+
+/// [`migrate`] up to the schema `last` only, for a backup's rows to be copied into.
+pub(super) fn migrate_to(conn: &mut Connection, last: i64) -> Result<(), StoreError> {
     let current = user_version(conn)?;
     if current > VERSION {
         return Err(StoreError::NewerSchema {
@@ -535,6 +540,9 @@ pub fn migrate(conn: &mut Connection) -> Result<(), StoreError> {
     }
     for (index, sql) in MIGRATIONS.iter().enumerate().skip(current as usize) {
         let version = index as i64 + 1;
+        if version > last {
+            break;
+        }
         let tx = conn.transaction()?;
         tx.execute_batch(sql)?;
         if version == 9 {

@@ -17,11 +17,11 @@ use sealwax_domain::triage::Triage;
 /// Unix seconds.
 const AT: i64 = 1_790_000_000;
 
-struct Pop {
-    dir: tempfile::TempDir,
-    store: Store,
-    account: AccountId,
-    inbox: FolderId,
+pub(super) struct Pop {
+    pub(super) dir: tempfile::TempDir,
+    pub(super) store: Store,
+    pub(super) account: AccountId,
+    pub(super) inbox: FolderId,
 }
 
 impl Pop {
@@ -49,7 +49,7 @@ fn roles(store: &Store, account: AccountId) -> Vec<(FolderId, FolderRole)> {
 }
 
 /// A POP3 account (it has a key, as `accounts.toml` lists it) with its local folders.
-fn pop() -> Pop {
+pub(super) fn pop() -> Pop {
     let dir = scratch();
     let store = Store::open(&dir.path().join("store.sqlite"), StoreOptions::default()).unwrap();
     let account = store
@@ -73,7 +73,7 @@ fn pop() -> Pop {
 }
 
 /// Message `n` as the server's UIDL `u<n>` downloads it, into the Inbox.
-fn download(inbox: FolderId, n: u32) -> Pop3Download {
+pub(super) fn download(inbox: FolderId, n: u32) -> Pop3Download {
     Pop3Download {
         uidl: format!("u{n}"),
         message: NewMessage {
@@ -86,14 +86,21 @@ fn download(inbox: FolderId, n: u32) -> Pop3Download {
     }
 }
 
-fn stored(store: &Store, account: AccountId, downloads: Vec<Pop3Download>) -> Pop3Stored {
+pub(super) fn stored(
+    store: &Store,
+    account: AccountId,
+    downloads: Vec<Pop3Download>,
+) -> Pop3Stored {
     store
         .pop3_store(account, downloads, AT)
         .recv_blocking()
         .unwrap()
 }
 
-fn uidls(store: &Store, account: AccountId) -> Vec<(String, Option<MessageId>, i64, Option<i64>)> {
+pub(super) fn uidls(
+    store: &Store,
+    account: AccountId,
+) -> Vec<(String, Option<MessageId>, i64, Option<i64>)> {
     store
         .pop3_uidls(account)
         .recv_blocking()

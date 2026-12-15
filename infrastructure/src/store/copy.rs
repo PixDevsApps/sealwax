@@ -48,6 +48,29 @@ pub(crate) struct Copied {
 /// Copies the store at `from` into the new file `to`. Blocks, and takes about as long as reading
 /// the rows does; a cancelled copy ends with SQLite's "interrupted".
 pub(crate) fn copy_store(from: &Path, to: &Path, cancel: &Cancel) -> Result<Copied, StoreError> {
+    let mut conn = create(to, cancel)?;
+    schema::migrate(&mut conn)?;
+    conn.execute("ATTACH ?1 AS live", [read_only_uri(from)])?;
+    let found: i64 = conn.query_row("PRAGMA live.user_version", [], |row| row.get(0))?;
+    if found != schema::VERSION {
+        return Err(StoreError::OlderSchema {
+            found,
+            expected: schema::VERSION,
+        });
+    }
+    let tx = conn.transaction()?;
+    copy_rows(&tx, "live")?;
+    // The index is empty: the store that opens the copy builds it in the background, and has
+    // nothing to catch up on before that.
+    index_later(&tx)?;
+    tx.commit()?;
+    conn.execute_batch("DETACH live")?;
+    read(&conn)
+}
+
+/// A new, empty, private database at `to` for a copy to be made in. Its statements stop once
+/// `cancel` says so.
+pub(super) fn create(to: &Path, cancel: &Cancel) -> Result<Connection, StoreError> {
     OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -68,45 +91,57 @@ pub(crate) fn copy_store(from: &Path, to: &Path, cancel: &Cancel) -> Result<Copi
          PRAGMA temp_store=MEMORY;
          PRAGMA cache_size=-65536;",
     )?;
-    schema::migrate(&mut conn)?;
     let watched = cancel.clone();
     conn.progress_handler(CANCEL_STEPS, Some(move || watched.is_cancelled()))?;
-    conn.execute("ATTACH ?1 AS live", [read_only_uri(from)])?;
-    let found: i64 = conn.query_row("PRAGMA live.user_version", [], |row| row.get(0))?;
-    if found != schema::VERSION {
-        return Err(StoreError::OlderSchema {
-            found,
-            expected: schema::VERSION,
-        });
-    }
+    Ok(conn)
+}
 
-    let tx = conn.transaction()?;
-    let indexes = names_and_sql(&tx, "index")?;
-    for (name, _) in &indexes {
-        tx.execute_batch(&format!("DROP INDEX main.{name}"))?;
-    }
-    for (table, _) in names_and_sql(&tx, "table")? {
-        if NOT_COPIED.contains(&table.as_str()) || table.starts_with("message_fts") {
-            continue;
+/// Fills the new database's tables with those of the attached database `from`, which has the
+/// same schema version. The indexes are made after the rows, which is faster and packs them,
+/// and the triggers too, so none runs.
+pub(super) fn copy_rows(conn: &Connection, from: &str) -> rusqlite::Result<()> {
+    let mut later = Vec::new();
+    for kind in ["index", "trigger"] {
+        for (name, sql) in names_and_sql(conn, kind)? {
+            conn.execute_batch(&format!("DROP {kind} main.{name}"))?;
+            later.push(sql);
         }
-        let columns = columns(&tx, &table)?.join(", ");
-        tx.execute_batch(&format!(
-            "INSERT INTO main.{table}({columns}) SELECT {columns} FROM live.{table}"
+    }
+    for table in copied_tables(conn)? {
+        let columns = columns(conn, "main", &table)?.join(", ");
+        conn.execute_batch(&format!(
+            "INSERT INTO main.{table}({columns}) SELECT {columns} FROM {from}.{table}"
         ))?;
     }
-    for (_, sql) in &indexes {
-        tx.execute_batch(sql)?;
+    for sql in &later {
+        conn.execute_batch(sql)?;
     }
-    // The index is empty: the store that opens the copy builds it in the background, and has
-    // nothing to catch up on before that.
-    tx.execute_batch(
-        "INSERT INTO main.meta(key, value)
+    Ok(())
+}
+
+/// Has the store that opens the database next make its whole search index, in the background.
+pub(super) fn index_later(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "INSERT OR REPLACE INTO main.meta(key, value)
              SELECT 'fts_through', max(id) FROM main.messages HAVING count(*) > 0
              UNION ALL SELECT 'fts_rebuild_through', 0 WHERE EXISTS (SELECT 1 FROM main.messages)",
-    )?;
-    tx.commit()?;
-    conn.execute_batch("DETACH live")?;
-    read(&conn)
+    )
+}
+
+/// The tables whose rows a copy takes.
+pub(super) fn copied_tables(conn: &Connection) -> rusqlite::Result<Vec<String>> {
+    Ok(names_and_sql(conn, "table")?
+        .into_iter()
+        .map(|(name, _)| name)
+        .filter(|name| !NOT_COPIED.contains(&name.as_str()) && !name.starts_with("message_fts"))
+        .collect())
+}
+
+/// The files the store's rows name, in their keys' order.
+pub(super) fn blobs(conn: &Connection) -> rusqlite::Result<Vec<BlobKey>> {
+    conn.prepare(BLOBS)?
+        .query_map([], |row| row.get::<_, [u8; 32]>(0).map(BlobKey))?
+        .collect()
 }
 
 fn read(conn: &Connection) -> Result<Copied, StoreError> {
@@ -117,18 +152,14 @@ fn read(conn: &Connection) -> Result<Copied, StoreError> {
         .prepare("SELECT name, address FROM accounts WHERE detached = 0 ORDER BY id")?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
-    let blobs = conn
-        .prepare(BLOBS)?
-        .query_map([], |row| row.get::<_, [u8; 32]>(0).map(BlobKey))?
-        .collect::<rusqlite::Result<_>>()?;
     Ok(Copied {
         messages: messages as u64,
         accounts,
-        blobs,
+        blobs: blobs(conn)?,
     })
 }
 
-/// The schema's own tables or indexes: their names and how they are made.
+/// The schema's own tables, indexes or triggers: their names and how they are made.
 fn names_and_sql(conn: &Connection, kind: &str) -> rusqlite::Result<Vec<(String, String)>> {
     conn.prepare(
         "SELECT name, sql FROM main.sqlite_schema \
@@ -139,14 +170,19 @@ fn names_and_sql(conn: &Connection, kind: &str) -> rusqlite::Result<Vec<(String,
     .collect()
 }
 
-fn columns(conn: &Connection, table: &str) -> rusqlite::Result<Vec<String>> {
-    conn.prepare("SELECT name FROM pragma_table_info(?1, 'main') ORDER BY cid")?
-        .query_map(params![table], |row| row.get(0))?
+/// The stored columns of a table of the database `schema`; none when there is no such table.
+pub(super) fn columns(
+    conn: &Connection,
+    schema: &str,
+    table: &str,
+) -> rusqlite::Result<Vec<String>> {
+    conn.prepare("SELECT name FROM pragma_table_xinfo(?1, ?2) WHERE hidden = 0 ORDER BY cid")?
+        .query_map(params![table, schema], |row| row.get(0))?
         .collect()
 }
 
 /// `path` as a URI that SQLite opens for reading only.
-fn read_only_uri(path: &Path) -> String {
+pub(super) fn read_only_uri(path: &Path) -> String {
     let mut uri = String::from("file:");
     for byte in path.as_os_str().as_bytes() {
         if byte.is_ascii_alphanumeric() || b"/-._~".contains(byte) {

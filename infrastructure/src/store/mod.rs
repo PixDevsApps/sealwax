@@ -20,6 +20,7 @@ mod overlay;
 mod pins;
 mod pop3_api;
 mod reader;
+pub(crate) mod restore;
 mod schema;
 mod senders;
 mod sync_api;

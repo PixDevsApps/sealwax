@@ -35,6 +35,7 @@ mod ops_tests;
 mod pin_tests;
 mod pop3_tests;
 mod remote_tests;
+mod restore_tests;
 mod resync_tests;
 mod rules_tests;
 mod search_tests;

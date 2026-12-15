@@ -924,6 +924,54 @@ pub fn set_language(text: Option<&str>, choice: LanguageChoice) -> Result<String
     }
 }
 
+/// Why a restored file's Open With commands are commented out.
+const OPEN_WITH_OFF: &str = "# These Open With commands came with a backup. Sealwax switched them off, because they run\n\
+     # programs on this computer. Take away the # before each line of one to use it.\n";
+/// Why the whole of a restored file is, when it can't be read as TOML.
+const ALL_OFF: &str = "# This file came with a backup and has a mistake in it, so Sealwax switched all of it off.\n\
+     # Take away the # before the lines you want, and correct the mistake.\n";
+
+/// `text`, from a backup, with its `[[open_with]]` tables commented out and moved to the end
+/// (ADR-036): a command runs a program, so only the user may bring one in. Everything else stays
+/// as it is. `None` when there is none, however it is spelt. A file that isn't TOML is commented
+/// out whole: it isn't applied as it is either, and one correction could switch on a command
+/// nobody was asked about.
+pub fn without_open_with(text: &str) -> Option<String> {
+    const KEY: &str = "open_with";
+    let Ok(mut document) = text.parse::<toml_edit::DocumentMut>() else {
+        return Some(all_off(text));
+    };
+    let commands = document.remove(KEY)?;
+    let mut only = toml_edit::DocumentMut::new();
+    only.insert(KEY, commands);
+    let mut rest = document.to_string();
+    if !rest.is_empty() {
+        rest.push_str(if rest.ends_with('\n') { "\n" } else { "\n\n" });
+    }
+    let edited = rest + &commented(OPEN_WITH_OFF, &only.to_string());
+    match parse_toml(&edited) {
+        Ok(root) if !root.get_ref().contains_key(KEY) => Some(edited),
+        _ => Some(all_off(text)),
+    }
+}
+
+/// `text`, from a backup, commented out whole: for a file that can't be read.
+pub fn all_off(text: &str) -> String {
+    commented(ALL_OFF, text)
+}
+
+fn commented(why: &str, text: &str) -> String {
+    // A lone carriage return ends no line in TOML, and isn't allowed in a comment.
+    text.trim_matches('\n')
+        .lines()
+        .fold(why.to_owned(), |mut file, line| {
+            file.push_str("# ");
+            file.push_str(&line.replace('\r', " "));
+            file.push('\n');
+            file
+        })
+}
+
 /// Whether a line outside comments sets `language` (in `[appearance]` or as `appearance.language`).
 fn text_names_language(text: &str) -> bool {
     text.lines().any(|line| {
@@ -1448,6 +1496,59 @@ mod tests {
             errors("[notification]\n"),
             ["line 1, column 2: unknown section notification; did you mean notifications?"]
         );
+    }
+
+    #[test]
+    fn a_backups_open_with_commands_are_commented_out() {
+        assert_eq!(without_open_with(""), None);
+        assert_eq!(without_open_with(&default_config_file()), None);
+        let text = "# Mine\n[reader]\nreply = \"all\" # yes\n\n# Archive it\n[[open_with]]\nname = \"Archive\"\n\
+                    command = [\n  \"my-archiver\",\n  \"{file}\",\n]\n\n[appearance]\ncorner_radius = 4\n\n\
+                    [[open_with]]\nname = \"B\"\ncommand = [\"b\", \"{file}\"]";
+        let before = Config::parse(text).unwrap();
+        assert_eq!(before.open_with.len(), 2);
+        let edited = without_open_with(text).unwrap();
+        let after = Config::parse(&edited).unwrap();
+        assert!(after.open_with.is_empty());
+        assert_eq!(
+            Config {
+                open_with: before.open_with.clone(),
+                ..after
+            },
+            before
+        );
+        assert!(edited.starts_with("# Mine\n[reader]\nreply = \"all\" # yes\n"));
+        // Taking the # away brings them back.
+        let (rest, off) = edited.split_once(OPEN_WITH_OFF).unwrap();
+        let on: String = off
+            .lines()
+            .map(|line| format!("{}\n", &line[2..]))
+            .collect();
+        assert_eq!(Config::parse(&format!("{rest}{on}")).unwrap(), before);
+        assert_eq!(without_open_with(&edited), None);
+
+        // Other spellings, with mistakes elsewhere in the file.
+        for text in [
+            "x = 1\n[[\"open\\u005fwith\"]]\nname = \"A\"\ncommand = [\"a\"]\n",
+            "[open_with]\nname = \"A\"\n",
+            "open_with = [{ name = \"A\", command = [\"a\"] }]\r\nx = 1\r\n",
+            "open_with.name = 1",
+        ] {
+            let edited = without_open_with(text).unwrap();
+            assert!(
+                parse_toml(&edited).is_ok_and(|root| !root.get_ref().contains_key("open_with"))
+            );
+            assert_eq!(
+                text.contains("x = 1"),
+                edited.lines().any(|line| line == "x = 1")
+            );
+        }
+
+        // Not TOML: nothing in it applies until the user says so.
+        let broken = "[reader\n[[open_with]]\nname = \"A\"\rB\"\n";
+        let edited = without_open_with(broken).unwrap();
+        assert_eq!(Config::parse(&edited), Ok(Config::default()));
+        assert!(edited.contains("\n# [reader\n# [[open_with]]\n"));
     }
 
     #[test]

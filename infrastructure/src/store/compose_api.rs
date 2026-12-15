@@ -103,6 +103,9 @@ pub struct StoredDraft {
     pub failure: Option<SendFailure>,
     /// `None` while it is an editable draft.
     pub send: Option<SendState>,
+    /// It came from a backup in which it was waiting to be sent (ADR-036): the computer the
+    /// backup was made on may have sent it since. Until it is sent again or answered.
+    pub restored: bool,
 }
 
 /// The reply to a discard.
@@ -166,6 +169,9 @@ pub struct OutboxEntry {
     pub subject: String,
     /// When its send started (Unix ms), once it has.
     pub started: Option<i64>,
+    /// It is uncertain because it came from a backup ([`StoredDraft::restored`]), not because
+    /// its send was cut off.
+    pub restored: bool,
 }
 
 impl std::fmt::Debug for OutboxEntry {
@@ -177,6 +183,7 @@ impl std::fmt::Debug for OutboxEntry {
             .field("not_before", &self.not_before)
             .field("attempts", &self.attempts)
             .field("started", &self.started)
+            .field("restored", &self.restored)
             .finish_non_exhaustive()
     }
 }

@@ -15,6 +15,7 @@ use gtk4::{gio, glib};
 use libadwaita as adw;
 use libadwaita::prelude::*;
 use sealwax_domain::backup::{MIN_PASSPHRASE_CHARS, is_long_enough};
+use sealwax_infrastructure::backup::clear_leftovers;
 use sealwax_infrastructure::backup::export::{
     self, ExportError, Exported, Place, Progress, Request,
 };
@@ -77,7 +78,7 @@ thread_local! {
 /// export left. Once at startup.
 pub(crate) fn install(app: &SealwaxApplication, state: &Rc<AppState>) {
     let dirs = state.config().dirs.clone();
-    drop(gio::spawn_blocking(move || export::clear_leftovers(&dirs)));
+    drop(gio::spawn_blocking(move || clear_leftovers(&dirs)));
     let Some(actions) = state.app_actions() else {
         return;
     };

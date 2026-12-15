@@ -7,7 +7,7 @@
 use crate::account::{AccountKey, Identity};
 use crate::autoconfig::{clientconfig, dns, redirect};
 use crate::compose::{self, ReplyKind, address, clean, mime, quote, reply, stored, text};
-use crate::config::Config;
+use crate::config::{self, Config};
 use crate::model::{AccountId, Address, MessageId};
 use crate::search;
 use crate::sieve::{self, Folders, MessageView, Outcome, RuleSet};
@@ -489,10 +489,25 @@ pub fn mailto(data: &[u8]) {
 }
 
 /// `config.toml` and `accounts.toml` as a user may write them, and the assistant's edits of
-/// `accounts.toml` (`keys.toml` is `sealwax_ui_model::fuzz::keys`).
+/// `accounts.toml` (`keys.toml` is `sealwax_ui_model::fuzz::keys`); and a restored
+/// `config.toml`, in which no command is left and nothing else is lost.
 pub fn config(data: &[u8]) {
     let text = String::from_utf8_lossy(data);
-    let _ = Config::parse(&text);
+    let read = Config::parse(&text);
+    let restored = config::without_open_with(&text);
+    let restored = Config::parse(restored.as_deref().unwrap_or(&text));
+    match (read, restored) {
+        (Ok(read), Ok(restored)) => {
+            let expected = Config {
+                open_with: Vec::new(),
+                ..read
+            };
+            assert_eq!(restored, expected, "a restored file says something else");
+        }
+        (Ok(_), Err(errors)) => panic!("a restored file doesn't read: {errors:?}"),
+        (Err(_), Ok(restored)) => assert!(restored.open_with.is_empty()),
+        (Err(_), Err(_)) => {}
+    }
     let Ok(accounts) = accounts_file::parse(&text) else {
         return;
     };

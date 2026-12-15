@@ -5,29 +5,29 @@
 //! The file is written beside the target as `<name>.part` and renamed once it is whole and on
 //! the disk, so the target is the old file or the whole new one. Whatever stops an export, a
 //! crash too, leaves at most that unfinished file, which can't be opened, and a copy of the
-//! store in the data folder, which the next export and [`clear_leftovers`] remove.
+//! store in the data folder, which the next export and [`super::clear_leftovers`] remove.
 
 use super::archive::ArchiveWriter;
 use super::seal::{self, Passphrase, Sealed};
 use super::settings::{self, Files};
+use super::staging::{Staging, StagingError, free_space, is_full, or_here, store_is_full};
 use crate::blobs::BlobStore;
 use crate::cancel::Cancel;
 use crate::store::copy::{Copied, copy_store};
 use crate::store::{SCHEMA_VERSION, StoreError};
-use crate::xdg::{SealwaxDirs, ensure_private_dir};
+use crate::xdg::SealwaxDirs;
 use sealwax_domain::accounts_file;
 use sealwax_domain::backup::{EntryPath, FORMAT, Manifest, ManifestAccount, SettingsFile};
 use sealwax_domain::model::BlobKey;
-use std::ffi::{CString, OsString};
-use std::fs::{self, File, OpenOptions, TryLockError};
+use std::ffi::OsString;
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, Read, Write};
-use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Where the copy of the store is while a backup is made, in the data folder.
-const STAGING_DIR: &str = "backup-tmp";
+pub(super) const STAGING_DIR: &str = "backup-tmp";
 const PART: &str = ".part";
 const AGE_MAGIC: &[u8] = b"age-encryption.org/";
 const WRITE_BUFFER: usize = 1024 * 1024;
@@ -75,6 +75,7 @@ pub struct Exported {
 pub enum ExportError {
     #[error("cancelled")]
     Cancelled,
+    /// Or one is being read.
     #[error("another backup is being made")]
     Busy,
     /// `needed` is about what the backup, or the copy of the store in the data folder, takes.
@@ -136,16 +137,6 @@ pub fn start(request: Request, cancel: Cancel) -> io::Result<Export> {
     Ok(Export { progress, done })
 }
 
-/// Removes what a crashed export left in the data folder; nothing while one runs.
-pub fn clear_leftovers(dirs: &SealwaxDirs) {
-    if dirs.data.join(STAGING_DIR).exists()
-        && let Err(error) = Staging::new(dirs)
-        && !matches!(error, ExportError::Busy)
-    {
-        tracing::warn!(%error, "a backup's leftovers couldn't be removed");
-    }
-}
-
 /// Makes a backup. `progress` is called often, and at least once per file.
 pub fn run(
     request: &Request,
@@ -189,7 +180,10 @@ fn export(
     seal: Seal,
 ) -> Result<Exported, ExportError> {
     let dirs = &request.dirs;
-    let staging = Staging::new(dirs)?;
+    let staging = Staging::new(dirs, STAGING_DIR).map_err(|error| match error {
+        StagingError::Busy => ExportError::Busy,
+        StagingError::Io(error) => copy_error(error.into(), dirs),
+    })?;
     // Before the long work, so a target that can't be written is known at once.
     let part = Part::create(&request.target)?;
     progress(Progress::Copying);
@@ -357,25 +351,20 @@ fn file_size(bytes: u64, files: u64) -> u64 {
 }
 
 fn target_error(error: io::Error, needed: u64) -> ExportError {
-    match error.kind() {
-        io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => ExportError::NoSpace {
+    if is_full(&error) {
+        ExportError::NoSpace {
             place: Place::Target,
             needed,
-        },
-        io::ErrorKind::FileTooLarge => ExportError::TooLargeForDisk,
-        _ => ExportError::Target(error),
+        }
+    } else if error.kind() == io::ErrorKind::FileTooLarge {
+        ExportError::TooLargeForDisk
+    } else {
+        ExportError::Target(error)
     }
 }
 
 fn copy_error(error: StoreError, dirs: &SealwaxDirs) -> ExportError {
-    let full = match &error {
-        StoreError::Sqlite(error) => {
-            error.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull)
-        }
-        StoreError::Io(error) => error.kind() == io::ErrorKind::StorageFull,
-        _ => false,
-    };
-    if full {
+    if store_is_full(&error) {
         ExportError::NoSpace {
             place: Place::Data,
             needed: size(&dirs.store_file()).unwrap_or_default(),
@@ -420,48 +409,6 @@ impl<R: Read> Read for WatchedRead<'_, '_, R> {
             total: self.watched.total,
         });
         Ok(read)
-    }
-}
-
-/// The folder the store is copied to, emptied when taken and removed when dropped.
-struct Staging {
-    dir: PathBuf,
-    /// The data folder's lock, which says that one export runs. A crash lets go of it.
-    _lock: File,
-}
-
-impl Staging {
-    fn new(dirs: &SealwaxDirs) -> Result<Staging, ExportError> {
-        let lock = File::open(&dirs.data).map_err(|error| ExportError::Store(error.into()))?;
-        match lock.try_lock() {
-            Ok(()) => {}
-            Err(TryLockError::WouldBlock) => return Err(ExportError::Busy),
-            Err(TryLockError::Error(error)) => return Err(ExportError::Store(error.into())),
-        }
-        let staging = Staging {
-            dir: dirs.data.join(STAGING_DIR),
-            _lock: lock,
-        };
-        staging
-            .remove()
-            .and_then(|()| ensure_private_dir(&staging.dir))
-            .map_err(|error| copy_error(error.into(), dirs))?;
-        Ok(staging)
-    }
-
-    fn remove(&self) -> io::Result<()> {
-        match fs::remove_dir_all(&self.dir) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-            _ => Ok(()),
-        }
-    }
-}
-
-impl Drop for Staging {
-    fn drop(&mut self) {
-        if let Err(error) = self.remove() {
-            tracing::warn!(%error, "a backup's copy of the store couldn't be removed");
-        }
     }
 }
 
@@ -535,27 +482,6 @@ fn is_unfinished(path: &Path) -> bool {
     let read =
         File::open(path).and_then(|file| file.take(AGE_MAGIC.len() as u64).read_to_end(&mut start));
     read.is_ok() && (start.is_empty() || start == AGE_MAGIC)
-}
-
-/// A relative name's folder is "", which can't be opened.
-fn or_here(folder: &Path) -> &Path {
-    if folder.as_os_str().is_empty() {
-        Path::new(".")
-    } else {
-        folder
-    }
-}
-
-/// The bytes this user can still write to `folder`'s file system, when it says: some network and
-/// portal file systems give all zeros.
-fn free_space(folder: &Path) -> Option<u64> {
-    let path = CString::new(or_here(folder).as_os_str().as_bytes()).ok()?;
-    // SAFETY: statvfs is plain integers, for which all zeros is a value.
-    let mut stats: libc::statvfs = unsafe { std::mem::zeroed() };
-    // SAFETY: `path` ends in a NUL and `stats` is a statvfs to write to; both outlive the call.
-    let result = unsafe { libc::statvfs(path.as_ptr(), &mut stats) };
-    (result == 0 && stats.f_blocks > 0)
-        .then(|| (stats.f_bavail as u64).saturating_mul(stats.f_frsize as u64))
 }
 
 #[cfg(test)]

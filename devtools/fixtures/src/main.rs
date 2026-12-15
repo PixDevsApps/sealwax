@@ -42,6 +42,7 @@ const USAGE: &str = "usage:
   sealwax-fixtures check --store PATH
   sealwax-fixtures remove-account --store PATH [--blobs DIR] [--account NAME]
   sealwax-fixtures export-backup --root DIR --out FILE [--passphrase TEXT] [--cancel-after MS]
+  sealwax-fixtures restore-backup --root DIR --file FILE [--passphrase TEXT] [--cancel-after MS]
 
 The blob store defaults to `blobs` next to the store file. Messages are numbered newest first,
 the order of a first sync. `bench-unified` measures All Inboxes over several accounts, each
@@ -53,7 +54,11 @@ unpins, so run it on a copy as well. `bench-groups` times Group by Sender, Domai
 Conversation on the INBOX, read-only. `bench-search` times search and Rebuild Search Index (`--rebuild yes`), and
 indexes an earlier build's store again once (schema v10); `--date-keyed yes` adds S3's date-keyed
 table to compare, so run it on a copy. `export-backup` makes a backup (ADR-036) of the store at
-DIR/data/sealwax/store.sqlite and reads it back.";
+DIR/data/sealwax/store.sqlite and reads it back. `restore-backup` rebuilds one in
+DIR/data/sealwax/restore as a restore does, and removes it again.";
+
+/// What both of them use without `--passphrase`.
+const BACKUP_PASSPHRASE: &str = "fictional fixture mail";
 
 struct Args {
     command: String,
@@ -94,6 +99,15 @@ impl Args {
                 .map_err(|_| anyhow::anyhow!("--{name}: not a number: {value}")),
             None => Ok(default),
         }
+    }
+
+    fn cancel_after(&self) -> Result<Option<std::time::Duration>> {
+        Ok(match self.get("cancel-after") {
+            Some(_) => Some(std::time::Duration::from_millis(
+                self.number("cancel-after", 0)?,
+            )),
+            None => None,
+        })
     }
 
     fn now(&self) -> Result<i64> {
@@ -278,13 +292,14 @@ fn main() -> Result<()> {
         "export-backup" => backup::export_backup(
             &args.path("root")?,
             args.path("out")?,
-            args.get("passphrase").unwrap_or("fictional fixture mail"),
-            match args.get("cancel-after") {
-                Some(_) => Some(std::time::Duration::from_millis(
-                    args.number("cancel-after", 0)?,
-                )),
-                None => None,
-            },
+            args.get("passphrase").unwrap_or(BACKUP_PASSPHRASE),
+            args.cancel_after()?,
+        ),
+        "restore-backup" => backup::restore_backup(
+            &args.path("root")?,
+            args.path("file")?,
+            args.get("passphrase").unwrap_or(BACKUP_PASSPHRASE),
+            args.cancel_after()?,
         ),
         "remove-account" => {
             let store = args.path("store")?;

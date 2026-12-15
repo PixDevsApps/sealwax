@@ -125,7 +125,8 @@ impl Reader {
             .conn
             .prepare_cached(
                 "SELECT o.draft, o.account_id, o.state, o.not_before, o.attempts, d.subject, \
-                        o.started \
+                        o.started, EXISTS(SELECT 1 FROM meta \
+                          WHERE key = 'restored_send:' || o.draft) \
                  FROM outbox o JOIN drafts d ON d.id = o.draft \
                  WHERE ?1 IS NULL OR o.account_id = ?1 ORDER BY o.queued, o.draft",
             )?
@@ -138,6 +139,7 @@ impl Reader {
                     attempts: row.get(4)?,
                     subject: row.get(5)?,
                     started: row.get(6)?,
+                    restored: row.get(7)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?)

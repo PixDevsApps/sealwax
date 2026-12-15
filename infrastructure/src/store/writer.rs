@@ -1313,7 +1313,7 @@ fn fts_doc(id: MessageId, message: &NewMessage) -> FtsDoc {
 
 /// Recomputes a conversation after removals: size (each Message-ID once), dates and subject;
 /// deletes it, with its aliases, when no message is left.
-fn recompute_thread(tx: &Connection, thread: ThreadId) -> rusqlite::Result<()> {
+pub(crate) fn recompute_thread(tx: &Connection, thread: ThreadId) -> rusqlite::Result<()> {
     let (count, first, last): (i64, Option<i64>, Option<i64>) = tx
         .prepare_cached(
             "SELECT count(DISTINCT message_id) + count(*) - count(message_id), min(date), \

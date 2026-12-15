@@ -549,7 +549,7 @@ fn read_prepared(tx: &Connection, draft: DraftId) -> rusqlite::Result<Option<Pre
 
 /// Takes a draft out of the outbox, back to an editable draft; returns the built message's
 /// blobs nothing references any more.
-fn leave_outbox(
+pub(crate) fn leave_outbox(
     tx: &Connection,
     id: DraftId,
     failure: Option<SendFailure>,
@@ -916,6 +916,7 @@ impl Writer {
         let blobs = compose::blobs_of(&tx, id)?;
         let mut deletions = Deletions::default();
         deletions.all(&tx, &draft)?;
+        compose::forget_restored(&tx, id)?;
         tx.prepare_cached("DELETE FROM drafts WHERE id = ?1")?
             .execute([id.0])?;
         let orphaned_blobs = compose::unreferenced(&tx, blobs)?;
@@ -959,6 +960,7 @@ impl Writer {
         ])?;
         tx.prepare_cached("UPDATE drafts SET open = 0, failure = NULL WHERE id = ?1")?
             .execute([id.0])?;
+        compose::forget_restored(&tx, id)?;
         let version = self.state.commit_compose(
             tx,
             vec![change(&draft, Some(SendState::Queued), None)],
@@ -1260,6 +1262,7 @@ impl Writer {
              WHERE draft = ?1",
         )?
         .execute(params![id.0, SENT, now, COPY_PENDING])?;
+        compose::forget_restored(&tx, id)?;
         let mut changes = Vec::new();
         let source: Option<(Option<i64>, Option<i64>)> = compose::read(&tx, id)?.map(|stored| {
             (
@@ -1399,6 +1402,7 @@ impl Writer {
         if draft.state != Some(SendState::Uncertain) {
             return Ok(not_applied(self.state.version, draft.state));
         }
+        compose::forget_restored(&tx, id)?;
         match resolution {
             Resolution::SendAgain { not_before } => {
                 tx.prepare_cached(

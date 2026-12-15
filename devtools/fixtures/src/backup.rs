@@ -1,9 +1,11 @@
 //! `export-backup`: a backup of a fictional store (ADR-036), timed and read back whole.
+//! `restore-backup`: one rebuilt as a restore does it, timed, and removed again.
 
 use crate::stats::ms;
 use anyhow::{Context, Result, bail};
 use sealwax_infrastructure::backup::archive::ArchiveReader;
 use sealwax_infrastructure::backup::export::{self, ExportError, Progress, Request};
+use sealwax_infrastructure::backup::restore::{self, RestoreError};
 use sealwax_infrastructure::backup::seal::{self, Passphrase};
 use sealwax_infrastructure::blobs::BlobStore;
 use sealwax_infrastructure::cancel::Cancel;
@@ -31,14 +33,7 @@ pub fn export_backup(
         passphrase: passphrase.clone(),
     };
     let cancel = Cancel::default();
-    let timer = cancel_after.map(|after| {
-        let cancel = cancel.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(after);
-            cancel.cancel();
-            Instant::now()
-        })
-    });
+    let timer = cancel_later(&cancel, cancel_after);
     let started = Instant::now();
     let (mut writing, mut finishing) = (None, None);
     let result = export::run(&request, &cancel, &mut |progress| match progress {
@@ -80,5 +75,76 @@ pub fn export_backup(
         bail!("the backup doesn't hold what was exported");
     }
     println!("read back {files} files in {:.0} ms", ms(started.elapsed()));
+    Ok(())
+}
+
+type Timer = std::thread::JoinHandle<Instant>;
+
+/// Cancels after `after`, when there is one; answers when that was.
+fn cancel_later(cancel: &Cancel, after: Option<Duration>) -> Option<Timer> {
+    let cancel = cancel.clone();
+    after.map(|after| {
+        std::thread::spawn(move || {
+            std::thread::sleep(after);
+            cancel.cancel();
+            Instant::now()
+        })
+    })
+}
+
+/// Reads the backup `file` into the private folder of the profile in `root`, says what it holds
+/// and removes it again. With `cancel_after` it says how long stopping took instead.
+pub fn restore_backup(
+    root: &Path,
+    file: PathBuf,
+    passphrase: &str,
+    cancel_after: Option<Duration>,
+) -> Result<()> {
+    let request = restore::Request {
+        dirs: SealwaxDirs::under(root),
+        source: file,
+        passphrase: Passphrase::new(passphrase.to_owned()),
+    };
+    let cancel = Cancel::default();
+    let timer = cancel_later(&cancel, cancel_after);
+    let started = Instant::now();
+    let (mut reading, mut checking) = (None, None);
+    let result = restore::run(&request, &cancel, &mut |progress| match progress {
+        restore::Progress::Reading { .. } => {
+            reading.get_or_insert_with(|| started.elapsed());
+        }
+        restore::Progress::Checking => checking = Some(started.elapsed()),
+    });
+    let ended = Instant::now();
+    let prepared = match (result, timer) {
+        (Err(RestoreError::Cancelled), Some(timer)) => {
+            let asked = timer.join().ok().context("the timer failed")?;
+            println!("cancelled; stopped after {:.0} ms", ms(ended - asked));
+            return Ok(());
+        }
+        (result, _) => result?,
+    };
+    let total = ended - started;
+    let (reading, checking) = (reading.unwrap_or(total), checking.unwrap_or(total));
+    let review = &prepared.review;
+    println!(
+        "{} messages, {} files ({} bytes), {} missing, {} held, {} back to drafts",
+        review.messages,
+        review.blobs,
+        review.blob_bytes,
+        review.missing,
+        review.held,
+        review.back_to_drafts
+    );
+    println!(
+        "unlock {:.0} ms; unpack {:.0} ms; rebuild, check and sync {:.0} ms; total {:.0} ms",
+        ms(reading),
+        ms(checking - reading),
+        ms(total - checking),
+        ms(total)
+    );
+    let started = Instant::now();
+    drop(prepared);
+    println!("removed in {:.0} ms", ms(started.elapsed()));
     Ok(())
 }

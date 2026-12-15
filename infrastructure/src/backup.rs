@@ -1,7 +1,7 @@
 //! The encrypted backup's file (ADR-036): a tar archive ([`tar`]) inside an age file locked
 //! with a passphrase ([`seal`]), its contents written and checked by [`archive`]. The `age` and
 //! `tar` programs open it without Sealwax. Those three take bytes and give them back; [`export`]
-//! is what knows the store and the settings folders.
+//! and [`restore`] are what know the store and the settings folders.
 //!
 //! A backup is untrusted input whoever made it: the passphrase shows only that its maker knew
 //! it. Nothing read from one may be used before [`archive::ArchiveReader::next`] has returned
@@ -9,11 +9,21 @@
 
 pub mod archive;
 pub mod export;
+pub mod restore;
 pub mod seal;
 mod settings;
+mod staging;
 pub mod tar;
 
+use crate::xdg::SealwaxDirs;
 use std::io;
+
+/// Removes what a crash left of a backup being made or read; nothing while one is.
+pub fn clear_leftovers(dirs: &SealwaxDirs) {
+    for name in [export::STAGING_DIR, restore::STAGING_DIR] {
+        staging::clear(dirs, name);
+    }
+}
 
 /// Why a backup can't be read.
 #[derive(Debug, thiserror::Error)]

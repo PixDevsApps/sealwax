@@ -88,6 +88,25 @@ pub(crate) fn kind_from(code: i64) -> ReplyKind {
     }
 }
 
+/// Remembers that a backup had the draft waiting to be sent, so that the question about it can
+/// say why. A row of `meta` (`restored_send:<draft>`), which the queries for a draft and for the
+/// outbox look up.
+pub(crate) fn mark_restored(conn: &Connection, id: DraftId) -> rusqlite::Result<()> {
+    conn.prepare_cached(
+        "INSERT OR REPLACE INTO meta(key, value) VALUES ('restored_send:' || ?1, 1)",
+    )?
+    .execute([id.0])?;
+    Ok(())
+}
+
+/// Forgets [`mark_restored`]: the draft is sent again, answered or gone, and its id may be
+/// another draft's later.
+pub(crate) fn forget_restored(conn: &Connection, id: DraftId) -> rusqlite::Result<()> {
+    conn.prepare_cached("DELETE FROM meta WHERE key = 'restored_send:' || ?1")?
+        .execute([id.0])?;
+    Ok(())
+}
+
 /// The source message's row: the one recorded, else (it left the store, a move fetched anew)
 /// the account's copy with its Message-ID.
 const SOURCE_SQL: &str = "coalesce(d.source_message, (SELECT m.id FROM messages m \
@@ -102,7 +121,8 @@ pub(crate) fn read(conn: &Connection, id: DraftId) -> rusqlite::Result<Option<St
             "SELECT d.account_id, d.message_id, d.revision, d.created, d.saved, d.open, \
                d.from_name, d.from_addr, d.to_addrs, d.cc_addrs, d.bcc_addrs, d.subject, d.html, \
                d.in_reply_to, d.refs, {SOURCE_SQL}, d.source_kind, d.failure, o.state, d.pgp, \
-               d.pgp_keys \
+               d.pgp_keys, \
+               EXISTS(SELECT 1 FROM meta WHERE key = 'restored_send:' || d.id) \
              FROM drafts d LEFT JOIN outbox o ON o.draft = d.id WHERE d.id = ?1"
         ))?
         .query_row([id.0], |row| {
@@ -139,6 +159,7 @@ pub(crate) fn read(conn: &Connection, id: DraftId) -> rusqlite::Result<Option<St
                 open: row.get(5)?,
                 failure: row.get::<_, Option<i64>>(17)?.map(failure_from),
                 send: row.get(18)?,
+                restored: row.get(21)?,
             })
         })
         .optional()?;
