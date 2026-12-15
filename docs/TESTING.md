@@ -81,6 +81,18 @@ Each milestone's exit criteria are the acceptance list. Results go here as dated
 
 ## Results
 
+### Fitting wide designs merged, releases built in a neutral folder, not released — 2026-12-15
+
+This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3), on `main` after 1.7.5: the fit of [issue #60](https://github.com/PixDevsApps/sealwax/issues/60) (its own checks are under 2026-12-08 below) and `tools/release.py`'s build folder and path check.
+
+| Check | Result | Verdict |
+| --- | --- | --- |
+| `LC_ALL=C.UTF-8 SEALWAX_CI_DISPLAY=93 bash tools/ci.sh --ui` on `212a5a0` (its own worktree and `target`, 13:10–13:28) | Exit 0: 1,640 passed, 0 failed, 93 ignored; 111 scripts, 10,353 of 10,353 steps (`reader-fit` 29, `reader-narrow` 48); hostile `production_failures=[] cases=60 dns=production=0 control=11 glib_criticals=0`. `reader-fit`'s screenshot of the shrunk design looked at | Pass |
+| `release.py`'s path check on existing release files | 1.7.4's package refused (`.BUILDINFO` names the builder's home); 1.7.5's two packages and its tarball pass | Pass |
+| `release.py`'s build folder with a stand-in `makepkg` that records its folders as makepkg does | `builddir` and `startdir` are `/var/tmp/sealwax-build`, the package lands in the package folder, the build folder is removed; run the old way in a folder under the home, the check refuses the package | Pass |
+| A real `makepkg` build through `release.py build` | Not run (it needs a tagged release commit) | Not verified |
+| A real newsletter in the reader | Not run, fictional designs only | Not verified |
+
 ### 1.7.5 — 2026-12-13
 
 This machine runs rustc 1.100.0, GTK 4.24.2 and WebKitGTK 2.54.3. Version `d1ec868`, tagged `v1.7.5`, ships the sender and domain group avatars from `7ee3af2` ([issue #66](https://github.com/PixDevsApps/sealwax/issues/66)).
