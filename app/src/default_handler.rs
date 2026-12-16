@@ -196,7 +196,9 @@ pub(crate) fn run(window: &Window, app_id: &str) {
     }
     glib::spawn_future_local(async move {
         let Ok(probe) = gio::spawn_blocking(move || probe(&app_id)).await else {
-            window.add_toast(adw::Toast::new(&tr!("default-app-lookup-failed")));
+            window.add_toast(crate::window::plain_toast(&tr!(
+                "default-app-lookup-failed"
+            )));
             return;
         };
         if decide(&probe) != Decision::Ask {
@@ -223,7 +225,7 @@ pub(crate) fn run(window: &Window, app_id: &str) {
         match gio::spawn_blocking(move || apply(&ours)).await {
             Ok(Ok(Some(after))) if after.id == probe.ours => {
                 tracing::info!("Sealwax is now the desktop's mailto: handler");
-                window.add_toast(adw::Toast::new(&tr!("default-app-now")));
+                window.add_toast(crate::window::plain_toast(&tr!("default-app-now")));
             }
             Ok(Ok(after)) => {
                 let still = after.map_or_else(|| tr!("default-app-none"), |after| after.describe());
@@ -243,7 +245,7 @@ pub(crate) fn run(window: &Window, app_id: &str) {
                 tracing::warn!("the mailto: handler couldn't be set");
                 tell(&window, &tr!("default-app-failed-title"), &error).await;
             }
-            Err(_) => window.add_toast(adw::Toast::new(&tr!("default-app-failed"))),
+            Err(_) => window.add_toast(crate::window::plain_toast(&tr!("default-app-failed"))),
         }
     });
 }

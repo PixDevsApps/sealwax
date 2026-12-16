@@ -477,7 +477,8 @@ pub(super) fn check(harness: &Harness, assertion: &str, args: &[String]) -> Step
                     && label.is_mapped()
                     && label.ancestor(toast).is_some()
                 {
-                    shown.push(label.label().to_string());
+                    // Not its label, which is there even when Pango refuses it as markup.
+                    shown.push(label.text().to_string());
                 }
             });
             if shown.iter().any(|text| *text == args[0]) {

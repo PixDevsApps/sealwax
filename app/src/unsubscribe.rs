@@ -389,7 +389,7 @@ fn run(state: &Rc<AppState>, rows: Rc<Vec<Row>>) {
                 (0, _) => tr!("unsubscribe-toast-failed"),
                 (done, failed) => tr!("unsubscribe-toast-some", done = done, failed = failed),
             };
-            state.show_toast(&adw::Toast::new(&text), false);
+            state.show_toast(&crate::window::plain_toast(&text), false);
         }
     });
 }

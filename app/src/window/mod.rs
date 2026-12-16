@@ -1309,6 +1309,13 @@ fn find_named(widget: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
     None
 }
 
+/// A toast with `text` as it is. libadwaita takes a title for markup unless it is told not to,
+/// and shows none at all when it isn't: an account called "Smith & Co", a `<Control>` in a
+/// settings file's mistake.
+pub(crate) fn plain_toast(text: &str) -> adw::Toast {
+    adw::Toast::builder().title(text).use_markup(false).build()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

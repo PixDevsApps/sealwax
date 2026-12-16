@@ -29,7 +29,6 @@ use crate::mailbox::folder_key;
 use crate::triage::{Controller, Directory, OpsBackend, Origin, Target};
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
-use libadwaita as adw;
 use sealwax_domain::config::{NotificationContent, Notifications};
 use sealwax_domain::model::{FolderId, FolderRole, MessageId, MessageSummary};
 use sealwax_domain::triage::Triage;
@@ -819,7 +818,7 @@ fn open(state: &Rc<AppState>, id: MessageId) {
         };
         let Some(summary) = summary else {
             tracing::info!("the clicked notification's message is gone");
-            state.show_toast(&adw::Toast::new(&gone_text()), false);
+            state.show_toast(&crate::window::plain_toast(&gone_text()), false);
             return;
         };
         if !select(&state, &summary).await {

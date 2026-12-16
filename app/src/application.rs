@@ -587,7 +587,7 @@ impl AppState {
     fn retry(&self) {
         self.reconnect("retry");
         if let Some(window) = self.window() {
-            window.add_toast(adw::Toast::new(&tr!("app-reconnecting")));
+            window.add_toast(crate::window::plain_toast(&tr!("app-reconnecting")));
         }
     }
 
@@ -1161,7 +1161,7 @@ impl AppState {
         for problem in &update.problems {
             tracing::warn!("{problem}");
             if let Some(window) = self.window() {
-                window.add_toast(adw::Toast::new(problem));
+                window.add_toast(crate::window::plain_toast(problem));
             }
         }
     }
@@ -2986,7 +2986,7 @@ impl AppState {
         if let Some(error) = self.mailbox.error()
             && !self.store_warned.replace(true)
         {
-            window.add_toast(adw::Toast::new(&tr!(
+            window.add_toast(crate::window::plain_toast(&tr!(
                 "app-store-not-opened",
                 error = error.as_str()
             )));
@@ -3027,7 +3027,7 @@ impl AppState {
         let path = prefs.path(file);
         glib::spawn_future_local(async move {
             let message = preferences::open_in_editor(window.window(), path, file).await;
-            window.add_toast(adw::Toast::new(&message));
+            window.add_toast(crate::window::plain_toast(&message));
         });
     }
 

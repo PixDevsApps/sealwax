@@ -2082,7 +2082,7 @@ impl Inner {
     }
 
     fn toast(&self, text: &str) {
-        self.widgets.toasts.add_toast(adw::Toast::new(text));
+        self.widgets.toasts.add_toast(crate::window::plain_toast(text));
     }
 
     // Autosave.

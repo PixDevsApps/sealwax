@@ -92,6 +92,23 @@ engine-reply edited ok file
 assert-toast "Saved Work"
 setup-dismiss-toasts
 
+# A name with what would be markup shows as it is in the toast.
+action win.edit-account
+setup-type edit-account-label "Berg & <Co>"
+setup-respond edit-account save
+engine-expect edit-account key=kari "label=Berg & <Co>" color=teal
+engine-reply edited ok file
+assert-toast "Saved Berg & <Co>"
+wait-until assert-label account-name:account-1 "Berg & <Co>"
+setup-dismiss-toasts
+action win.edit-account
+setup-type edit-account-label Work
+setup-respond edit-account save
+engine-expect edit-account key=kari label=Work color=teal
+engine-reply edited ok file
+assert-toast "Saved Work"
+setup-dismiss-toasts
+
 # A second account; Edit Account starts at the account the list shows, and the dialog asks which.
 action win.add-account
 setup-type setup-address ola@example.test

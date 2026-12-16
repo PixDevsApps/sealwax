@@ -863,7 +863,9 @@ impl Assistant {
             Ok(()) => {
                 tracing::info!("setup: the new password works");
                 if let Some(toasts) = self.inner.toasts.upgrade() {
-                    toasts.add_toast(adw::Toast::new(&text::password_accepted(&again.name)));
+                    toasts.add_toast(crate::window::plain_toast(&text::password_accepted(
+                        &again.name,
+                    )));
                 }
                 self.inner.dialog.force_close();
             }
@@ -1461,7 +1463,9 @@ impl Assistant {
         if let Some(again) = again {
             tracing::info!(request, "setup: signed in again");
             if let Some(toasts) = self.inner.toasts.upgrade() {
-                toasts.add_toast(adw::Toast::new(&text::signed_in_again(&again.name)));
+                toasts.add_toast(crate::window::plain_toast(&text::signed_in_again(
+                    &again.name,
+                )));
             }
             self.inner.dialog.force_close();
             return;
@@ -1572,7 +1576,10 @@ impl Assistant {
                 };
                 tracing::info!("setup: account added");
                 if let (Some(toasts), Some(address)) = (self.inner.toasts.upgrade(), address) {
-                    toasts.add_toast(adw::Toast::new(&tr!("setup-added", address = address)));
+                    toasts.add_toast(crate::window::plain_toast(&tr!(
+                        "setup-added",
+                        address = address
+                    )));
                 }
                 self.inner.dialog.force_close();
             }

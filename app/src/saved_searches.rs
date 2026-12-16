@@ -132,7 +132,7 @@ fn save(state: &Rc<AppState>) {
             state.change_searches(|layout| saved = layout.save_search(search));
             if !saved {
                 state.show_toast(
-                    &adw::Toast::new(&tr!("saved-search-limit", count = SEARCHES_MAX)),
+                    &crate::window::plain_toast(&tr!("saved-search-limit", count = SEARCHES_MAX)),
                     false,
                 );
             }
@@ -147,7 +147,10 @@ fn run(state: &Rc<AppState>, index: usize) {
     let mailbox = state.mailbox();
     let key = mailbox::view_key(&search.view, &mailbox.accounts(), &mailbox.folders());
     let (Some(key), Some(list)) = (key, state.list()) else {
-        state.show_toast(&adw::Toast::new(&tr!("saved-search-folder-gone")), false);
+        state.show_toast(
+            &crate::window::plain_toast(&tr!("saved-search-folder-gone")),
+            false,
+        );
         return;
     };
     crate::go_to::show(state, &key);

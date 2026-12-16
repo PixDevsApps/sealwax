@@ -168,7 +168,7 @@ pub(crate) fn present(state: &Rc<AppState>) {
                 tr!("language-not-saved")
             }
         };
-        window.add_toast(adw::Toast::new(&text));
+        window.add_toast(crate::window::plain_toast(&text));
     });
 }
 

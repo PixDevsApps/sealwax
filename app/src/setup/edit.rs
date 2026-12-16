@@ -223,7 +223,7 @@ fn send(
         first_sync,
     };
     if engine.send(command).is_err() {
-        toasts.add_toast(adw::Toast::new(&tr!("setup-no-engine-title")));
+        toasts.add_toast(crate::window::plain_toast(&tr!("setup-no-engine-title")));
         return;
     }
     // The subscription lives until the engine answers this request.
@@ -249,7 +249,7 @@ fn send(
                 error = super::text::account_error_reason(error)
             ),
         };
-        toasts.add_toast(adw::Toast::new(&text));
+        toasts.add_toast(crate::window::plain_toast(&text));
         release.take();
     });
     held.replace(Some(subscription));

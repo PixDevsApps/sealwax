@@ -1,0 +1,11 @@
+# A toast shows its text as it is. libadwaita reads a title as markup unless told not to, and shows
+# nothing when it isn't: the message for this mistake in keys.toml holds "<Control>k". An
+# account's name with an ampersand is in setup-edit.
+# Run: tools/headless.sh 23 target/debug/sealwax-selftest --self-test tests/selftest/toast-text.sealwax-test
+
+desktop tiling
+resize 1440 900
+engine-attach
+write-file $TMP/config/sealwax/keys.toml "archive = 7\n"
+wait-until assert-toast "keys.toml not applied: line 1, column 11: archive takes a list of keys in brackets, like archive = [\"<Control>k\"]"
+quit

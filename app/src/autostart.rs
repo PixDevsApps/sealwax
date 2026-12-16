@@ -331,7 +331,7 @@ fn toast(window: Option<&Window>, text: &str) {
         tracing::info!("{text}");
         return;
     };
-    let toast = adw::Toast::new(text);
+    let toast = crate::window::plain_toast(text);
     if let Some(previous) = TOAST.with(|last| last.replace(Some(toast.clone()))) {
         previous.dismiss();
     }

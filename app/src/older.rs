@@ -378,7 +378,7 @@ fn start(state: &AppState, scope: OlderScope, to: OlderTo) {
         tr!("setup-no-engine-title")
     };
     if let Some(window) = state.window() {
-        window.toasts().add_toast(adw::Toast::new(&text));
+        window.toasts().add_toast(crate::window::plain_toast(&text));
     }
 }
 
@@ -419,7 +419,7 @@ fn progress(
         "older mail loaded"
     );
     if let Some(window) = state.window() {
-        window.toasts().add_toast(adw::Toast::new(&text));
+        window.toasts().add_toast(crate::window::plain_toast(&text));
     }
 }
 

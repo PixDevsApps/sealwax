@@ -727,7 +727,7 @@ impl Form {
                 Ok(_) => tr!("signature-saved", address = address.email.as_str()),
                 Err(why) => tr!("signature-save-failed", reason = why),
             };
-            state.show_toast(&adw::Toast::new(&text), false);
+            state.show_toast(&crate::window::plain_toast(&text), false);
         });
     }
 
@@ -759,7 +759,7 @@ impl Form {
                 Ok(_) => tr!("signature-removed", address = address.email.as_str()),
                 Err(why) => tr!("signature-remove-failed", reason = why),
             };
-            state.show_toast(&adw::Toast::new(&text), false);
+            state.show_toast(&crate::window::plain_toast(&text), false);
         });
     }
 }
