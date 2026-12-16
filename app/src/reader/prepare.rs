@@ -392,20 +392,28 @@ fn html_is_encrypted(html: &str) -> bool {
         && reading::inline_pgp(&message::html_to_text(html)) == Some(InlinePgp::Encrypted)
 }
 
-/// Every Content-ID the HTML names in a `cid:` URL, decoded and in lower case.
+/// The longest Content-ID a message part can have (`message::normalize_id`).
+const MAX_CONTENT_ID: usize = 998;
+
+/// Every Content-ID the HTML names in a `cid:` URL, decoded and in lower case. A `cid:` inside
+/// another URL is part of that URL's id, so together the ids are no longer than the HTML.
 pub(super) fn cid_references(html: &str) -> HashSet<String> {
+    const SCHEME: &str = "cid:";
     let lower = html.to_ascii_lowercase();
-    lower
-        .match_indices("cid:")
-        .map(|(index, scheme)| {
-            let rest = &html[index + scheme.len()..];
-            let end = rest
-                .find(|c: char| c.is_whitespace() || "\"'()<>,;\\".contains(c))
-                .unwrap_or(rest.len());
-            sealwax_domain::percent::decode(&rest[..end]).to_ascii_lowercase()
-        })
-        .filter(|id| !id.is_empty())
-        .collect()
+    let mut ids = HashSet::new();
+    let mut at = 0;
+    while let Some(found) = lower[at..].find(SCHEME) {
+        let start = at + found + SCHEME.len();
+        let end = lower[start..]
+            .find(|c: char| c.is_whitespace() || "\"'()<>,;\\".contains(c))
+            .map_or(lower.len(), |length| start + length);
+        let id = sealwax_domain::percent::decode(&html[start..end]).to_ascii_lowercase();
+        if (1..=MAX_CONTENT_ID).contains(&id.len()) {
+            ids.insert(id);
+        }
+        at = end;
+    }
+    ids
 }
 
 fn shown_inline(attachment: &Attachment, referenced: &HashSet<String>) -> bool {
@@ -517,6 +525,20 @@ mod tests {
         let mut refs: Vec<_> = refs.into_iter().collect();
         refs.sort();
         assert_eq!(refs, ["bg@x", "image001.png@01d9", "logo@example.test"]);
+    }
+
+    #[test]
+    fn what_cid_references_keeps_never_outgrows_the_html() {
+        for html in [
+            "cid:".repeat(16 * 1024),
+            "cid:a-long-enough-name@x".repeat(4 * 1024),
+            "cid:%63%69%64:".repeat(4 * 1024),
+        ] {
+            let kept: usize = cid_references(&html).iter().map(String::len).sum();
+            assert!(kept <= html.len(), "{kept} bytes kept of {}", html.len());
+        }
+        let after = format!("{} <img src=\"cid:logo@x\">", "cid:".repeat(4 * 1024));
+        assert!(cid_references(&after).contains("logo@x"));
     }
 
     #[test]
