@@ -9,13 +9,13 @@
 //! mailbox is full (in the sidebar's order), then offline. Offline is one entry: when the desktop has no network, or when every account's
 //! server is out of reach; a single unreachable account shows only in the sidebar.
 
+use crate::outbox::Cause;
 use crate::setup::Again;
 use crate::setup::form::security_name;
 use crate::window::{AccountStatus, Attention, Window};
 use libadwaita as adw;
 use libadwaita::prelude::*;
 use sealwax_domain::account::{AccountKey, AccountSettings, AuthMethod, Endpoint, Receive};
-use sealwax_engine::api::UncertainReason;
 
 /// An account as the banner needs it: the store's name and the engine's state for it, and its
 /// `accounts.toml` entry.
@@ -36,13 +36,13 @@ pub struct Waiting {
 /// Everything waiting, most important first. `keyring_missing`: the engine fell back to memory
 /// and the banner wasn't dismissed; `network`: the desktop reports a network; `pending`: the
 /// changes and sends waiting for a server, which the offline entry counts; `uncertain`: what
-/// names each send that may have gone out, oldest first, with why when known.
+/// names each send that may have gone out, oldest first, with why.
 pub(crate) fn queue(
     accounts: &[Account<'_>],
     keyring_missing: bool,
     network: bool,
     pending: u32,
-    uncertain: &[(String, Option<UncertainReason>)],
+    uncertain: &[(String, Cause)],
 ) -> Vec<Waiting> {
     let mut waiting = Vec::new();
     if keyring_missing {
@@ -60,10 +60,10 @@ pub(crate) fn queue(
     ];
     for kind in kinds {
         if kind == AccountStatus::QuotaFull {
-            waiting.extend(uncertain.iter().map(|(what, reason)| Waiting {
+            waiting.extend(uncertain.iter().map(|(what, cause)| Waiting {
                 attention: Attention::UncertainSend {
                     what: what.clone(),
-                    reason: *reason,
+                    cause: *cause,
                 },
                 account: None,
             }));
@@ -271,7 +271,10 @@ mod tests {
         );
         // Sends that may have gone out: after the sign-ins and the sending turned off, before
         // the full mailboxes.
-        let uncertain = [("anne".to_owned(), None), ("ola".to_owned(), None)];
+        let uncertain = [
+            ("anne".to_owned(), Cause::Unknown),
+            ("ola".to_owned(), Cause::Restored),
+        ];
         assert_eq!(
             shown(&queue(&accounts, false, false, 2, &uncertain)),
             [

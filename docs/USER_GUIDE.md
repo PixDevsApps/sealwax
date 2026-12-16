@@ -16,6 +16,7 @@ This guide is for people who use Sealwax every day. It describes Sealwax 1.0. Ev
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Theme, fonts and corners](#theme-fonts-and-corners)
 - [Settings files](#settings-files)
+- [Backup and moving to another computer](#backup-and-moving-to-another-computer)
 - [Privacy and security](#privacy-and-security)
 - [Troubleshooting](#troubleshooting)
 - [Getting help](#getting-help)
@@ -33,7 +34,7 @@ Sealwax is made for Omarchy 4 (Arch Linux, Hyprland), and also runs on other Lin
 
 Start Sealwax from the app launcher, or type `sealwax` in a terminal. Only one Sealwax runs at a time: starting it again shows the window of the one that runs.
 
-With no account yet, the window shows **No accounts yet** and an **Add an account** button, which opens the setup assistant over the window. Later, **Add Account** in the main menu (the menu button at the end of the message list's bar) or in the command palette (F1) opens it again.
+With no account yet, the window shows **No accounts yet** and an **Add an account** button, which opens the setup assistant over the window. To bring everything over from another computer instead, see [Backup and moving to another computer](#backup-and-moving-to-another-computer). Later, **Add Account** in the main menu (the menu button at the end of the message list's bar) or in the command palette (F1) opens it again.
 
 ### The setup assistant
 
@@ -566,6 +567,7 @@ The full keymap, with each command's name in `keys.toml` (a test keeps this tabl
 | General | Rebuild Search Index | — |  | `rebuild-search-index` |
 | General | Start Sealwax at Login | — |  | `start-at-login` |
 | General | Export Backup… | — |  | `export-backup` |
+| General | Restore from a Backup… | — |  | `restore-backup` |
 | General | Make Sealwax the Default Mail App… | — |  | `default-mail-app` |
 | General | User Guide | — |  | `user-guide` |
 | General | Contact Support… | — |  | `contact-support` |
@@ -754,6 +756,48 @@ address = "board@example.com"
 
 A line that looks like a password, secret or token is a mistake anywhere in the file: those live only in the keyring.
 
+## Backup and moving to another computer
+
+Sealwax can put everything it has on this computer into one encrypted file. Keep it as a backup, or open it on another computer to go on there. Nothing goes online: the file is only where you save it. A backup made with the package opens in the Flatpak, and the other way round.
+
+### Export Backup…
+
+1. Choose **Export Backup…** in the main menu's Settings section, or in the palette (F1).
+2. Type a passphrase twice. It needs at least 12 characters; a few unrelated words work well. **Nobody can open the backup without it, and Sealwax can't recover it**, so keep it somewhere safe.
+3. **Choose Where…** and save the file, for example on a USB disk. A disk with FAT32, as many USB sticks have, can't hold a file over 4 GB.
+
+You can close the dialog and go on using Sealwax while it works; **Export Backup…** shows it again. Saving over an older backup keeps the older one until the new one is whole.
+
+| In the backup | Not in the backup |
+| --- | --- |
+| The mail stored on this computer, with its attachments, and your drafts | Passwords, sign-ins and GnuPG keys |
+| Messages waiting to be sent | Mail that is only on the server: it is downloaded as usual afterwards |
+| Accounts, rules, signatures, saved searches, `config.toml` and `keys.toml` | Start Sealwax at Login and the default mail app |
+
+Every backup is a whole one. To keep it current, export a new one now and then.
+
+### Restore from a Backup…
+
+A backup can only be restored while Sealwax has **no account**, as on a new computer; it never mixes with mail that is already there. If you only tried Sealwax out on that computer, remove its accounts first (**Remove Account**).
+
+1. Install Sealwax and start it. Choose **Add an account**, then **Restore from a Backup…** under the first step's fields. The palette has it too.
+2. Choose the file, type its passphrase and press **Open Backup**. The whole file is checked; nothing on the computer is changed yet.
+3. **What's in the Backup** shows when it was made, its accounts with their mail servers, how much mail it holds and what to know. Look at the servers, since they get your passwords when you type them again.
+4. Press **Restore**. Sealwax restarts with your mail. Each account asks for its password or sign-in again.
+
+Good to know:
+
+- **Open With commands** in the backup's settings run programs, so the page lists them and they stay switched off unless you turn on **Keep these commands**. Left off, they are at the end of `config.toml` as comments; remove the `# ` before the lines of one to use it.
+- **Messages that were waiting to be sent are never sent by themselves**, because the other computer may have sent them since. The banner across the top of the window asks about each one, as [after a send that was cut off](#writing-mail). One that wasn't ready to send yet is among your drafts, with a note in the composer.
+- **Changes the mail server never got** (read, starred, moved or deleted while you were offline) aren't made later. The mail looks as it did on the server.
+- **POP3:** if an account deletes mail from its server and you go on using it on both computers, each gets only some of the mail.
+- **Settings files that were there already** are kept beside the new ones, such as `config.toml.before-restore`. Delete them when you don't need them.
+- **This is a copy, not a sync.** Two computers don't follow each other's drafts, rules and settings afterwards.
+
+**"The Restore Isn't Finished"** in a window of its own means that Sealwax couldn't move the restored files into place when it started. It doesn't open a half-restored profile. Nothing is lost: correct what the window says, such as a full disk, and press **Try Again**.
+
+**Opening the file without Sealwax:** it is a tar archive encrypted in the [age](https://age-encryption.org) format, so `age -d sealwax-2026-12-15.tar.age | tar x` should unpack it (not tried with the `age` tool yet). Each message is a plain file in `blobs/`.
+
 ## Privacy and security
 
 Sealwax talks only to the servers your mail needs, and keeps each message sealed. This is everything it sends, and where:
@@ -774,6 +818,7 @@ Nothing else: **no telemetry**, no automatic update checks, no read receipts, no
 - **Messages stay sealed.** No script in a message ever runs; nothing from the internet loads until you allow it; links open only in your browser, with a warning when a link's text doesn't match its address; attachments that can run programs are never opened.
 - **Passwords and sign-in tokens** are kept only in your keyring (the Secret Service: gnome-keyring on Omarchy), never in a file, the store or a log. Without a keyring, Sealwax keeps them in memory until it quits and says so in a banner ("No keyring found").
 - **On this computer,** your mail is stored under `~/.local/share/sealwax/` in files only you can read. Sealwax doesn't encrypt them itself; full-disk encryption, if you use it, protects them when the computer is off.
+- **A backup** ([Export Backup…](#export-backup)) is always encrypted with your passphrase and holds no password and no sign-in.
 - **Outgoing mail** carries no name of your computer and no Bcc header. Every connection to a mail server uses TLS; Sealwax refuses a server that offers none.
 - **Logs** never contain message text, subjects, addresses, folder names, search text, tokens or protocol traces.
 

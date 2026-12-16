@@ -7,10 +7,10 @@
 //! words, tints the strip and offers the state's buttons, which report a [`BannerAction`].
 
 use super::panes::{classed, icon, named};
+use crate::outbox::Cause;
 use gtk4 as gtk;
 use gtk4::gio;
 use gtk4::prelude::*;
-use sealwax_engine::api::UncertainReason;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -32,12 +32,11 @@ pub enum Attention {
     /// The server says the account's mailbox is full.
     QuotaFull { name: String },
     /// A message may have been sent (Sealwax stopped while sending it, or the server's reply
-    /// didn't come or couldn't be read; `reason` `None` when the engine said why in an earlier
-    /// session), and it is never sent again without the user's word (M6, ADR-015). `what`
+    /// didn't come or couldn't be read, or it came from a backup; `cause`), and it is never sent again without the user's word (M6, ADR-015). `what`
     /// names it: its subject, account and time ([`crate::outbox::described`]).
     UncertainSend {
         what: String,
-        reason: Option<UncertainReason>,
+        cause: Cause,
     },
     /// The account's rules file can't run, so no rule runs until it is fixed (M9, ADR-020):
     /// `problem` says where and why ("Line 3, column 7: …").
@@ -144,7 +143,7 @@ impl Attention {
             Self::AddAgain { .. } => tr!("banner-add-again-body"),
             Self::SendingOff { .. } => tr!("banner-sending-off-body"),
             Self::QuotaFull { .. } => tr!("banner-quota-body"),
-            Self::UncertainSend { what, reason } => crate::outbox::uncertain_banner(what, *reason),
+            Self::UncertainSend { what, cause } => crate::outbox::uncertain_banner(what, *cause),
             Self::RulesFailed { problem, .. } => crate::rules::text::failed_body(problem),
             Self::Offline {
                 network: true,

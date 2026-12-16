@@ -22,6 +22,7 @@ To report a vulnerability, use GitHub's private vulnerability reporting, as the 
 | Malformed mail | Parser crashes or hangs on hostile MIME | mail-parser, with a panic beneath `message::parse` caught; the reader's and the composer's parsing on worker threads; at most 256 KiB of a message's HTML parsed into a tree outside the reader; an account's sync started again after a panic beneath it; coverage-guided fuzzing of message parsing, HTML handling, autoconfig XML and Sealwax's own parsers ([M9](#hardening-m9)) |
 | A message steering a user's command | A subject or body that becomes a shell command, an option or a second argument when an Open With command runs | Commands only from the user's own `config.toml`; started without a shell, the path the only thing put in, as one absolute argument; nothing in the message chooses a program or an argument ([Open With](#open-with-160)) |
 | Hostile or broken rules | A Sieve script pasted from elsewhere that redirects, replies, deletes for good or makes the run slow | Sealwax's subset has no command that sends mail or expunges; `discard` moves to Trash and `\Deleted` can't be set; at most 1 MiB and 32 levels of nesting, each command run at most once per message, `:matches` in at most value × pattern steps; a script outside the subset runs nothing ([mail rules](#mail-rules-m9)) |
+| A hostile or altered backup file | A file from somebody else, or one that was changed: paths outside its folder, sizes that fill the disk, a passphrase lock that eats the memory, triggers in its database, an Open With command, an account whose server collects passwords | Read as untrusted input into a private folder and nothing used until the whole file is checked; known paths and plain files only; a limit on the lock's memory; its rows copied into a database Sealwax makes itself; commands left off and servers shown before Restore; an account's old secrets deleted before it connects ([Backups](#backups-adr-036)) |
 | Data loss | Crashes while writing drafts or sending | WAL store; draft autosave; idempotent op replay; at-most-once send ([ADR-015](DECISIONS.md#adr-015--op-queue-optimistic-overlay-undo-at-most-once-send-2026-10-04)) |
 
 ## Rules
@@ -98,6 +99,17 @@ Open With ([ADR-031](DECISIONS.md#adr-031--open-with-the-users-own-commands-from
 - **Started detached:** off the GTK thread, in a process group of its own, standard input, output and error on `/dev/null`, so nothing the program prints reaches Sealwax's log; a thread reaps it when it ends. Sealwax doesn't wait for it and reports only a program that couldn't be started, in a toast.
 - **The log** names an entry by its place in the list and an error by its kind, never the command, the arguments, the path or the message.
 - **Not in the Flatpak:** the sandbox can't start the host's programs, and Sealwax offers no Open With command there rather than asking for a way out of the sandbox (`flatpak-spawn --host`).
+
+### Backups (ADR-036)
+
+Not released yet. A backup is one file with everything Sealwax has on the computer but the secrets ([ADR-036](DECISIONS.md#adr-036--a-local-encrypted-backup-one-age-file-restored-only-into-an-empty-profile-2026-12-15)).
+
+- **Always encrypted**, with a passphrase of at least 12 characters, in the age format (scrypt at 2^18, ChaCha20-Poly1305). There is no unencrypted export. The passphrase is never stored or logged. While an export runs, the copy of the mail database it needs is beside the mail, readable only by the user, and is removed afterwards or at the next start.
+- **No secrets in it:** passwords, sign-in tokens and GnuPG keys are left out.
+- **The file is untrusted input when it is read,** also with the right passphrase, which shows only that its maker knew it. Only regular files at the paths Sealwax knows are unpacked, into a private folder; the lock may ask for at most 1 GiB of memory; the free space is checked; a cut-short or changed file is refused. Its database is opened read-only as untrusted and only the known columns of the known tables are copied.
+- **The user looks before anything is used:** the accounts' servers, and every command under Open With in full. The commands stay off unless **Keep these commands** is switched on, which is off every time. Everything the file says is shown as plain text, with control and direction characters taken out.
+- **A restored account never gets an old secret:** what the keyring still holds under its name is deleted before it can be read, so a made-up `accounts.toml` can't send a stored password to another server.
+- **The restart** runs Sealwax's own program again in the same process. Nothing from the backup is in its command line or its environment.
 
 ### Outgoing mail
 

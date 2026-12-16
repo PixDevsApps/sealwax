@@ -49,7 +49,7 @@ assert-accessible-state setup-color-rose checked true
 assert-focus-stop setup-color-rose
 assert-accessible dialog
 tab-chain window forward 20
-assert-tab-stops 6
+assert-tab-stops 7
 focus setup-address
 
 # Looking up the provider, then the password.

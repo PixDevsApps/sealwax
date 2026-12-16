@@ -311,6 +311,7 @@ pub enum ActionId {
     RebuildSearchIndex,
     StartAtLogin,
     ExportBackup,
+    RestoreBackup,
     DefaultMailApp,
     UserGuide,
     ContactSupport,
@@ -327,7 +328,7 @@ pub enum ActionId {
 }
 
 impl ActionId {
-    pub const ALL: [Self; 126] = [
+    pub const ALL: [Self; 127] = [
         Self::NextMessage,
         Self::PreviousMessage,
         Self::NextInConversation,
@@ -441,6 +442,7 @@ impl ActionId {
         Self::RebuildSearchIndex,
         Self::StartAtLogin,
         Self::ExportBackup,
+        Self::RestoreBackup,
         Self::DefaultMailApp,
         Self::UserGuide,
         Self::ContactSupport,
@@ -806,6 +808,8 @@ impl ActionId {
                 menu: Some(MenuSection::Settings),
                 ..command("export-backup", General, Scope::App, &[])
             },
+            // The setup assistant offers it too. Only while there is no account (ADR-036).
+            Self::RestoreBackup => command("restore-backup", General, Scope::App, &[]),
             // Asks before it makes Sealwax the desktop's handler for mailto: links (PRD C8): the
             // only change Sealwax makes outside its own folders, and only on the user's word.
             Self::DefaultMailApp => command("default-mail-app", General, Scope::App, &[]),
@@ -1316,6 +1320,7 @@ mod tests {
             ActionId::RebuildSearchIndex,
             ActionId::StartAtLogin,
             ActionId::ExportBackup,
+            ActionId::RestoreBackup,
             ActionId::UserGuide,
             ActionId::ContactSupport,
             ActionId::ReportIssue,

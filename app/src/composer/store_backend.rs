@@ -452,6 +452,7 @@ fn title(kind: ReplyKind) -> String {
 }
 
 async fn prepare(context: Context, request: ComposeRequest) -> Result<Prepared, String> {
+    let mut restored = false;
     let fresh = !matches!(
         request,
         ComposeRequest::Draft(_) | ComposeRequest::ServerDraft(_)
@@ -498,6 +499,7 @@ async fn prepare(context: Context, request: ComposeRequest) -> Result<Prepared, 
         }
         ComposeRequest::Draft(id) => {
             let stored = stored_draft(&context, id).await?;
+            restored = stored.restored;
             let account = context.account(Some(stored.draft.account))?;
             (account, stored.draft, tr!("composer-title-draft"), Some(id))
         }
@@ -511,6 +513,7 @@ async fn prepare(context: Context, request: ComposeRequest) -> Result<Prepared, 
             match mine {
                 Some(id) => {
                     let stored = stored_draft(&context, id).await?;
+                    restored = stored.restored;
                     let account = context.account(Some(stored.draft.account))?;
                     (account, stored.draft, tr!("composer-title-draft"), Some(id))
                 }
@@ -537,6 +540,7 @@ async fn prepare(context: Context, request: ComposeRequest) -> Result<Prepared, 
         senders,
         title,
         fresh,
+        restored,
     })
 }
 

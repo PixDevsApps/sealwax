@@ -61,6 +61,9 @@ pub(crate) struct Prepared {
     /// A message started now, not a draft opened again: its sender's HTML signature goes in
     /// once the editor is ready (issue #6).
     pub fresh: bool,
+    /// It was waiting to be sent in the backup this Sealwax was restored from (ADR-036), so it
+    /// may have been sent since.
+    pub restored: bool,
 }
 
 /// An address the user has written to or heard from, for the suggestions.

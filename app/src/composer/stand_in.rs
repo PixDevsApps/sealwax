@@ -255,6 +255,7 @@ impl Backend for StandIn {
                 senders,
                 title,
                 fresh: false,
+                restored: false,
             })
         })
     }

@@ -4,6 +4,7 @@ Each release, newest first, in plain words. [INSTALL.md](INSTALL.md) says how to
 
 ## Not released yet
 
+- **Back up Sealwax, or move it to another computer** ([issue #54](https://github.com/PixDevsApps/sealwax/issues/54)): **Export Backup…** in the main menu puts your mail, drafts, accounts, rules, signatures and settings into one file, encrypted with a passphrase you choose. On the other computer, **Restore from a Backup…** in the setup assistant shows what is in the file and then puts it in place; Sealwax restarts with your mail. Passwords aren't in the file, so each account asks for its own again, and nothing that was waiting to be sent goes out without asking you. A backup can be restored only while Sealwax has no account, and works between the package and the Flatpak. Sealwax can't recover a forgotten passphrase. The [user guide](docs/USER_GUIDE.md#backup-and-moving-to-another-computer) has the steps.
 - **Wide newsletters fit the reader** ([issue #60](https://github.com/PixDevsApps/sealwax/issues/60), thanks @Infinifar): a message designed wider than the reading pane is shrunk to fit it, instead of being cut off at the right edge. It's never shrunk below 60 % of its size, so the text stays readable; a design wider than that scrolls sideways. Make the window wider and the message grows back to its own size. Printing isn't affected.
 - **Security updates:** the libraries Sealwax uses for sending mail, for JSON and for its network connections (lettre 0.11.26, serde_json 1.0.157, tokio 1.54.2), with fixes for published advisories.
 

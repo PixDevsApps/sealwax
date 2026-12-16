@@ -100,6 +100,8 @@ if $ui; then
         fi
         echo "self-test $name: $(grep '^# .* steps passed' "$log")"
     done
+    # A backup restored with the real restart, which the self-tests leave out (ADR-036).
+    tools/restore-restart.sh "$display"
     # The hostile-HTML suite (ML-065) against the real reader, with the DNS canary
     # (devtools/dns-canary) preloaded: every name the app or WebKit looks up is recorded and
     # refused. It fails when a pass that must be clean isn't, or when a control sees nothing.

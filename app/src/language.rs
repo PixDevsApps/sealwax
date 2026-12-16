@@ -14,7 +14,13 @@ use sealwax_domain::config::Config;
 use sealwax_infrastructure::settings_files::{self, LanguageWriteError, read_optional};
 use sealwax_infrastructure::xdg::SealwaxDirs;
 use sealwax_ui_model::i18n::{self, Language, LanguageChoice, LocaleEnv};
+use std::ffi::OsString;
+use std::process::Command;
 use std::rc::Rc;
+use std::sync::OnceLock;
+
+/// `LANGUAGE` as Sealwax was started with, when [`start`] put another in its place.
+static LANGUAGE_BEFORE: OnceLock<Option<OsString>> = OnceLock::new();
 
 /// The language for a test build's run, whatever `config.toml` and the environment say: the
 /// self-test runner sets it (English, or a script's `language`), and the Sealwaxes it starts
@@ -58,12 +64,23 @@ pub(crate) fn start() -> Language {
     let choice = configured();
     let language = choice.resolve(&locale_env());
     if let LanguageChoice::Fixed(fixed) = choice {
+        let _ = LANGUAGE_BEFORE.set(std::env::var_os("LANGUAGE"));
         // SAFETY: Sealwax has one thread here (GTK, WebKit, the logger and the engine start
         // theirs later), so nothing else reads or writes the environment meanwhile.
         unsafe { std::env::set_var("LANGUAGE", fixed.gettext_list()) };
     }
     i18n::set_language(language);
     language
+}
+
+/// Gives a Sealwax that takes this one's place the `LANGUAGE` this one was started with: its own
+/// settings may say "system", which follows it.
+pub(crate) fn undo(command: &mut Command) {
+    match LANGUAGE_BEFORE.get() {
+        Some(Some(before)) => command.env("LANGUAGE", before),
+        Some(None) => command.env_remove("LANGUAGE"),
+        None => command,
+    };
 }
 
 /// A choice's name in the dialog: the language's own name, or "System (English)".

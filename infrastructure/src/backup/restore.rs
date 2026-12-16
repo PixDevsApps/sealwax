@@ -133,8 +133,13 @@ pub enum RestoreError {
     #[error(transparent)]
     Backup(ReadError),
     /// Without its accounts the mail has no owner. No errors are listed when it isn't text.
+    /// `sealwax` is the version that made the backup, as it says itself: a newer one may write
+    /// what this one can't read.
     #[error("the backup's accounts can't be read")]
-    Accounts(Vec<FileError>),
+    Accounts {
+        sealwax: String,
+        errors: Vec<FileError>,
+    },
     /// The data folder doesn't take it.
     #[error("the backup can't be unpacked: {0}")]
     Store(StoreError),
@@ -255,7 +260,10 @@ fn restore(
         config,
         unusable,
     } = settings::check(&staging.dir).map_err(|error| match error {
-        settings::CheckError::Accounts(errors) => RestoreError::Accounts(errors),
+        settings::CheckError::Accounts(errors) => RestoreError::Accounts {
+            sealwax: archive.manifest().sealwax.clone(),
+            errors,
+        },
         settings::CheckError::Io(error) => disk(error),
     })?;
 

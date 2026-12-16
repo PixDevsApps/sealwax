@@ -1,0 +1,172 @@
+# Restore from a Backup… (ADR-036): offered by the setup assistant and the palette while there is
+# no account; the file and its passphrase, a wrong one, Stop, what is in the backup, the commands
+# that stay off, and Restore up to the restart (tools/restore-restart.sh goes on from there). The
+# window a start shows when it can't finish. No file chooser opens (`restore-answer`). Every name,
+# address, server and message is fictional.
+# Run: tools/headless.sh 57 target/debug/sealwax-selftest --self-test tests/selftest/restore-backup.sealwax-test
+
+desktop tiling
+resize 1440 900
+engine-attach
+wait-until assert-action-enabled app.restore-backup true
+
+# The assistant offers it on its first page only, and comes back when it is closed.
+action win.add-account
+wait-until assert-setup open true
+assert-shown setup-restore-link true
+assert-accessible dialog
+setup-click setup-manual-link
+assert-shown setup-restore-link false
+setup-click setup-back
+setup-click setup-restore-link
+wait-until assert-restore-page form
+assert-dialog "Restore from a Backup"
+assert-accessible dialog
+assert-focus restore-choose
+assert-sensitive restore-open false
+assert-text-contains restore-hint "Choose a file made with Export Backup…"
+key Escape
+assert-restore-page closed
+assert-setup open true
+key Escape
+wait-until assert-setup open false
+
+# A profile to back up: an IMAP and a POP3 account, a message waiting to be sent, one that was
+# being sent, a command, and a keys.toml with a mistake.
+write-file $TMP/config/sealwax/accounts.toml "[[account]]\nkey = \"work\"\nname = \"Kari Nordmann\"\nlabel = \"Work\"\naddress = \"kari@work.example.test\"\n\n[account.imap]\nhost = \"imap.work.example.test\"\n\n[account.smtp]\nhost = \"smtp.work.example.test\"\nport = 587\nsecurity = \"starttls\"\n\n[[account]]\nkey = \"home\"\nname = \"Kari Nordmann\"\naddress = \"kari@home.example.test\"\n\n[account.pop3]\nhost = \"pop.home.example.test\"\nleave_on_server = false\n\n[account.smtp]\nhost = \"smtp.home.example.test\"\n"
+write-file $TMP/config/sealwax/config.toml "[[open_with]]\nname = \"Notes\"\ncommand = [\"notes\", \"--add\", \"{file}\"]\n"
+write-file $TMP/config/sealwax/keys.toml "archive = 7\n"
+triage-account Work work
+triage-account Home home
+mail-add Work:inbox 2h "Kvartalsrapport" "from=Anna Berg" "text=Rapporten for tredje kvartal."
+mail-add Work:inbox 3h "Hyttetur" "from=Anders Lie" attachment
+list-wait
+outbox-draft waiting Work
+outbox-queue waiting
+outbox-draft sending Work
+outbox-queue sending
+outbox-engine start sending
+wait-until assert-action-enabled app.restore-backup false
+action app.export-backup
+setup-type backup-passphrase "blue lemon train"
+setup-type backup-passphrase-again "blue lemon train"
+backup-answer $TMP/sealwax-2026-12-15.tar.age
+setup-click backup-choose
+wait-until assert-backup-page result
+assert-backup-file $TMP/sealwax-2026-12-15.tar.age "blue lemon train" 2
+setup-click backup-close
+
+# An empty profile, as on a new computer.
+restore-empty
+wait-until assert-action-enabled app.restore-backup true
+action app.restore-backup
+assert-restore-page form
+
+# The chooser cancelled, and a file that isn't on this computer.
+restore-answer cancel
+setup-click restore-choose
+assert-text-contains restore-hint "Choose a file made with Export Backup…"
+restore-answer remote
+setup-click restore-choose
+wait-until assert-text-contains restore-hint "Sealwax can't read files there."
+
+# A file that is no backup: why, and Try Again.
+restore-answer $TMP/config/sealwax/config.toml
+setup-click restore-choose
+wait-until assert-text-contains restore-hint "Type the passphrase"
+assert-focus restore-passphrase
+assert-sensitive restore-open false
+setup-type restore-passphrase "blue lemon"
+assert-sensitive restore-open true
+setup-click restore-open
+wait-until assert-restore-page result
+assert-text-contains restore-outcome "That file isn't a Sealwax backup."
+assert-accessible dialog
+setup-click restore-again
+assert-restore-page form
+
+# The wrong passphrase: the form again, with the field ready to type over.
+restore-answer $TMP/sealwax-2026-12-15.tar.age
+setup-click restore-choose
+wait-until assert-text-contains restore-hint "The whole file is checked first."
+setup-click restore-open
+wait-until assert-text-contains restore-hint "That passphrase doesn't open this backup."
+assert-restore-page form
+assert-focus restore-passphrase
+assert-restore-folder false
+
+# Stopped, with the button and with Escape: the form again, and no file left.
+setup-type restore-passphrase "blue lemon train"
+assert-text-contains restore-hint "The whole file is checked first."
+restore-hold
+setup-click restore-open
+wait-until assert-restore-page reading
+assert-dialog "Reading the Backup"
+assert-accessible dialog
+assert-focus restore-stop
+assert-shown restore-close false
+setup-click restore-stop
+assert-text-contains restore-status "Stopping…"
+assert-sensitive restore-stop false
+restore-release
+wait-until assert-restore-page form
+restore-hold
+setup-click restore-open
+key Escape
+assert-restore-page reading
+assert-text-contains restore-status "Stopping…"
+restore-release
+wait-until assert-restore-page form
+assert-restore-folder false
+
+# What is in the backup. The focus isn't on Restore.
+assert-focus restore-passphrase
+key Return
+wait-until assert-restore-page review
+assert-dialog "What's in the Backup"
+assert-accessible dialog
+assert-focus restore-close
+assert-text-contains restore-made "with Sealwax"
+assert-text-contains restore-amount "It holds 2 messages"
+assert-text-contains restore-notes "keys.toml has a mistake (line 1"
+assert-text-contains restore-notes "1 message was waiting to be sent. The other computer may have sent it since"
+assert-text-contains restore-notes "1 message that was waiting to be sent goes back to your drafts."
+assert-text-contains restore-notes "kari@home.example.test deletes mail from its POP3 server."
+assert-text-contains restore-notes "each account asks for its own again"
+assert-shown restore-commands true
+assert-restore-folder true
+assert-restore-restart false
+
+# Closed here, nothing is left.
+setup-click restore-close
+assert-restore-page closed
+wait-until assert-restore-folder false
+
+# An account that came meanwhile, or a mistake in accounts.toml: the restore is refused.
+action app.restore-backup
+restore-answer $TMP/sealwax-2026-12-15.tar.age
+setup-click restore-choose
+setup-type restore-passphrase "blue lemon train"
+setup-click restore-open
+wait-until assert-restore-page review
+write-file $TMP/config/sealwax/accounts.toml "[[account]]\n"
+setup-click restore-restore
+wait-until assert-restore-page result
+assert-text-contains restore-outcome "or a mistake in its accounts.toml"
+assert-restore-restart false
+wait-until assert-restore-folder false
+restore-empty
+setup-click restore-again
+assert-restore-page form
+
+# Restore.
+setup-type restore-passphrase "blue lemon train"
+setup-click restore-open
+wait-until assert-restore-page review
+setup-click restore-restore
+wait-until assert-restore-restart true
+assert-restore-page placing
+assert-text-contains restore-status "Getting ready to restart Sealwax…"
+assert-accessible dialog
+assert-restore-folder true
+quit

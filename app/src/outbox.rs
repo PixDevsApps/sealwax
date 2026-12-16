@@ -167,13 +167,24 @@ pub(crate) fn waiting_sends() -> u32 {
         .count() as u32
 }
 
-/// A send that may have gone out (issue #2): its draft and account, why when the engine said
-/// it this session, and what names it for the user.
+/// Why a message's send has no known outcome.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cause {
+    /// As the engine said this session.
+    Send(UncertainReason),
+    /// It was waiting or being sent in the backup this Sealwax was restored from (ADR-036).
+    Restored,
+    /// The engine said why in an earlier session.
+    Unknown,
+}
+
+/// A send that may have gone out (issue #2): its draft and account, why, and what names it for
+/// the user.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Unconfirmed {
     pub draft: DraftId,
     pub account: AccountId,
-    pub reason: Option<UncertainReason>,
+    pub cause: Cause,
     pub subject: String,
     /// When its send started (Unix ms).
     pub started: Option<i64>,
@@ -191,7 +202,11 @@ pub(crate) fn uncertain() -> Vec<Unconfirmed> {
         .map(|entry| Unconfirmed {
             draft: entry.draft,
             account: entry.account,
-            reason: reasons.get(&entry.draft).copied(),
+            cause: match reasons.get(&entry.draft) {
+                Some(reason) => Cause::Send(*reason),
+                None if entry.restored => Cause::Restored,
+                None => Cause::Unknown,
+            },
             subject: entry.subject.clone(),
             started: entry.started,
         })
@@ -478,7 +493,7 @@ pub(crate) fn decide(state: &Rc<AppState>) {
     let Some(Unconfirmed {
         draft,
         account,
-        reason,
+        cause,
         subject,
         started,
     }) = uncertain().into_iter().next()
@@ -499,7 +514,7 @@ pub(crate) fn decide(state: &Rc<AppState>) {
         .heading(tr!("outbox-decide-heading"))
         .body(decide_text(
             &described(&subject, &name, started, &now()),
-            reason,
+            cause,
         ))
         .close_response("later")
         .default_response("later")
@@ -587,26 +602,27 @@ pub(crate) fn now() -> glib::DateTime {
 }
 
 /// What happened to `what` ([`described`]), a send that may have gone out, by why its outcome
-/// is unknown; `None` when the engine said it in an earlier session (issue #2).
-pub(crate) fn uncertain_cause(what: &str, reason: Option<UncertainReason>) -> String {
-    match reason {
-        Some(UncertainReason::Stopped) => tr!("outbox-cause-stopped", what = what),
-        Some(UncertainReason::NoReply) => tr!("outbox-cause-no-reply", what = what),
-        Some(UncertainReason::UnreadableReply) => {
+/// is unknown (issue #2).
+pub(crate) fn uncertain_cause(what: &str, cause: Cause) -> String {
+    match cause {
+        Cause::Send(UncertainReason::Stopped) => tr!("outbox-cause-stopped", what = what),
+        Cause::Send(UncertainReason::NoReply) => tr!("outbox-cause-no-reply", what = what),
+        Cause::Send(UncertainReason::UnreadableReply) => {
             tr!("outbox-cause-unreadable-reply", what = what)
         }
-        None => tr!("outbox-cause-unknown", what = what),
+        Cause::Restored => tr!("outbox-cause-restored", what = what),
+        Cause::Unknown => tr!("outbox-cause-unknown", what = what),
     }
 }
 
 /// The banner's text for `what`, a send that may have gone out.
-pub(crate) fn uncertain_banner(what: &str, reason: Option<UncertainReason>) -> String {
-    tr!("outbox-banner", cause = uncertain_cause(what, reason))
+pub(crate) fn uncertain_banner(what: &str, cause: Cause) -> String {
+    tr!("outbox-banner", cause = uncertain_cause(what, cause))
 }
 
 /// The dialog's text: what happened, how to tell, and what each answer does.
-pub(crate) fn decide_text(what: &str, reason: Option<UncertainReason>) -> String {
-    tr!("outbox-decide-body", cause = uncertain_cause(what, reason))
+pub(crate) fn decide_text(what: &str, cause: Cause) -> String {
+    tr!("outbox-decide-body", cause = uncertain_cause(what, cause))
 }
 
 fn resolve(state: &Rc<AppState>, draft: DraftId, account: AccountId, resolution: Resolution) {
@@ -718,7 +734,7 @@ mod tests {
     #[test]
     fn the_uncertain_question_names_the_message_and_each_answer() {
         let what = "\u{201c}Plans\u{201d} from Work";
-        let text = decide_text(what, Some(UncertainReason::Stopped));
+        let text = decide_text(what, Cause::Send(UncertainReason::Stopped));
         assert!(
             text.starts_with(
                 "Sealwax stopped while it was sending \u{201c}Plans\u{201d} from Work,"
@@ -733,20 +749,29 @@ mod tests {
     fn the_uncertain_cause_says_why_only_when_it_is_known() {
         let what = "\u{201c}Plans\u{201d} from Work";
         assert_eq!(
-            uncertain_cause(what, Some(UncertainReason::NoReply)),
+            uncertain_cause(what, Cause::Send(UncertainReason::NoReply)),
             "The server didn't answer when Sealwax sent \u{201c}Plans\u{201d} from Work, so it may have it."
         );
         assert_eq!(
-            uncertain_cause(what, Some(UncertainReason::UnreadableReply)),
+            uncertain_cause(what, Cause::Send(UncertainReason::UnreadableReply)),
             "Sealwax couldn't read the server's answer to \u{201c}Plans\u{201d} from Work, so it can't \
              tell whether the server took it."
         );
         assert_eq!(
-            uncertain_cause(what, None),
+            uncertain_cause(what, Cause::Unknown),
             "Sealwax couldn't confirm that \u{201c}Plans\u{201d} from Work was sent."
         );
-        for reason in [None, Some(UncertainReason::UnreadableReply)] {
-            assert!(!uncertain_cause(what, reason).contains("stopped"));
+        assert_eq!(
+            uncertain_cause(what, Cause::Restored),
+            "\u{201c}Plans\u{201d} from Work was waiting to be sent when the backup was made, so the \
+             other computer may have sent it since."
+        );
+        for cause in [
+            Cause::Unknown,
+            Cause::Restored,
+            Cause::Send(UncertainReason::UnreadableReply),
+        ] {
+            assert!(!uncertain_cause(what, cause).contains("stopped"));
         }
     }
 

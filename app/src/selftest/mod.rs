@@ -24,6 +24,7 @@ mod probe;
 mod processes;
 mod reader;
 mod reply;
+mod restore;
 mod rules;
 mod sample;
 mod screenshot;
@@ -211,6 +212,10 @@ pub(crate) fn run(script_path: &Path, started: Instant) -> glib::ExitCode {
     ));
     app.run_with_args(&["sealwax"]);
     drop(root);
+    // `tools/restore-restart.sh`: go on as the Sealwax the user would see next.
+    if outcome.get() == Some(true) && std::env::var_os(RESTART_ENV).is_some() {
+        crate::restore::start::restart_if_asked();
+    }
     match outcome.get() {
         Some(true) => glib::ExitCode::SUCCESS,
         Some(false) => glib::ExitCode::FAILURE,
@@ -231,6 +236,10 @@ struct TempRoot {
 /// A scratch directory to use, and keep, instead of a fresh one: the kill -9 harness
 /// (`tools/kill9-compose.sh`) runs Sealwax twice on the same store.
 pub(crate) const ROOT_ENV: &str = "SEALWAX_SELFTEST_ROOT";
+
+/// Set, a script that ends with a restore's restart asked for really restarts, as the released
+/// Sealwax does; its folders are then those of the environment.
+const RESTART_ENV: &str = "SEALWAX_SELFTEST_RESTART";
 
 impl TempRoot {
     fn create() -> std::io::Result<Self> {
@@ -318,11 +327,13 @@ impl Harness {
             .ok_or_else(|| "there is no window".to_owned())
     }
 
-    /// A named widget of the window, or of the setup assistant over it.
+    /// A named widget of the window, of the setup assistant over it, or of the window that
+    /// `restore-blocked` shows.
     fn widget(&self, name: &str) -> Result<gtk::Widget, String> {
         self.window()?
             .widget(name)
             .or_else(|| crate::setup::current().and_then(|open| open.widget(name)))
+            .or_else(|| restore::blocked_widget(name))
             .ok_or_else(|| format!("no widget named {name}"))
     }
 
@@ -481,6 +492,7 @@ impl Harness {
             command if search::handles(command) => search::step(self, command, args).await,
             command if background::handles(command) => background::step(self, command, args).await,
             command if backup::handles(command) => backup::step(command, args).await,
+            command if restore::handles(command) => restore::step(self, command, args).await,
             command if bodies::handles(command) => bodies::step(self, command, args).await,
             command if setup::handles(command) => setup::step(self, command, args).await,
             command if triage::handles(command) => triage::step(self, command, args).await,
@@ -863,6 +875,7 @@ impl Harness {
                 conversation::step(self, assertion, args).await
             }
             assertion if backup::handles(assertion) => backup::step(assertion, args).await,
+            assertion if restore::handles(assertion) => restore::step(self, assertion, args).await,
             assertion if bodies::handles(assertion) => bodies::step(self, assertion, args).await,
             assertion if setup::checks(assertion) => setup::check(self, assertion, args),
             assertion if triage::handles(assertion) => triage::step(self, assertion, args).await,
@@ -886,9 +899,12 @@ impl Harness {
         if !widget.is_mapped() || widget.width() <= 0 || widget.height() <= 0 {
             return Ok(false);
         }
-        let window = self.window()?;
-        let window = window.window();
-        let Some(bounds) = widget.compute_bounds(window) else {
+        // The main window, or the one a start shows when a restore can't be finished.
+        let main = self.window()?;
+        let window = restore::blocked_window()
+            .filter(|blocked| widget.is_ancestor(blocked))
+            .unwrap_or_else(|| main.window().clone().upcast());
+        let Some(bounds) = widget.compute_bounds(&window) else {
             return Ok(false);
         };
         Ok(bounds.x() >= -TOLERANCE

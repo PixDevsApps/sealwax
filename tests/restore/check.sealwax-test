@@ -1,0 +1,16 @@
+# What a restored backup has put in place, on the folders tools/restore-restart.sh leaves: the
+# accounts and their mail, the question about the message that was being sent, and the draft that
+# was waiting. Every name, address and message is fictional.
+
+desktop tiling
+resize 1440 900
+list-wait
+assert-list-count 2
+wait-until assert-action-enabled app.export-backup true
+assert-action-enabled app.restore-backup false
+wait-until assert-setup banner-queue uncertain
+assert-text-contains banner-body "was waiting to be sent when the backup was made, so the other computer may have sent it since."
+composer-open draft 1
+composer-wait
+assert-composer warning "This was waiting to be sent when the backup was made."
+quit

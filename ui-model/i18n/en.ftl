@@ -121,6 +121,7 @@ action-language = Language…
 action-rebuild-search-index = Rebuild Search Index
 action-start-at-login = Start Sealwax at Login
 action-export-backup = Export Backup…
+action-restore-backup = Restore from a Backup…
 action-default-mail-app = Make Sealwax the Default Mail App…
 action-user-guide = User Guide
 action-contact-support = Contact Support…
@@ -1494,6 +1495,8 @@ composer-draft-saved = Draft saved { $time }
 composer-draft-not-saved = Draft not saved
 # A warning in the footer. { $size } is the message's size and { $limit } the most the server takes, such as 26.2 MB.
 composer-too-large-warning = Too large to send: { $size } with attachments; this account's server takes at most { $limit }
+# In the composer's footer, on a draft that came from a restored backup.
+composer-restored-warning = This was waiting to be sent when the backup was made. The other computer may have sent it since.
 
 ## Toasts and errors in the composer
 
@@ -1660,6 +1663,8 @@ outbox-cause-stopped = Sealwax stopped while it was sending { $what }, so the se
 outbox-cause-no-reply = The server didn't answer when Sealwax sent { $what }, so it may have it.
 outbox-cause-unreadable-reply = Sealwax couldn't read the server's answer to { $what }, so it can't tell whether the server took it.
 outbox-cause-unknown = Sealwax couldn't confirm that { $what } was sent.
+# The send came from a backup that was restored on this computer.
+outbox-cause-restored = { $what } was waiting to be sent when the backup was made, so the other computer may have sent it since.
 # { $cause } is one of the sentences above. The banner's text.
 outbox-banner = { $cause } Look in your Sent folder, or ask a recipient, before you send it again.
 # { $cause } is one of the sentences above. The dialog's text; it names the three answer buttons.
@@ -2487,6 +2492,8 @@ setup-app-password = App password
 # The heading of the manual step, and the link that opens it.
 setup-manual-caption = Set up manually
 setup-manual-link = Set up manually
+# Under the first step's fields, while there is no account: opens the restore dialog.
+setup-restore-link = Restore from a Backup…
 setup-back = Back
 setup-next = Next
 setup-sign-in = Sign in
@@ -2659,3 +2666,104 @@ backup-quit-body = The backup isn't finished. If it was to replace an older one,
 # Button: doesn't quit.
 backup-quit-stay = Keep Going
 backup-quit-stop = Stop and Quit
+
+## Restore from a Backup… (restore/): a file made with Export Backup… read, shown and put in place
+
+# The dialog's title.
+restore-title = Restore from a Backup
+restore-body = Puts the mail, drafts, accounts, rules and settings from a backup into this Sealwax. You see what is in it before anything is changed.
+# The row that shows the chosen file's name, and what it says before one is chosen.
+restore-file = Backup file
+restore-no-file = None chosen
+# Button: opens the desktop's file chooser.
+restore-choose = Choose File…
+# The file chooser's title, and its two choices of which files to show.
+restore-chooser = Choose a Backup
+restore-filter = Sealwax backups
+restore-filter-all = All files
+# Button: reads the file. It changes nothing yet.
+restore-open = Open Backup
+restore-hint-file = Choose a file made with Export Backup…, such as sealwax-2026-12-15.tar.age.
+restore-hint-passphrase = Type the passphrase the backup was made with.
+restore-hint-ready = The whole file is checked first.
+restore-wrong-passphrase = That passphrase doesn't open this backup. Check capital letters, spaces and your keyboard layout, and try again.
+restore-not-local = Sealwax can't read files there. Copy the backup to this computer or to a disk connected to it, and choose it there.
+restore-reading-title = Reading the Backup
+# While the passphrase is checked, which takes a moment on purpose.
+restore-opening = Opening the backup…
+# { $percent } is a whole number, { $size } a size such as 1.2 GB.
+restore-reading = { $percent } % of { $size }
+restore-checking = Checking the mail…
+restore-reading-body = Nothing on this computer has been changed yet.
+# The progress bar's name for screen readers.
+restore-progress = Progress
+restore-stop = Stop
+# The title of the page that shows what is in the backup.
+restore-review-title = What's in the Backup
+# { $date } is such as 15 December 2026, { $clock } such as 14:32, { $version } such as 1.8.0.
+restore-made = Made on { $date } at { $clock } with Sealwax { $version }.
+restore-made-unknown = Made with Sealwax { $version }.
+# { $messages } is backup-messages, { $size } a size such as 1.2 GB.
+restore-amount = It holds { $messages }, { $size } in all.
+restore-accounts = Accounts
+restore-accounts-body = Check that these are your mail servers. They get your passwords when you type them again.
+# { $server } is a server and its port, such as imap.example.com:993.
+restore-account-in = Incoming mail: { $server }
+restore-account-out = Outgoing mail: { $server }
+restore-commands = Open With commands
+restore-commands-body = The backup's settings have commands that run programs on this computer. They are switched off unless you keep them. Keep them only if you know them.
+restore-keep-commands = Keep these commands
+# { $file } is a settings file's name, such as keys.toml or rules/work.sieve; { $mistake } is restore-mistake with a space before it, or nothing.
+restore-unusable = { $file } has a mistake{ $mistake }. It is restored as it is, and doesn't apply until you correct it.
+# Where and what, as Sealwax says it of a settings file: "line 3, column 1: unknown key".
+restore-mistake = {" "}({ $error })
+restore-missing = { $count ->
+    [one] The content of { $count } message or attachment isn't in the backup. Sealwax downloads it again if the server still has it.
+   *[other] The content of { $count } messages or attachments isn't in the backup. Sealwax downloads them again if the server still has them.
+}
+restore-held = { $count ->
+    [one] { $count } message was waiting to be sent. The other computer may have sent it since, so Sealwax asks you before it sends it.
+   *[other] { $count } messages were waiting to be sent. The other computer may have sent them since, so Sealwax asks you about each before it sends it.
+}
+restore-back-to-drafts = { $count ->
+    [one] { $count } message that was waiting to be sent goes back to your drafts.
+   *[other] { $count } messages that were waiting to be sent go back to your drafts.
+}
+# { $account } is the account's name or address.
+restore-pop3 = { $account } deletes mail from its POP3 server. If you go on using it on the other computer too, each computer gets only some of the mail.
+restore-passwords = Passwords and sign-ins aren't in a backup: each account asks for its own again.
+restore-copy = This copies Sealwax to this computer. It doesn't keep two computers in step afterwards.
+restore-restarts = Sealwax restarts when you press Restore.
+# Button: puts the backup in place and restarts Sealwax.
+restore-restore = Restore
+restore-placing-title = Restoring
+restore-placing = Getting ready to restart Sealwax…
+# A toast after the restart.
+restore-done = Backup restored. Each account asks for its password again.
+restore-failed = The Backup Wasn't Restored
+restore-why-busy = Another backup is being made or read. Wait until it is finished.
+restore-why-full = There isn't enough free space on the disk where Sealwax keeps its mail.
+# { $size } is about how much the restore takes.
+restore-why-no-space = There isn't enough free space on the disk where Sealwax keeps its mail: the backup needs about { $size } there.
+restore-why-not-a-backup = That file isn't a Sealwax backup.
+restore-why-newer = A newer Sealwax made this backup. Update Sealwax first.
+restore-why-damaged = The backup is damaged or incomplete, so nothing was taken from it. If you have another copy of the file, try that one.
+restore-why-unreadable = The file couldn't be read. The disk may be gone, or Sealwax isn't allowed to read it.
+# { $mistake } is restore-mistake or nothing. { $theirs } is the version that made the backup, { $ours } this one's.
+restore-why-accounts = The list of accounts in the backup can't be read{ $mistake }. Sealwax { $theirs } made the backup and this is Sealwax { $ours }; if that one is newer, update Sealwax first.
+restore-why-store = The backup couldn't be unpacked in the folder where Sealwax keeps its mail.
+restore-why-not-empty = This Sealwax has an account already, or a mistake in its accounts.toml. A backup can only be restored while there is no account.
+restore-why-settings = Sealwax couldn't write its settings. The disk may be full or write-protected. Nothing was changed.
+restore-why-lost = Reading the backup stopped unexpectedly. Nothing was changed.
+
+# The window shown in place of Sealwax's own when it can't put the restored files in place at its start.
+restore-blocked-title = The Restore Isn't Finished
+restore-blocked-busy = Another Sealwax is still running. Close it, then try again.
+restore-blocked-failed = Sealwax couldn't move the restored mail and settings into place. It opens once that is done. Nothing is lost: check that the disk isn't full or write-protected, then try again.
+# { $error } is the system's own words, often in English.
+restore-blocked-reason = The reason given: { $error }
+restore-blocked-again = Try Again
+restore-blocked-quit = Quit
+restore-given-up = Sealwax has an account on this computer now, or part of what was prepared is gone. Your mail and settings are as they were. While there is no account you can restore the backup again.
+# Button: opens Sealwax as usual.
+restore-open-sealwax = Open Sealwax

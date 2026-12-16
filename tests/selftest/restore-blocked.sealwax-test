@@ -1,0 +1,17 @@
+# The window Sealwax shows at its start, instead of its own, when a restored backup can't be put
+# in place (ADR-036): another Sealwax still runs, the files can't be moved, or the restore was
+# given up. Here no backup waits, so Try Again finds nothing left to do and opens Sealwax.
+# Run: tools/headless.sh 57 target/debug/sealwax-selftest --self-test tests/selftest/restore-blocked.sealwax-test
+
+desktop tiling
+resize 900 700
+restore-blocked busy
+wait-until assert-text-contains restore-blocked-heading "The Restore Isn't Finished"
+assert-text-contains restore-blocked-body "Another Sealwax is still running."
+assert-shown restore-blocked-reason false
+assert-accessible restore-blocked
+setup-click restore-blocked-quit
+assert-restore-blocked quit
+setup-click restore-blocked-go
+wait-until assert-restore-blocked open
+quit

@@ -90,6 +90,8 @@ tools/headless.sh 45 target/release/examples/composer_live          # dry run (B
 target/release/examples/composer_live --live                        # authorized live runs only
 ```
 
+`restore-restart.sh <display>` (debug build first: `cargo build -p sealwax-uitest`; run by `tools/ci.sh --ui`) restores a backup of a fictional profile in the app and lets Sealwax really restart, which the self-tests leave out, then checks what the user has (ADR-036); its logs stay in `.local/restore-restart/`.
+
 `kill9-compose.sh` (debug build first: `cargo build -p sealwax-uitest`) runs Sealwax headless on a scratch store under `.local/kill9/`, types into a composer every 200 ms, kills it with SIGKILL at a random moment, starts it again on the same folders and reads the reopened draft; about 12 s a run, so it isn't in `tools/ci.sh`. `composer_live` times an edit to the painted frame in the real composer's editor (S7's method: WebKit's `InsertText`, a paint probe, no key events) in a small document and above a 199 KB quoted thread, then scrolls the quote; it makes no input, uses scratch XDG folders, writes its report under `.local/reader/`, and ends by itself. The testbed's sending suites (`send_testbed`, `append_testbed`, `outbox_testbed`) run under `tools/ci.sh --testbed`; `SEALWAX_OUTBOX_SEEDS` sets the outbox suite's seeds (2 by default).
 
 ## Search, notification and background measurements (M7)

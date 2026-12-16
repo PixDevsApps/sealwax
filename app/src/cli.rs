@@ -28,6 +28,9 @@ use std::ffi::OsString;
 #[cfg(feature = "test-hooks")]
 use std::path::PathBuf;
 
+/// The option `restore::start` starts Sealwax again with, hidden.
+pub(crate) const RESTARTED: &str = "restarted";
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Cli {
     /// `mailto:` URIs (RFC 6068), each a message to write.
@@ -36,6 +39,8 @@ pub(crate) struct Cli {
     pub self_test: Option<PathBuf>,
     /// Run as the D-Bus-activated service.
     pub service: bool,
+    /// Started by itself again after a restore (ADR-036): this process is the primary.
+    pub restarted: bool,
     /// Start without a window (autostart, ML-084).
     pub background: bool,
     /// Open a new message.
@@ -96,6 +101,12 @@ pub(crate) fn command() -> Command {
                 .long("gapplication-service")
                 .action(ArgAction::SetTrue)
                 .hide(true),
+        )
+        .arg(
+            Arg::new(RESTARTED)
+                .long(RESTARTED)
+                .action(ArgAction::SetTrue)
+                .hide(true),
         );
     #[cfg(feature = "test-hooks")]
     let command = command.arg(
@@ -145,6 +156,7 @@ where
         #[cfg(feature = "test-hooks")]
         self_test: matches.get_one::<PathBuf>("self-test").cloned(),
         service: matches.get_flag("gapplication-service"),
+        restarted: matches.get_flag(RESTARTED),
         background: matches.get_flag("background"),
         compose: matches.get_flag("compose"),
         unread: matches.get_flag("unread"),

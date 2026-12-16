@@ -1,0 +1,73 @@
+# The pseudo-locale (ADR-033, i18n-pseudo.sealwax-test) on Restore from a Backup… (ADR-036): the
+# setup assistant's link to it, the dialog's pages and the window a start shows when it can't
+# finish. Skipped, as they aren't Sealwax's words: the file's name, the accounts' names and
+# servers, the commands, Sealwax's own name as the window's title, and libadwaita's password buttons and close button.
+# Every name and address is fictional.
+# Run: tools/headless.sh 71 target/debug/sealwax-selftest --self-test tests/selftest/i18n-pseudo-restore.sealwax-test
+
+desktop tiling
+language pseudo
+resize 1440 900
+engine-attach
+wait-until assert-action-enabled app.restore-backup true
+action win.add-account
+wait-until assert-shown setup-restore-link true
+assert-translated dialog close setup-address
+key Escape
+wait-until assert-setup open false
+
+write-file $TMP/config/sealwax/accounts.toml "[[account]]\nkey = \"work\"\nname = \"Kari Nordmann\"\nlabel = \"Work\"\naddress = \"kari@work.example.test\"\n\n[account.pop3]\nhost = \"pop.work.example.test\"\nleave_on_server = false\n\n[account.smtp]\nhost = \"smtp.work.example.test\"\n"
+write-file $TMP/config/sealwax/config.toml "[[open_with]]\nname = \"Notes\"\ncommand = [\"notes\", \"--add\", \"{file}\"]\n"
+write-file $TMP/config/sealwax/keys.toml "archive = 7\n"
+triage-account Work work
+mail-add Work:inbox 2h "Kvartalsrapport" "from=Anna Berg" "text=Rapporten for tredje kvartal."
+list-wait
+outbox-draft waiting Work
+outbox-queue waiting
+action app.export-backup
+setup-type backup-passphrase "blue lemon train"
+setup-type backup-passphrase-again "blue lemon train"
+backup-answer $TMP/backup.tar.age
+setup-click backup-choose
+wait-until assert-backup-page result
+setup-click backup-close
+restore-empty
+wait-until assert-action-enabled app.restore-backup true
+
+# The form, before and after a file and a wrong passphrase.
+action app.restore-backup
+assert-restore-page form
+assert-translated dialog backup-row-button close
+restore-answer $TMP/backup.tar.age
+setup-click restore-choose
+wait-until assert-sensitive restore-passphrase true
+assert-translated dialog backup-row-button close restore-file
+setup-type restore-passphrase "blue lemon tree"
+setup-click restore-open
+wait-until assert-focus restore-passphrase
+assert-translated dialog backup-row-button close restore-file
+
+# Reading, what is in it, and the restart.
+setup-type restore-passphrase "blue lemon train"
+restore-hold
+setup-click restore-open
+wait-until assert-restore-page reading
+assert-translated dialog close
+restore-release
+wait-until assert-restore-page review
+assert-translated dialog close restore-account restore-command
+setup-click restore-restore
+wait-until assert-restore-restart true
+assert-translated dialog close
+
+# The window at the start.
+restore-blocked busy
+wait-until assert-shown restore-blocked-body true
+assert-translated restore-blocked headerbar
+restore-blocked failed
+wait-until assert-shown restore-blocked-reason true
+assert-translated restore-blocked headerbar
+restore-blocked given-up
+wait-until assert-shown restore-blocked-body true
+assert-translated restore-blocked headerbar
+quit

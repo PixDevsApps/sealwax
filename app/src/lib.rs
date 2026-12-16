@@ -78,6 +78,7 @@ mod pgp;
 mod pins;
 mod pop3;
 mod portal;
+mod restore;
 mod rules;
 mod saved_searches;
 mod search;

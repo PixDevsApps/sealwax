@@ -216,6 +216,7 @@ pub(super) struct Widgets {
     pub(super) validation: gtk::Box,
     pub(super) validation_text: gtk::Label,
     pub(super) manual_link: gtk::Button,
+    pub(super) restore_link: gtk::Button,
     pub(super) back: gtk::Button,
     pub(super) primary: gtk::Button,
     pub(super) close: gtk::Button,
@@ -713,6 +714,19 @@ impl Widgets {
         ));
         validation.append(&validation_text);
 
+        // Runs the application's command, so it is offered when that is.
+        let restore_link = named(
+            classed(
+                gtk::Button::builder()
+                    .label(tr!("setup-restore-link"))
+                    .halign(gtk::Align::Start)
+                    .action_name(ActionId::RestoreBackup.detailed_name())
+                    .build(),
+                &["sw-setup-link"],
+            ),
+            "setup-restore-link",
+        );
+
         let content = named(column(&["sw-setup-column"]), "setup-column");
         for part in [
             alert.upcast_ref::<gtk::Widget>(),
@@ -730,6 +744,7 @@ impl Widgets {
             password_field.upcast_ref(),
             check.root.upcast_ref(),
             validation.upcast_ref(),
+            restore_link.upcast_ref(),
         ] {
             content.append(part);
         }
@@ -867,6 +882,7 @@ impl Widgets {
             validation,
             validation_text,
             manual_link,
+            restore_link,
             back,
             primary,
             close,
@@ -1119,6 +1135,8 @@ impl Widgets {
             })]);
         }
 
+        w.restore_link
+            .set_visible(shown == Step::Address && w.restore_link.is_sensitive());
         w.manual_link.set_visible(matches!(
             step,
             Step::Address | Step::Detecting | Step::Password

@@ -54,7 +54,7 @@ pub(crate) fn dialog(keymap: &Keymap, available: &dyn Fn(ActionId) -> bool) -> a
     dialog
 }
 
-fn collect_lists(widget: &gtk::Widget, lists: &mut Vec<gtk::Widget>) {
+pub(crate) fn collect_lists(widget: &gtk::Widget, lists: &mut Vec<gtk::Widget>) {
     if widget.is::<gtk::ListBox>() && widget.has_css_class("boxed-list") {
         lists.push(widget.clone());
     }

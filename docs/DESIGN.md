@@ -273,6 +273,15 @@ The window is often tiled, so the layout adapts to width (AdwBreakpoints), not t
 - **The result** stays in the dialog: the file's name, its size and its messages; how many messages were already missing or damaged on this computer; how many signature files were left out. A failure says why and what to do, and **Try Again** keeps the passphrase. With the dialog closed, a toast says "Backup Finished" or "The Backup Wasn't Made" (this one stays until dismissed) with **Show**; with no window open, a desktop notification holds the whole result.
 - **Closing the main window** lets the backup finish, with or without background mode. **Quit** asks first, "Stop the Backup and Quit?", with Keep Going as the safe answer; a signal (logging out) stops the backup without asking. An older backup that was to be replaced stays.
 
+*As built for 1.8 (Restore from a Backup…, ADR-036); a proposal until the owner has looked at it:*
+- **Restore from a Backup…** (`restore-backup`, no key) is a link under the first step's fields of the setup assistant, and in the palette. Both are there only while there is no account. The assistant stays underneath, so closing the dialog leads back to it.
+- **The form:** the file with **Choose File…**, the passphrase, and one line under them that says what to do next or, in the error colour, that the passphrase doesn't open the backup. **Open Backup** (or Enter) reads it.
+- **Reading the Backup:** a bar with the percentage and **Stop**, which goes back to the form with the file and the passphrase kept. Escape stops it too: unlike an export it doesn't go on behind a closed dialog, since nothing can be done with the result unseen.
+- **What's in the Backup:** when it was made and with which Sealwax; the accounts with their incoming and outgoing servers; the Open With commands in full, with **Keep these commands** off; then, in plain sentences, what is missing or has a mistake, what becomes of mail that was waiting to be sent, POP3, passwords, and that this is a copy. The focus is on Cancel, not on Restore.
+- **Restore** gets the files ready, quits and starts Sealwax again. A toast then says "Backup restored. Each account asks for its password again."
+- **When the start can't finish it,** a small window takes the place of Sealwax's own: "The Restore Isn't Finished", why, the system's reason in grey, **Quit** and **Try Again**. If the restore was dropped it says "The Backup Wasn't Restored" with **Open Sealwax**.
+- **Mail held by a restore** uses the banner and the dialog of a send that may have gone, with its own reason ("… was waiting to be sent when the backup was made, so the other computer may have sent it since."); one that went back to the drafts says the same in the composer's footer.
+
 ## Theme tokens
 
 All colours come from the resolved palette (`omarchy-theme-color --all`), mapped once in the theme layer. Widgets never reference palette keys directly. The UI roles are Stet's ([its DESIGN.md](../../notes/docs/DESIGN.md)); the mail roles are new.

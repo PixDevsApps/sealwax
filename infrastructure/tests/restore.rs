@@ -440,7 +440,13 @@ fn settings_with_mistakes_are_reported_and_only_the_accounts_stop_it() {
         forged.files.insert(accounts.clone(), bytes.to_vec());
         computers.forge(&forged);
         match computers.refused() {
-            RestoreError::Accounts(found) => assert_eq!(!found.is_empty(), errors),
+            RestoreError::Accounts {
+                sealwax,
+                errors: found,
+            } => {
+                assert!(!sealwax.is_empty());
+                assert_eq!(!found.is_empty(), errors);
+            }
             other => panic!("{other}"),
         }
     }

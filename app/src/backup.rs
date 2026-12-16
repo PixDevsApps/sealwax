@@ -232,7 +232,7 @@ struct View {
     choosing: Cell<bool>,
 }
 
-fn paragraph(text: &str, name: &str) -> gtk::Label {
+pub(crate) fn paragraph(text: &str, name: &str) -> gtk::Label {
     let label = gtk::Label::builder()
         .label(text)
         .wrap(true)
@@ -244,7 +244,7 @@ fn paragraph(text: &str, name: &str) -> gtk::Label {
 
 /// Names the buttons libadwaita puts in a password row (Show Password), which have only a
 /// tooltip, for screen readers; the tooltip changes with what the button does.
-fn name_row_buttons(widget: &gtk::Widget) {
+pub(crate) fn name_row_buttons(widget: &gtk::Widget) {
     let mut child = widget.first_child();
     while let Some(current) = child {
         if current.is::<gtk::Button>() {
@@ -263,7 +263,7 @@ fn name_row_buttons(widget: &gtk::Widget) {
     }
 }
 
-fn page(children: &[&gtk::Widget]) -> gtk::Box {
+pub(crate) fn page(children: &[&gtk::Widget]) -> gtk::Box {
     let page = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(18)

@@ -2,7 +2,7 @@
 //! second instance (`current_exe()`) is a whole Sealwax too.
 
 use crate::application::{self, AppConfig};
-use crate::{activation, cli, config, language, webview};
+use crate::{activation, cli, config, language, restore, webview};
 use gtk4::glib;
 use std::time::Instant;
 
@@ -49,12 +49,16 @@ pub fn main() -> glib::ExitCode {
     let own_profile = parsed.self_test.is_some();
     #[cfg(not(feature = "test-hooks"))]
     let own_profile = false;
-    if !own_profile && !finish_restore() {
-        return glib::ExitCode::FAILURE;
+    if !own_profile && let Err(problem) = restore::start::finish() {
+        language::start();
+        return restore::start::show(problem);
     }
     // Before the first thread and before GTK reads `LANGUAGE`.
     let language = language::start();
     tracing::debug!(language = language.tag(), "language");
+    if parsed.restarted {
+        sealwax_infrastructure::children::reap_inherited();
+    }
     let exit_after = match config::exit_after_from_env() {
         Ok(exit_after) => exit_after,
         Err(message) => {
@@ -73,25 +77,15 @@ pub fn main() -> glib::ExitCode {
     let config = AppConfig::from_env(exit_after);
     // In a Flatpak the bus could start another Sealwax with the same id outside the sandbox
     // (an installed package's service file), so the command line becomes the primary itself.
-    if !parsed.service && !sealwax_infrastructure::sandbox::is_flatpak() {
+    if parsed.restarted {
+        activation::wait_until_free(&config.app_id);
+    } else if !parsed.service && !sealwax_infrastructure::sandbox::is_flatpak() {
         let outcome = activation::prepare(&config.app_id);
         tracing::debug!(?outcome, "command line");
     }
-    application::run(config, started)
-}
-
-/// Puts a restored profile that waits for this start into place (ADR-036); false when Sealwax
-/// must not open the profile, because it may be half moved. The next start goes on from there.
-fn finish_restore() -> bool {
-    let dirs = sealwax_infrastructure::xdg::SealwaxDirs::named(config::DIR_NAME);
-    match sealwax_infrastructure::backup::place::finish(&dirs) {
-        Ok(_) => true,
-        Err(error) => {
-            tracing::error!(%error, "a restore couldn't be finished");
-            eprintln!("Sealwax couldn't finish restoring the backup: {error}");
-            false
-        }
-    }
+    let code = application::run(config, started);
+    restore::start::restart_if_asked();
+    code
 }
 
 /// `--unread`: the running Sealwax's number on stdout, or exit 1 when none runs.

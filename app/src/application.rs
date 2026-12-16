@@ -456,7 +456,7 @@ impl AppState {
                     .map(|known| known.name.as_str())
                     .unwrap_or_default();
                 let what = outbox::described(&send.subject, name, send.started, &now);
-                (what, send.reason)
+                (what, send.cause)
             })
             .collect();
         let mut queue = status::queue(
@@ -759,7 +759,8 @@ impl AppState {
 
     /// Quits the application: the one path for signals, the exit timer and the Quit action.
     /// Open composer windows save their drafts first (`composer::save_all`), and a backup under
-    /// way stops; the Quit action has asked about that (`backup::ask_before_quit`).
+    /// way stops; the Quit action has asked about that (`backup::ask_before_quit`). So does
+    /// reading one, which is easily done again.
     pub fn quit(&self, app: &SealwaxApplication) {
         if self.quitting.replace(true) {
             return;
@@ -774,11 +775,15 @@ impl AppState {
             app.quit();
         };
         let backup = crate::backup::stop();
-        if backup.is_some() || crate::composer::is_open() {
+        let restore = crate::restore::stop();
+        if backup.is_some() || restore.is_some() || crate::composer::is_open() {
             glib::spawn_future_local(async move {
                 crate::composer::save_all().await;
                 if let Some(backup) = backup {
                     backup.await;
+                }
+                if let Some(restore) = restore {
+                    restore.await;
                 }
                 finish();
             });
@@ -857,6 +862,7 @@ impl AppState {
         crate::older::install(self);
         background::install(app, self);
         crate::backup::install(app, self);
+        crate::restore::install(app, self);
         if let Some(options) = self.config.engine.clone() {
             let ready = self.mailbox.wait_ready();
             let weak = Rc::downgrade(self);
@@ -2845,7 +2851,7 @@ impl AppState {
     }
 
     /// Runs `hook` once the first window's first frame is painted, or at once if it already is.
-    fn run_after_first_frame(&self, hook: impl FnOnce() + 'static) {
+    pub(crate) fn run_after_first_frame(&self, hook: impl FnOnce() + 'static) {
         if self.first_frame.get().is_some() {
             hook();
         } else {

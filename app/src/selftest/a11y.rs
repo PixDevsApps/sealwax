@@ -6,7 +6,7 @@
 //!
 //! | Command | What it does |
 //! | --- | --- |
-//! | `assert-accessible [window\|dialog\|composer\|all]` | Every control on screen in the main window (with its dialogs and popovers), its top dialog, the newest composer, or every window has an accessible name (its label property, a `labelled-by` relation, or its own text where the role takes its name from its content; a tooltip doesn't count), a role that says what it is, and the states its role needs; icon-only buttons also have a tooltip. Lists each offender |
+//! | `assert-accessible [window\|dialog\|composer\|all\|NAME]` | Every control on screen in the main window (with its dialogs and popovers), its top dialog, the newest composer, every window, or the widget NAME has an accessible name (its label property, a `labelled-by` relation, or its own text where the role takes its name from its content; a tooltip doesn't count), a role that says what it is, and the states its role needs; icon-only buttons also have a tooltip. Lists each offender |
 //! | `accessible-tree [window\|composer\|all]` | Prints every control on screen: role, name, states, the Tab stops' names |
 //! | `assert-accessible-name NAME TEXT` | The widget named NAME has the accessible name TEXT (as the audit computes it) |
 //! | `assert-accessible-role NAME ROLE` | Its role (GTK's name for it, in lower case: `button`, `toggle-button`, `list-item`…) |
@@ -85,7 +85,10 @@ pub(super) async fn step(harness: &Harness, command: &str, args: &[String]) -> S
     match command {
         "assert-accessible" => {
             let mut problems = Vec::new();
-            for root in roots(harness, args.first().map_or("window", String::as_str))? {
+            let which = args.first().map_or("window", String::as_str);
+            let roots =
+                roots(harness, which).or_else(|_| named(harness, which).map(|w| vec![w]))?;
+            for root in roots {
                 problems.extend(audit(&root));
             }
             if problems.is_empty() {

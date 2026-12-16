@@ -22,6 +22,9 @@ const SERVICE_UNKNOWN: &str = "org.freedesktop.DBus.Error.ServiceUnknown";
 /// How long starting the service may take before this process becomes the primary itself.
 const START_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// How long [`wait_until_free`] waits.
+const FREE_TIMEOUT: Duration = Duration::from_secs(2);
+
 /// How the command line reaches a primary instance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Outcome {
@@ -61,6 +64,19 @@ pub(crate) fn prepare(app_id: &str) -> Outcome {
             tracing::warn!(%error, "D-Bus activation failed; this process is the primary instance");
             Outcome::Primary
         }
+    }
+}
+
+/// Waits until nobody owns `app_id`: a Sealwax that took its own place (`restore::start`) must
+/// not find the one it was. The bus gives the name up when that one's connection closes, which
+/// it just did, so this is over at once; after two seconds it goes on all the same.
+pub(crate) fn wait_until_free(app_id: &str) {
+    let Ok(connection) = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) else {
+        return;
+    };
+    let started = Instant::now();
+    while has_owner(&connection, app_id) && started.elapsed() < FREE_TIMEOUT {
+        std::thread::sleep(Duration::from_millis(10));
     }
 }
 

@@ -250,6 +250,8 @@ struct Inner {
     released: Cell<bool>,
     /// A new draft: closed before anything was typed, it is discarded rather than kept.
     fresh: Cell<bool>,
+    /// The draft came back from a backup's outbox ([`Prepared::restored`]): the footer says so.
+    restored: Cell<bool>,
     /// The keys line's latest lookup; an older one's answer is dropped.
     keys_lookup: Cell<u64>,
 }
@@ -338,6 +340,7 @@ impl Composer {
             adopting: RefCell::new(HashSet::new()),
             released: Cell::new(false),
             fresh: Cell::new(false),
+            restored: Cell::new(false),
             keys_lookup: Cell::new(0),
         });
         if let Some(controller) = theme_controller {
@@ -1451,8 +1454,10 @@ impl Inner {
             senders,
             title,
             fresh,
+            restored,
         } = prepared;
         self.html_signature_due.set(fresh);
+        self.restored.set(restored);
         self.id.set(Some(id));
         self.account.set(draft.account);
         self.request_title.replace(title);
@@ -2375,7 +2380,8 @@ impl Inner {
         }
     }
 
-    /// The encoded size against the account's limit: a warning in the footer when over.
+    /// The encoded size against the account's limit: a warning in the footer when over, else
+    /// one that a restored draft may have been sent already.
     fn update_size(&self) {
         let size = self.size();
         let over = self.limit.get().filter(|limit| size > *limit);
@@ -2388,7 +2394,14 @@ impl Inner {
                 ));
                 self.widgets.warning.set_visible(true);
             }
-            None => self.widgets.warning.set_visible(false),
+            None => {
+                let restored = self.restored.get();
+                if restored {
+                    let text = tr!("composer-restored-warning");
+                    self.widgets.warning.set_label(&text);
+                }
+                self.widgets.warning.set_visible(restored);
+            }
         }
     }
 

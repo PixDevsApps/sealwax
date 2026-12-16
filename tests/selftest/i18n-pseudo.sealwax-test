@@ -4,10 +4,11 @@
 # a message open, the main menu, the command palette, the keyboard shortcuts dialog, Move to,
 # Go to Folder, the folder dialogs, the Rules dialog and its editor, Show Original, the default
 # mail app and Start at Login questions, Export Backup, the account assistant, the composer and
-# the Language dialog. Skipped, as they aren't Sealwax's words: the mail itself (senders, subjects, snippets,
-# addresses, attachments' names and types, folder and account names), keys (Ctrl+Enter, the
-# keycaps), sizes (GLib's words), and libadwaita's own (the close and back buttons, its search
-# field, the shortcut dialog's search). Every message is fictional.
+# the Language dialog; Restore from a Backup has i18n-pseudo-restore. Skipped, as they aren't
+# Sealwax's words: the mail itself (senders, subjects, snippets, addresses, attachments' names and
+# types, folder and account names), keys (Ctrl+Enter, the keycaps), sizes (GLib's words), and
+# libadwaita's own (the close and back buttons, its search field, the shortcut dialog's search).
+# Every message is fictional.
 # Run: tools/headless.sh 71 target/debug/sealwax-selftest --self-test tests/selftest/i18n-pseudo.sealwax-test
 
 desktop tiling

@@ -113,6 +113,7 @@ action-language = Språk…
 action-rebuild-search-index = Bygg søkeindeks på nytt
 action-start-at-login = Start Sealwax ved innlogging
 action-export-backup = Eksporter sikkerhetskopi…
+action-restore-backup = Gjenopprett fra en sikkerhetskopi…
 action-default-mail-app = Gjør Sealwax til standard e-postprogram…
 action-user-guide = Brukerveiledning
 action-contact-support = Kontakt brukerstøtte…
@@ -1181,6 +1182,8 @@ composer-unsafe-sandbox = Skrivevinduet kan ikke åpnes trygt: i denne Flatpak-e
 composer-draft-saved = Utkast lagret { $time }
 composer-draft-not-saved = Utkast ikke lagret
 composer-too-large-warning = For stor til å sendes: { $size } med vedlegg; tjeneren til denne kontoen tar høyst { $limit }
+# In the composer's footer, on a draft that came from a restored backup.
+composer-restored-warning = Denne ventet på å bli sendt da sikkerhetskopien ble laget. Den andre datamaskinen kan ha sendt den siden.
 
 ## Toasts and errors in the composer
 
@@ -1323,6 +1326,8 @@ outbox-cause-stopped = Sealwax stoppet mens { $what } ble sendt, så tjeneren ka
 outbox-cause-no-reply = Tjeneren svarte ikke da Sealwax sendte { $what }, så den kan ha den.
 outbox-cause-unreadable-reply = Sealwax kunne ikke lese tjenerens svar på { $what }, så den vet ikke om tjeneren tok imot den.
 outbox-cause-unknown = Sealwax kunne ikke bekrefte at { $what } ble sendt.
+# The send came from a backup that was restored on this computer.
+outbox-cause-restored = { $what } ventet på å bli sendt da sikkerhetskopien ble laget, så den andre datamaskinen kan ha sendt den siden.
 outbox-banner = { $cause } Se i Sendt-mappen din, eller spør en mottaker, før du sender den på nytt.
 outbox-decide-body =
     { $cause } Se i Sendt-mappen din, eller spør en mottaker.
@@ -2090,6 +2095,8 @@ setup-app-password = App-passord
 # The heading of the manual step, and the link that opens it.
 setup-manual-caption = Sett opp manuelt
 setup-manual-link = Sett opp manuelt
+# Under the first step's fields, while there is no account: opens the restore dialog.
+setup-restore-link = Gjenopprett fra en sikkerhetskopi…
 setup-back = Tilbake
 setup-next = Neste
 setup-sign-in = Logg inn
@@ -2261,3 +2268,104 @@ backup-quit-body = Sikkerhetskopien er ikke ferdig. Hvis den skulle erstatte en 
 # Button: doesn't quit.
 backup-quit-stay = Fortsett
 backup-quit-stop = Stopp og avslutt
+
+## Restore from a Backup… (restore/): a file made with Export Backup… read, shown and put in place
+
+# The dialog's title.
+restore-title = Gjenopprett fra en sikkerhetskopi
+restore-body = Legger e-posten, utkastene, kontoene, reglene og innstillingene fra en sikkerhetskopi inn i dette Sealwax. Du ser hva som er i den, før noe blir endret.
+# The row that shows the chosen file's name, and what it says before one is chosen.
+restore-file = Sikkerhetskopi
+restore-no-file = Ingen valgt
+# Button: opens the desktop's file chooser.
+restore-choose = Velg fil…
+# The file chooser's title, and its two choices of which files to show.
+restore-chooser = Velg en sikkerhetskopi
+restore-filter = Sikkerhetskopier fra Sealwax
+restore-filter-all = Alle filer
+# Button: reads the file. It changes nothing yet.
+restore-open = Åpne kopien
+restore-hint-file = Velg en fil laget med Eksporter sikkerhetskopi…, for eksempel sealwax-2026-12-15.tar.age.
+restore-hint-passphrase = Skriv passordfrasen sikkerhetskopien ble laget med.
+restore-hint-ready = Hele filen blir kontrollert først.
+restore-wrong-passphrase = Den passordfrasen åpner ikke denne sikkerhetskopien. Se på store bokstaver, mellomrom og tastaturoppsettet, og prøv igjen.
+restore-not-local = Sealwax kan ikke lese filer der. Kopier sikkerhetskopien til denne datamaskinen eller til en disk som er koblet til den, og velg den der.
+restore-reading-title = Leser sikkerhetskopien
+# While the passphrase is checked, which takes a moment on purpose.
+restore-opening = Åpner sikkerhetskopien…
+# { $percent } is a whole number, { $size } a size such as 1.2 GB.
+restore-reading = { $percent } % av { $size }
+restore-checking = Kontrollerer e-posten…
+restore-reading-body = Ingenting på denne datamaskinen er endret ennå.
+# The progress bar's name for screen readers.
+restore-progress = Fremdrift
+restore-stop = Stopp
+# The title of the page that shows what is in the backup.
+restore-review-title = Dette er i sikkerhetskopien
+# { $date } is such as 15 December 2026, { $clock } such as 14:32, { $version } such as 1.8.0.
+restore-made = Laget { $date } klokken { $clock } med Sealwax { $version }.
+restore-made-unknown = Laget med Sealwax { $version }.
+# { $messages } is backup-messages, { $size } a size such as 1.2 GB.
+restore-amount = Den inneholder { $messages }, { $size } til sammen.
+restore-accounts = Kontoer
+restore-accounts-body = Se etter at dette er e-posttjenerne dine. De får passordene når du skriver dem inn igjen.
+# { $server } is a server and its port, such as imap.example.com:993.
+restore-account-in = Innkommende e-post: { $server }
+restore-account-out = Utgående e-post: { $server }
+restore-commands = Kommandoer i «Åpne med»
+restore-commands-body = Innstillingene i sikkerhetskopien har kommandoer som kjører programmer på denne datamaskinen. De blir slått av hvis du ikke beholder dem. Behold dem bare hvis du kjenner dem.
+restore-keep-commands = Behold kommandoene
+# { $file } is a settings file's name, such as keys.toml or rules/work.sieve; { $mistake } is restore-mistake with a space before it, or nothing.
+restore-unusable = { $file } har en feil{ $mistake }. Den blir gjenopprettet som den er, og gjelder ikke før du retter den.
+# Where and what, as Sealwax says it of a settings file: "line 3, column 1: unknown key".
+restore-mistake = {" "}({ $error })
+restore-missing = { $count ->
+    [one] Innholdet i { $count } melding eller vedlegg er ikke i sikkerhetskopien. Sealwax laster det ned igjen hvis tjeneren fortsatt har det.
+   *[other] Innholdet i { $count } meldinger eller vedlegg er ikke i sikkerhetskopien. Sealwax laster dem ned igjen hvis tjeneren fortsatt har dem.
+}
+restore-held = { $count ->
+    [one] { $count } melding ventet på å bli sendt. Den andre datamaskinen kan ha sendt den siden, så Sealwax spør deg før den blir sendt.
+   *[other] { $count } meldinger ventet på å bli sendt. Den andre datamaskinen kan ha sendt dem siden, så Sealwax spør deg om hver av dem før den blir sendt.
+}
+restore-back-to-drafts = { $count ->
+    [one] { $count } melding som ventet på å bli sendt, går tilbake til utkastene dine.
+   *[other] { $count } meldinger som ventet på å bli sendt, går tilbake til utkastene dine.
+}
+# { $account } is the account's name or address.
+restore-pop3 = { $account } sletter e-post fra POP3-tjeneren sin. Hvis du fortsetter å bruke kontoen på den andre datamaskinen også, får hver av dem bare en del av e-posten.
+restore-passwords = Passord og pålogginger er ikke med i en sikkerhetskopi: hver konto spør etter sitt på nytt.
+restore-copy = Dette kopierer Sealwax til denne datamaskinen. To datamaskiner blir ikke holdt like etterpå.
+restore-restarts = Sealwax starter på nytt når du trykker Gjenopprett.
+# Button: puts the backup in place and restarts Sealwax.
+restore-restore = Gjenopprett
+restore-placing-title = Gjenoppretter
+restore-placing = Gjør klart til å starte Sealwax på nytt…
+# A toast after the restart.
+restore-done = Sikkerhetskopien er gjenopprettet. Hver konto spør etter passordet sitt på nytt.
+restore-failed = Sikkerhetskopien ble ikke gjenopprettet
+restore-why-busy = En annen sikkerhetskopi blir laget eller lest. Vent til den er ferdig.
+restore-why-full = Det er ikke nok ledig plass på disken der Sealwax har e-posten.
+# { $size } is about how much the restore takes.
+restore-why-no-space = Det er ikke nok ledig plass på disken der Sealwax har e-posten: sikkerhetskopien trenger omtrent { $size } der.
+restore-why-not-a-backup = Den filen er ikke en sikkerhetskopi fra Sealwax.
+restore-why-newer = Et nyere Sealwax har laget denne sikkerhetskopien. Oppdater Sealwax først.
+restore-why-damaged = Sikkerhetskopien er skadet eller ufullstendig, så ingenting ble hentet fra den. Hvis du har en annen kopi av filen, prøv den.
+restore-why-unreadable = Filen kunne ikke leses. Disken kan være borte, eller Sealwax har ikke lov til å lese den.
+# { $mistake } is restore-mistake or nothing. { $theirs } is the version that made the backup, { $ours } this one's.
+restore-why-accounts = Listen over kontoer i sikkerhetskopien kan ikke leses{ $mistake }. Sealwax { $theirs } laget sikkerhetskopien, og dette er Sealwax { $ours }; hvis det andre er nyere, oppdater Sealwax først.
+restore-why-store = Sikkerhetskopien kunne ikke pakkes ut i mappen der Sealwax har e-posten.
+restore-why-not-empty = Dette Sealwax har en konto fra før, eller en feil i accounts.toml. En sikkerhetskopi kan bare gjenopprettes mens det ikke er noen konto.
+restore-why-settings = Sealwax kunne ikke skrive innstillingene sine. Disken kan være full eller skrivebeskyttet. Ingenting er endret.
+restore-why-lost = Lesingen av sikkerhetskopien stoppet uventet. Ingenting er endret.
+
+# The window shown in place of Sealwax's own when it can't put the restored files in place at its start.
+restore-blocked-title = Gjenopprettingen er ikke ferdig
+restore-blocked-busy = Et annet Sealwax kjører fortsatt. Lukk det, og prøv igjen.
+restore-blocked-failed = Sealwax kunne ikke flytte den gjenopprettede e-posten og innstillingene på plass. Det åpner seg når det er gjort. Ingenting er mistet: se etter at disken ikke er full eller skrivebeskyttet, og prøv igjen.
+# { $error } is the system's own words, often in English.
+restore-blocked-reason = Oppgitt grunn: { $error }
+restore-blocked-again = Prøv igjen
+restore-blocked-quit = Avslutt
+restore-given-up = Sealwax har en konto på denne datamaskinen nå, eller noe av det som var gjort klart, er borte. E-posten og innstillingene dine er som de var. Du kan gjenopprette sikkerhetskopien på nytt mens det ikke er noen konto.
+# Button: opens Sealwax as usual.
+restore-open-sealwax = Åpne Sealwax
