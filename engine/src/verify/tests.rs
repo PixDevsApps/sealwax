@@ -188,6 +188,9 @@ async fn other_refusals_and_a_repeated_username_get_no_second_attempt() {
     let (result, imap, _) = run("[AUTHENTICATIONFAILED] no", Some("first@example.test")).await;
     assert_eq!(result.unwrap_err().failure, LoginFailure::WrongPassword);
     assert_eq!(imap.len(), 1);
+    let (result, imap, _) = run("[LIMIT] Too many logins", Some("first")).await;
+    assert_eq!(result.unwrap_err().failure, LoginFailure::Busy);
+    assert_eq!(imap.len(), 1, "a server that wants a pause gets one");
 }
 
 #[tokio::test]

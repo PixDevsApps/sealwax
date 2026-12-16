@@ -70,6 +70,18 @@ fn replies_are_classified() {
             "4.7.0 temporary authentication failure",
             LoginFailure::Other,
         ),
+        (535, "too many login attempts", LoginFailure::Busy),
+        (
+            535,
+            "temporary server error, try again later",
+            LoginFailure::Other,
+        ),
+        (
+            535,
+            "5.7.8 too many failures, try again later",
+            LoginFailure::WrongPassword,
+        ),
+        (535, "authentication failed", LoginFailure::WrongPassword),
     ] {
         assert_eq!(reply(code, text), failure, "{code} {text}");
     }

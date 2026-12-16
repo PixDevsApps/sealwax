@@ -119,6 +119,8 @@ pub struct World {
     /// reports them.
     pub idle_misses_earlier: bool,
     pub refuse_login: bool,
+    /// What a refused login is answered, after the tag.
+    pub login_refusal: String,
     /// New connections are closed before TLS.
     pub refuse_connections: bool,
     /// When each connection arrived.
@@ -219,6 +221,7 @@ impl World {
             quiet: false,
             idle_misses_earlier: false,
             refuse_login: false,
+            login_refusal: "NO [AUTHENTICATIONFAILED] Authentication failed.".into(),
             refuse_connections: false,
             connections: Vec::new(),
             dead_before: 0,
@@ -1797,12 +1800,11 @@ async fn session(mut io: BufReader<Box<dyn Io>>, world: Arc<Mutex<World>>, epoch
             let refused = {
                 let mut world = world.lock().unwrap_or_else(|e| e.into_inner());
                 world.commands.push("AUTHENTICATE PLAIN".into());
-                world.refuse_login
+                world.refuse_login.then(|| world.login_refusal.clone())
             };
-            let reply = if refused {
-                format!("{tag} NO [AUTHENTICATIONFAILED] Authentication failed.\r\n")
-            } else {
-                format!("{tag} OK authenticated\r\n")
+            let reply = match refused {
+                Some(refusal) => format!("{tag} {refusal}\r\n"),
+                None => format!("{tag} OK authenticated\r\n"),
             };
             if write(&mut io, &reply).await.is_err() {
                 return;

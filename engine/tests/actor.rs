@@ -762,6 +762,41 @@ async fn a_refused_login_halts_until_reconnect() {
     );
 }
 
+/// A refusal that blames something passing, not the password, shows the account offline, and it
+/// comes back by itself once the server takes logins again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_passing_refusal_of_the_login_is_tried_again() {
+    let fake = fake(Flavor::Qresync).await;
+    let mut run = running(&fake, config());
+    let account = run.add(&fake, 1, "passing").await;
+    for (refusal, failure) in [
+        ("NO [LIMIT] Rate limit hit", LoginFailure::Busy),
+        (
+            "NO [ALERT] Too many simultaneous connections. (Failure)",
+            LoginFailure::Busy,
+        ),
+        ("NO [INUSE] Mailbox in use", LoginFailure::Busy),
+        (
+            "NO [SERVERBUG] Internal error occurred",
+            LoginFailure::Other,
+        ),
+    ] {
+        {
+            let mut world = fake.world();
+            world.login_refusal = refusal.into();
+            world.refuse_login = true;
+        }
+        run.send(Command::Reconnect);
+        assert_eq!(
+            run.status(account).await,
+            SyncStatus::Offline(failure),
+            "{refusal}"
+        );
+        fake.world().refuse_login = false;
+        assert_eq!(run.status(account).await, SyncStatus::Synced, "{refusal}");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_opened_folder_syncs_now_and_stays_current_until_another_opens() {
     let fake = fake(Flavor::Qresync).await;

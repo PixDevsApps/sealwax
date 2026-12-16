@@ -1061,7 +1061,7 @@ async fn log_in_with_password(
 }
 
 /// XOAUTH2 with the account's access token, refreshed when it is about to expire and once more
-/// when the server refuses it. A refused refresh, or a server refusing a fresh token, means the
+/// when the server refuses it (not when it wants a pause). A refused refresh, or a server refusing a fresh token, means the
 /// account must sign in again (`OAuthRequired`).
 async fn log_in_with_token(
     shared: &Shared,
@@ -1099,7 +1099,9 @@ async fn log_in_with_token(
         .await
         {
             Ok(connection) => return Ok(connection),
-            Err(ImapError::Rejected(_)) if !fetched.refreshed => {
+            Err(ImapError::Rejected(failure))
+                if !fetched.refreshed && failure != LoginFailure::Busy =>
+            {
                 tracing::debug!("the server refused the access token; refreshing it");
                 renew = true;
             }

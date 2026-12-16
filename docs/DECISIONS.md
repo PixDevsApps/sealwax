@@ -585,6 +585,12 @@ Built on the user's "Yes, fix the IDLE follow-up: reset the failure count after 
 
 **Consequence:** the same responses take 55 ms and 37 ms, the bad literal's error 63 bytes. Each byte is looked at once by the framing and parsed once (twice for a FETCH's first line), plus test parses of at most about twice the response's size, and an honest large reply costs about log₂ of its size buffer growths. The error no longer shows the server's text, which Sealwax never logged (`ImapError::reading` still tells an unreadable reply by " during parsing of "). Tests: in the vendored crate, a 1 MB FLAGS response arriving in 1 KiB pieces is parsed once, responses with literals split at every size, 200 random mixes compared with imap-proto reading them whole, and the error's size; in the engine, `a_long_reply_without_literals_is_read_at_once` (`engine/tests/long_reply.rs`, a 2 MB reply through the fake server: 0.70 s, 67 s with 1.1.6's copy), and `a_greeting_nested_too_deep_is_unreadable_not_a_crash` still fails at once.
 
+### ADR-006 amendment — a refused login that blames something passing is tried again (2026-12-17)
+
+**Decision:** a server that refuses a login for a moment's reason (too many connections, a throttle, a fault of its own) no longer counts as refusing the password. RFC 5530's `[LIMIT]` and `[INUSE]`, and words for a limit, are `Busy`; `[UNAVAILABLE]`, `[SERVERBUG]` and words for a fault are `Other`. Both show the account offline, and it tries again by itself; a `Busy` one waits from the first time instead of trying again at once, and no new access token is asked for. POP3 and a `535` without `5.7.8` from SMTP read the same words (`engine/src/refusal.rs`).
+
+**Kept:** a login the server did refuse is never sent again by itself. `[AUTHENTICATIONFAILED]`, `[AUTHORIZATIONFAILED]`, `[EXPIRED]`, POP3's `[AUTH]` and SMTP's `5.7.8` win over any words, words that blame the login ("invalid", "incorrect", "wrong") win over "try again later", and a refusal that says nothing known is still a wrong password. The login check makes at most two attempts, and one when the server wants a pause. The words are providers' as documented or remembered; none was checked against a provider.
+
 ## ADR-007 — SMTP, MIME and privacy defaults (2026-10-04)
 
 **Status:** Proposed. S7 confirms the output in Gmail web, Outlook web and Thunderbird.

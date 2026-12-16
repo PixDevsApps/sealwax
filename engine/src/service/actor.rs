@@ -123,6 +123,13 @@ pub fn backoff_delay(config: &SyncConfig, failures: u32, unit: f64) -> Duration 
     ceiling.mul_f64(0.5 + 0.5 * unit.clamp(0.0, 1.0))
 }
 
+/// The failures in a row after a login failed. A server that wants a pause gets one at once:
+/// its refusal counts as the second.
+fn counted(failures: u32, failure: LoginFailure) -> u32 {
+    let least = if failure == LoginFailure::Busy { 2 } else { 1 };
+    failures.saturating_add(1).max(least)
+}
+
 /// `ChangeFolder` for an actor's account.
 #[derive(Debug)]
 pub(super) struct FolderJob {
@@ -831,7 +838,7 @@ impl Poller {
             self.halted = true;
             return;
         }
-        self.failures += 1;
+        self.failures = counted(self.failures, failure);
         let unit = self.jitter.unit();
         self.retry_at = Instant::now() + backoff_delay(self.config(), self.failures, unit);
     }
@@ -1580,7 +1587,7 @@ async fn idle(
                         Interrupt::Stop(_) => return,
                     }
                 }
-                failures += 1;
+                failures = counted(failures, failure);
                 continue;
             }
             Err(Interrupt::Reconnect) => continue,

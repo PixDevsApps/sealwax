@@ -12,6 +12,7 @@ pub mod submit;
 
 use crate::imap::Credentials;
 use crate::net::{self, Trust, tls_failure};
+use crate::refusal::{Passing, passing};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use lettre::transport::smtp::authentication::{self, Mechanism};
@@ -308,7 +309,8 @@ pub(crate) fn failure(error: &lettre::transport::smtp::Error) -> LoginFailure {
 }
 
 /// An SMTP reply to AUTH (RFC 4954 codes, provider texts as documented or reported; see
-/// docs/m2/imap.md for which are unverified).
+/// docs/m2/imap.md for which are unverified). 535 with the enhanced code 5.7.8 always blames
+/// the login; without it, its words may name a passing problem.
 pub(crate) fn reply(code: u16, text: &str) -> LoginFailure {
     let has = |needle: &str| text.contains(needle);
     if has("application-specific password") || (code == 534 && has("5.7.9")) {
@@ -320,7 +322,11 @@ pub(crate) fn reply(code: u16, text: &str) -> LoginFailure {
     } else if has("smtpclientauthentication is disabled") {
         LoginFailure::SmtpAuthDisabled
     } else if code == 535 {
-        LoginFailure::WrongPassword
+        match passing(text) {
+            Some(Passing::Limit) if !has("5.7.8") => LoginFailure::Busy,
+            Some(Passing::Fault) if !has("5.7.8") => LoginFailure::Other,
+            _ => LoginFailure::WrongPassword,
+        }
     } else {
         LoginFailure::Other
     }

@@ -4,6 +4,7 @@
 //! bytes (S1), so they are classified and dropped, never logged.
 
 use crate::net::{ConnectError, tls_failure};
+use crate::refusal::{Passing, passing};
 use sealwax_domain::account::LoginFailure;
 use sealwax_infrastructure::store::StoreError;
 use std::fmt;
@@ -165,8 +166,10 @@ impl SyncError {
 }
 
 /// Classifies the server's refusal of AUTHENTICATE or LOGIN from its text and response code.
-/// RFC 5530 codes come first; provider texts are matched as documented or as reported by users
-/// (docs/m2/imap.md lists which are unverified). Anything else refused is a wrong password.
+/// Provider texts are matched as documented or as reported by users, most of them unverified;
+/// then RFC 5530's codes, then words for a passing problem. Those are `Busy` or `Other`, which
+/// the account tries again by itself. Anything else refused is a wrong password, which it never
+/// does.
 pub(crate) fn rejection(text: &str, bad: bool) -> LoginFailure {
     let text = text.to_lowercase();
     let has = |needle: &str| text.contains(needle);
@@ -182,10 +185,21 @@ pub(crate) fn rejection(text: &str, bad: bool) -> LoginFailure {
         LoginFailure::OAuthRequired
     } else if has("privacyrequired") {
         LoginFailure::NoTls
-    } else if has("web browser") || has("unavailable") || has("contactadmin") || bad {
+    } else if has("web browser") || has("[contactadmin") {
         LoginFailure::Other
-    } else {
+    } else if has("[limit]") || has("[inuse]") {
+        LoginFailure::Busy
+    } else if has("[unavailable]") || has("[serverbug]") {
+        LoginFailure::Other
+    } else if has("[authenticationfailed]") || has("[authorizationfailed]") || has("[expired]") {
         LoginFailure::WrongPassword
+    } else {
+        match passing(&text) {
+            Some(Passing::Limit) => LoginFailure::Busy,
+            Some(Passing::Fault) => LoginFailure::Other,
+            None if bad => LoginFailure::Other,
+            None => LoginFailure::WrongPassword,
+        }
     }
 }
 
@@ -225,6 +239,31 @@ mod tests {
             ),
             ("[PRIVACYREQUIRED] Use TLS", LoginFailure::NoTls),
             ("[UNAVAILABLE] Try later", LoginFailure::Other),
+            ("[LIMIT] LOGIN Rate limit hit.", LoginFailure::Busy),
+            ("[INUSE] Mailbox in use", LoginFailure::Busy),
+            ("[SERVERBUG] Internal error occurred", LoginFailure::Other),
+            (
+                "code: Some(Alert), info: Some(\"Too many simultaneous connections. (Failure)\")",
+                LoginFailure::Busy,
+            ),
+            ("Server Unavailable. 15", LoginFailure::Other),
+            ("Temporary authentication failure", LoginFailure::Other),
+            (
+                "[AUTHENTICATIONFAILED] Too many failures, try again later",
+                LoginFailure::WrongPassword,
+            ),
+            (
+                "[AUTHORIZATIONFAILED] Temporarily not allowed",
+                LoginFailure::WrongPassword,
+            ),
+            (
+                "[EXPIRED] The password is no longer valid",
+                LoginFailure::WrongPassword,
+            ),
+            (
+                "Incorrect username or password. Try again later.",
+                LoginFailure::WrongPassword,
+            ),
             ("LOGIN failed.", LoginFailure::WrongPassword),
         ] {
             assert_eq!(rejection(text, false), failure, "{text}");

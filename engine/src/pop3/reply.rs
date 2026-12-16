@@ -2,6 +2,7 @@
 //! never printed: it can hold the username.
 
 use super::{Busy, Pop3Error};
+use crate::refusal::passing;
 use sealwax_domain::account::LoginFailure;
 use std::fmt;
 use std::time::Duration;
@@ -120,7 +121,6 @@ const IN_USE: &[&str] = &[
     "maildrop locked",
     "mailbox locked",
 ];
-const TEMPORARY: &[&str] = &["try again later", "temporar"];
 
 impl Refusal {
     fn parse(rest: &[u8]) -> Refusal {
@@ -151,7 +151,7 @@ impl Refusal {
             Some(Code::Auth) => rejected(LoginFailure::WrongPassword),
             Some(Code::SysPerm) => rejected(LoginFailure::Other),
             _ if self.has(IN_USE) => Pop3Error::Busy(Busy::InUse),
-            _ if self.has(TEMPORARY) => Pop3Error::Busy(Busy::Temporary),
+            _ if passing(&self.text).is_some() => Pop3Error::Busy(Busy::Temporary),
             _ => rejected(LoginFailure::WrongPassword),
         }
     }
@@ -269,6 +269,18 @@ mod tests {
                 Pop3Error::Rejected(LoginFailure::WrongPassword),
             ),
             ("-ERR Temporary failure", Pop3Error::Busy(Busy::Temporary)),
+            (
+                "-ERR Too many connections from your address",
+                Pop3Error::Busy(Busy::Temporary),
+            ),
+            (
+                "-ERR Invalid login, try again later",
+                Pop3Error::Rejected(LoginFailure::WrongPassword),
+            ),
+            (
+                "-ERR [AUTH] Too many failures, try again later",
+                Pop3Error::Rejected(LoginFailure::WrongPassword),
+            ),
             (
                 "-ERR Authentication failed",
                 Pop3Error::Rejected(LoginFailure::WrongPassword),

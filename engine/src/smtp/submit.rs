@@ -707,7 +707,9 @@ where
         };
         match Submitter::connect_with(endpoint, credentials, trust, timeouts).await {
             Ok(submitter) => return Ok(submitter),
-            Err(SubmitError::Auth(_)) if !fetched.refreshed && !renew => {
+            Err(SubmitError::Auth(failure))
+                if !fetched.refreshed && !renew && failure != LoginFailure::Busy =>
+            {
                 tracing::debug!("the submission server refused the access token; refreshing it");
                 renew = true;
             }
