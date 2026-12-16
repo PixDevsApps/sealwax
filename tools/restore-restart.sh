@@ -4,7 +4,8 @@
 # The self-test restore-backup makes a backup of a fictional profile, empties the profile, restores
 # the backup into it and quits; this time the same process then becomes a new Sealwax (exec), as
 # the released one does, which must move the profile into place, open it and end by itself after
-# some seconds. tests/restore/check.sealwax-test looks at what the user has then.
+# some seconds. Both go by the same name on the bus, so the new one waits for the old one to let
+# go of it. tests/restore/check.sealwax-test looks at what the user has then.
 # Run by tools/ci.sh --ui.
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
@@ -25,7 +26,8 @@ fail() {
 }
 
 SEALWAX_SELFTEST_ROOT=$root SEALWAX_HEADLESS_TIMEOUT=120 tools/headless.sh "$display" \
-    env SEALWAX_SELFTEST_RESTART=1 SEALWAX_EXIT_AFTER_MS=4000 \
+    env SEALWAX_APP_ID=io.github.pixdevsapps.Sealwax.Devel SEALWAX_SELFTEST_RESTART=1 \
+    SEALWAX_EXIT_AFTER_MS=4000 \
     XDG_CONFIG_HOME="$root/config" XDG_DATA_HOME="$root/data" \
     XDG_STATE_HOME="$root/state" XDG_CACHE_HOME="$root/cache" \
     target/debug/sealwax-selftest --self-test tests/selftest/restore-backup.sealwax-test \

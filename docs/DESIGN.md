@@ -273,7 +273,7 @@ The window is often tiled, so the layout adapts to width (AdwBreakpoints), not t
 - **The result** stays in the dialog: the file's name, its size and its messages; how many messages were already missing or damaged on this computer; how many signature files were left out. A failure says why and what to do, and **Try Again** keeps the passphrase. With the dialog closed, a toast says "Backup Finished" or "The Backup Wasn't Made" (this one stays until dismissed) with **Show**; with no window open, a desktop notification holds the whole result.
 - **Closing the main window** lets the backup finish, with or without background mode. **Quit** asks first, "Stop the Backup and Quit?", with Keep Going as the safe answer; a signal (logging out) stops the backup without asking. An older backup that was to be replaced stays.
 
-*As built for 1.8 (Restore from a Backup…, ADR-036); a proposal until the owner has looked at it:*
+*As built for 1.8 (Restore from a Backup…, ADR-036); accepted by the owner, 2026-12-16:*
 - **Restore from a Backup…** (`restore-backup`, no key) is a link under the first step's fields of the setup assistant, and in the palette. Both are there only while there is no account. The assistant stays underneath, so closing the dialog leads back to it.
 - **The form:** the file with **Choose File…**, the passphrase, and one line under them that says what to do next or, in the error colour, that the passphrase doesn't open the backup. **Open Backup** (or Enter) reads it.
 - **Reading the Backup:** a bar with the percentage and **Stop**, which goes back to the form with the file and the passphrase kept. Escape stops it too: unlike an export it doesn't go on behind a closed dialog, since nothing can be done with the result unseen.

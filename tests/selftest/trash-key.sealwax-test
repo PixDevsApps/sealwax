@@ -18,6 +18,8 @@ mail-add Work:trash 50m "Utkast til møte" "from=Ingrid Solberg"
 # The user binds a key to empty-trash; the registry gives it none.
 write-file $TMP/config/sealwax/keys.toml "empty-trash = [\"<Control><Shift>t\"]\n"
 sleep 700
+# While Personal was the only account its Inbox may have been shown, if the window was quick.
+engine-expect none but folder-opened,load-older
 
 # A folder that isn't a Trash: the action is disabled and the key does nothing at all.
 folder inbox Work
