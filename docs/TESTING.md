@@ -83,6 +83,23 @@ Each milestone's exit criteria are the acceptance list. Results go here as dated
 
 ## Results
 
+### 1.8.1 — 2026-12-16
+
+This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3, gnome-keyring 51.1). The change since 1.8.0: the keyring opened again after its daemon restarts (below).
+
+| Check | Result | Verdict |
+| --- | --- | --- |
+| `LC_ALL=C.UTF-8 SEALWAX_CI_DISPLAY=41 bash tools/ci.sh --ui --testbed` on `1d849b0` (its own worktree and `target`) | A first run stopped at `list-search`: SIGSEGV inside GTK at the first frames, the intermittent crash known since October. The second run: exit 0, 1,731 passed, 0 failed, 96 ignored; 116 scripts, 10,753 of 10,753 steps; `keyring-restart.sh` passed; hostile `production_failures=[] cases=60 dns=production=0 control=11 glib_criticals=0` | Pass |
+| The testbed in that run | 16 suites, 83 passed, 0 failed | Pass |
+| That crash on 1.8.0 and 1.8.1 side by side: `list-search` 150 times each, alternating | 13 crashes on `fdab705`, 10 on `1d849b0` (and 4 in 40 on `1d849b0` before): not this release's, but more often than the 2 in 121 of October. No core dump of the installed app and no such line in its journal since October | Known, open |
+| The push range (`2aad6b2..1d849b0`) scanned | Two commits; no working doc, no personal data, no co-author line | Pass |
+| `appstreamcli validate` of the metainfo; `tools/advisories.py` | Valid (pedantic 1, as before); 0 vulnerabilities | Pass |
+| `python3 tools/release.py build` on `v1.8.1` | Exit 0; `check()` 1,408 passed, 0 failed, 96 ignored; `.BUILDINFO` names `/var/tmp/sealwax-build`; package `0013fee6…` | Pass |
+| The clean-container install test (`sealwax-selftest` from `1d849b0`) | `install-smoke` 16 of 16 steps in a fresh `archlinux:base` container | Pass |
+| `python3 tools/flatpak.py build` and `site` | Metainfo and desktop file valid; `/app/bin/sealwax` 28,644,256 bytes; commit `e0c24657…` (parent `691b2756…`, 1.8.0) | Pass |
+| The release [v1.8.1](https://github.com/PixDevsApps/sealwax/releases/tag/v1.8.1) and the Flatpak repository (`sealwax-flatpak` `7811772`), downloaded again | The latest release, six files, sums and `.flatpakref` the same; GitHub Pages serve the 1.8.1 `summary` byte for byte; the commit pulled from it has a good signature | Pass |
+| The released package and Flatpak in a live window; a real keyring crash under 1.8.1 | Not run | Not verified |
+
 ### A keyring daemon that restarts ([ADR-008 amendment](DECISIONS.md#adr-008-amendment--a-keyring-daemon-that-restarts-2026-12-16)), released in 1.8.1 — 2026-12-16
 
 This machine (rustc 1.100.0, GTK 4.24.2, gnome-keyring 51.1), on `2aad6b2` with the fix. Reported from 1.8.0 in use: after gnome-keyring-daemon aborted and systemd started it again, every password read failed with `NoSession` until Sealwax was restarted.
@@ -92,7 +109,7 @@ This machine (rustc 1.100.0, GTK 4.24.2, gnome-keyring 51.1), on `2aad6b2` with 
 | `tools/keyring-restart.sh` with the reopening taken out | Fails at the first read after the restart with the reported error, `org.freedesktop.Secret.Error.NoSession` | The test sees the fault |
 | `tools/keyring-restart.sh` with the fix, five runs, then in CI | Passed each time: four reads at once, a store and a delete after a restart; no daemon and a locked keyring are errors, and end when it is back | Pass |
 | `LC_ALL=C.UTF-8 SEALWAX_CI_DISPLAY=41 bash tools/ci.sh --ui` | A first run stopped at two message ids used twice. The full rerun: exit 0, 1,731 passed, 0 failed, 96 ignored; 116 scripts, 10,753 of 10,753 steps (`reader-bodies` 93, with the keyring's text, its screenshot looked at); hostile `production_failures=[] cases=60 dns=production=0 control=11 glib_criticals=0` | Pass |
-| The testbed suites; the Flatpak; a keyring with a password whose prompt is answered or dismissed after a restart; the running desktop's own keyring restarted | Not run | Not verified |
+| The Flatpak with its keyring restarted; a keyring with a password whose prompt is answered or dismissed after a restart; the running desktop's own keyring restarted | Not run | Not verified |
 
 ### 1.8.0 — 2026-12-16
 
