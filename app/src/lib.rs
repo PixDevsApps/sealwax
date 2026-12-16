@@ -63,6 +63,7 @@ mod engine;
 mod engine_link;
 mod folders;
 mod go_to;
+mod icon_cache;
 mod language;
 mod latest_write;
 mod list;

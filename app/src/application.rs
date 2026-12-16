@@ -793,6 +793,7 @@ impl AppState {
     }
 
     fn startup(self: &Rc<Self>, app: &SealwaxApplication) {
+        crate::icon_cache::install();
         gtk4::Window::set_default_icon_name(ICON_NAME);
         self.start_settings(app);
         // Composer windows draft into the store; the ones open when Sealwax last stopped
