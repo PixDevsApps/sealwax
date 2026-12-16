@@ -104,6 +104,12 @@
   </screenshots>
 
   <releases>
+    <release version="1.8.1" date="2026-12-16" type="stable">
+      <url type="details">https://github.com/PixDevsApps/sealwax/releases/tag/v1.8.1</url>
+      <description>
+        <p>When the keyring service restarts while Sealwax is running, Sealwax connects to it again by itself. Before, no password could be read until Sealwax was restarted, so messages weren't downloaded and accounts stayed offline. When the keyring can't be used, the message says so.</p>
+      </description>
+    </release>
     <release version="1.8.0" date="2026-12-16" type="stable">
       <url type="details">https://github.com/PixDevsApps/sealwax/releases/tag/v1.8.0</url>
       <description>

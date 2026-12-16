@@ -2,6 +2,13 @@
 
 Each release, newest first, in plain words. [INSTALL.md](INSTALL.md) says how to install, update and uninstall Sealwax.
 
+## 1.8.1 — 2026-12-16
+
+Sealwax finds your passwords again when the keyring restarts.
+
+- **Mail keeps working when the keyring restarts:** if the keyring service (gnome-keyring on Omarchy) crashed and came back while Sealwax was running, Sealwax couldn't read any password or sign-in until you restarted it. Messages couldn't be downloaded, **Retry** didn't help, and an account that lost its connection stayed offline. Now Sealwax connects to the keyring again by itself.
+- **The message says when it's the keyring:** if your password or sign-in can't be read, for example because the keyring is locked, the message you open says so instead of only that it couldn't be downloaded. So does Sealwax when a new password or sign-in can't be saved.
+
 ## 1.8.0 — 2026-12-16
 
 An encrypted backup, and a way to move Sealwax to another computer.

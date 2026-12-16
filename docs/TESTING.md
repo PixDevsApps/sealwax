@@ -83,7 +83,7 @@ Each milestone's exit criteria are the acceptance list. Results go here as dated
 
 ## Results
 
-### A keyring daemon that restarts ([ADR-008 amendment](DECISIONS.md#adr-008-amendment--a-keyring-daemon-that-restarts-2026-12-16)), not released — 2026-12-16
+### A keyring daemon that restarts ([ADR-008 amendment](DECISIONS.md#adr-008-amendment--a-keyring-daemon-that-restarts-2026-12-16)), released in 1.8.1 — 2026-12-16
 
 This machine (rustc 1.100.0, GTK 4.24.2, gnome-keyring 51.1), on `2aad6b2` with the fix. Reported from 1.8.0 in use: after gnome-keyring-daemon aborted and systemd started it again, every password read failed with `NoSession` until Sealwax was restarted.
 
