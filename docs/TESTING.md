@@ -82,6 +82,23 @@ Each milestone's exit criteria are the acceptance list. Results go here as dated
 
 ## Results
 
+### 1.8.0 — 2026-12-16
+
+This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3). The changes since 1.7.5: the encrypted backup ([ADR-036](DECISIONS.md#adr-036--a-local-encrypted-backup-one-age-file-restored-only-into-an-empty-profile-2026-12-15); its checks are in the sections below), the fit of wide designs, the toasts' text, and newer lettre, serde_json and tokio. Version commit `fdab705`, tagged `v1.8.0`.
+
+| Check | Result | Verdict |
+| --- | --- | --- |
+| `LC_ALL=C.UTF-8 SEALWAX_CI_DISPLAY=93 bash tools/ci.sh --ui --testbed` on `fdab705` (its own worktree and `target`) | Exit 0: 1,730 passed, 0 failed, 95 ignored; 116 scripts and the two parts of the restart check, 10,900 of 10,900 steps; hostile `production_failures=[] cases=60 dns=production=0 control=11 glib_criticals=0` | Pass |
+| The testbed in that run (Dovecot 2.4.5, Stalwart 0.16.24, Mailpit 1.31.4), the first with lettre 0.11.26 and tokio 1.54.2 | 16 suites, 83 passed, 0 failed (`send_testbed` 6, `outbox_testbed` 6, `actor_testbed` 9) | Pass |
+| The push range (`24697d5..fdab705`) scanned | Twelve commits; no working doc, no personal data beyond the author lines, no co-author line | Pass |
+| `tools/flatpak-cargo-sources.py --check`; `appstreamcli validate` of the metainfo | Up to date; valid (pedantic 1, as before); the version commit changed only Sealwax's own crates in the lock files | Pass |
+| `python3 tools/release.py build` on `v1.8.0`, the first real run of its neutral build folder and path check | Exit 0; `check()` 1,407 passed, 0 failed, 95 ignored; `.BUILDINFO` names `/var/tmp/sealwax-build` alone; package `6e10c365…`; `/usr/bin/sealwax` 28,173,336 bytes (1.7.5: 27,320,792) | Pass |
+| The clean-container install test (`sealwax-selftest` from `fdab705`) | `install-smoke` 16 of 16 steps in a fresh `archlinux:base` container | Pass |
+| `python3 tools/flatpak.py build` and `site` (flatpak-builder 1.4.12) | Metainfo and desktop file valid; `/app/bin/sealwax` 28,631,080 bytes; commit `691b2756…` (parent `985e39a7…`, 1.7.5); `ostree fsck` clean | Pass |
+| The release [v1.8.0](https://github.com/PixDevsApps/sealwax/releases/tag/v1.8.0) (`tools/release.py github`) | The latest release, six files, the `.flatpakref` among them; the four files in `SHA256SUMS`, downloaded from `releases/latest`, match it | Pass |
+| The Flatpak repository (`tools/flatpak.py publish`, `sealwax-flatpak` `d84d586`) | GitHub Pages served the 1.8.0 `summary` byte for byte on the second try; the commit pulled from it has a good signature by the key in the release's `.flatpakref` | Pass |
+| A backup and a restore with the released package and Flatpak themselves (development builds only, below); a live window | Not run | Not verified |
+
 ### Restore from a Backup… (ADR-036, stage 6), not released — 2026-12-16
 
 This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3), on the backup's branch.
