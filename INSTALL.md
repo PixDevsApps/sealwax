@@ -70,7 +70,7 @@ Other people package Sealwax for other systems. The project doesn't maintain or 
 ## Start Sealwax and add your email
 
 1. Press **Super + Alt + Space** to open the app menu, type `Sealwax`, and press **Enter**.
-2. Click **Add an account** and type your email address. Sealwax finds your mail provider's settings by itself.
+2. Click **Add an account** and type your email address. Sealwax finds your mail provider's settings by itself. (Moving from another computer? **Restore from a Backup…** on the same page [brings everything over](docs/USER_GUIDE.md#backup-and-moving-to-another-computer).)
 3. Type your email password, or click **Sign in with Microsoft** for Outlook.com, Hotmail and Microsoft 365 addresses. For Gmail, you need an app password from Google first: [GMAIL.md](docs/GMAIL.md) shows how, with pictures.
 
 The [user guide](docs/USER_GUIDE.md) explains everything else, from reading and writing mail to rules and keyboard shortcuts. A copy comes with Sealwax, in `/usr/share/doc/sealwax/USER_GUIDE.md`, and it is online at [pixdevs.com/guides/sealwax](https://pixdevs.com/guides/sealwax/) (**Help → User Guide** in Sealwax's main menu).
@@ -121,7 +121,7 @@ This deletes the passwords Sealwax saved and the copy of your mail on this compu
 3. In the same menu, if **Start Sealwax at Login** has a check mark, click it to turn it off.
 4. Quit Sealwax: press **Ctrl + Q**.
 
-**Careful with POP3 accounts** whose settings remove mail from the server: for those, the mail on this computer may be your only copy. Move what you want to keep somewhere else first.
+**Careful with POP3 accounts** whose settings remove mail from the server: for those, the mail on this computer may be your only copy. Move what you want to keep somewhere else first, or choose **Export Backup…** in the main menu: it keeps all of it in [one encrypted file](docs/USER_GUIDE.md#backup-and-moving-to-another-computer) that Sealwax can restore later.
 
 ### 2. Remove the app
 
@@ -183,7 +183,7 @@ makepkg --cleanbuild --force --nodeps -si     # Rust from rustup's own installer
 | `/usr/share/dbus-1/services/io.github.pixdevsapps.Sealwax.service` | D-Bus activation |
 | `/usr/share/icons/hicolor/*/apps/io.github.pixdevsapps.Sealwax.png`, `…/scalable/apps/io.github.pixdevsapps.Sealwax.svg` | The icon |
 | `/usr/share/licenses/sealwax/LICENSE` | The MIT license |
-| `/usr/share/licenses/sealwax/THIRD-PARTY-LICENSES.txt` | The licenses of the libraries Sealwax is built from (from the next release) |
+| `/usr/share/licenses/sealwax/THIRD-PARTY-LICENSES.txt` | The licenses of the libraries Sealwax is built from |
 | `/usr/share/doc/sealwax/` | README, INSTALL, the user guide and INTEGRATIONS |
 
 Nothing in your home folder changes until Sealwax runs. Its key binding and Omarchy menu entries are yours to add ([INTEGRATIONS.md](docs/INTEGRATIONS.md#hyprland)).

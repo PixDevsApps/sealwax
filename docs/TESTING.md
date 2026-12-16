@@ -99,7 +99,7 @@ This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3). The changes since 1.
 | The Flatpak repository (`tools/flatpak.py publish`, `sealwax-flatpak` `d84d586`) | GitHub Pages served the 1.8.0 `summary` byte for byte on the second try; the commit pulled from it has a good signature by the key in the release's `.flatpakref` | Pass |
 | A backup and a restore with the released package and Flatpak themselves (development builds only, below); a live window | Not run | Not verified |
 
-### Restore from a Backup… (ADR-036, stage 6), not released — 2026-12-16
+### Restore from a Backup… (ADR-036, stage 6), released in 1.8.0 — 2026-12-16
 
 This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3), on the backup's branch.
 
@@ -116,7 +116,7 @@ This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3), on the backup's bran
 | `toast-text`, `setup-edit`: a toast whose text isn't valid markup | Before the fix the toast for a mistake in `keys.toml` that names `<Control>` came up empty; now its text shows, and an account's name with `&` and `<` too | Pass |
 | The released package and Flatpak themselves (a development build of each here); a real desktop's file chooser; a screen reader; a real mail server after a restore | Not run | Not verified |
 
-### Moving a restored profile into place (ADR-036, stage 5), not released — 2026-12-15
+### Moving a restored profile into place (ADR-036, stage 5), released in 1.8.0 — 2026-12-15
 
 This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3), on the backup's branch. No window starts it yet.
 
@@ -130,7 +130,7 @@ This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3), on the backup's bran
 | The app itself (a development build, headless, 2,000 generated messages): an empty start, a restore made ready (7 to 10 ms), the next start | The profile was in place before the language was chosen, and that start already used the restored one. With the data folder read-only it said why and didn't open the profile; the start after that finished | Pass |
 | A power cut; a real desktop keyring; the restart itself, and telling the user of a failure in a window (stage 6) | Not run | Not verified |
 
-### Reading a backup (ADR-036, stage 4), not released — 2026-12-15
+### Reading a backup (ADR-036, stage 4), released in 1.8.0 — 2026-12-15
 
 This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3), on the backup's branch. No window starts it yet, and nothing is moved into place: it stops at a finished profile in a private folder.
 
@@ -144,7 +144,7 @@ This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3), on the backup's bran
 | `tools/fuzz.sh config 300`, now with the switching off of commands | 2,240,256 runs, no crash | Pass |
 | A really full disk, a USB stick, a backup from an older released Sealwax (there is none yet), a real mail server | Not run; too little space is only tested with numbers | Not verified |
 
-### Export Backup… (ADR-036, stage 3), not released — 2026-12-15
+### Export Backup… (ADR-036, stage 3), released in 1.8.0 — 2026-12-15
 
 This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3), on the backup's branch.
 
@@ -158,7 +158,7 @@ This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3), on the backup's bran
 | The export through the document portal alone (`sealwax-fixtures export-backup` into its `by-app` view) | New, replaced, cancelled and killed exports as on a plain disk. A killed one leaves a hidden `.xdp-<name>.part-…` file, which the next export to the same granted file removes | Pass |
 | A desktop's own file chooser (GNOME, KDE, Hyprland) with a person choosing; a really full disk; a USB stick | Not run | Not verified |
 
-### Making a backup (ADR-036, stage 2), not released — 2026-12-15
+### Making a backup (ADR-036, stage 2), released in 1.8.0 — 2026-12-15
 
 This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3), on the backup's branch. No window started it yet.
 
@@ -172,7 +172,7 @@ This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3), on the backup's bran
 | That backup opened without Sealwax: a separate decryptor on OpenSSL, GNU tar, `sha256sum`, `sqlite3` | All 100,000 message files match their names; `integrity_check` and `foreign_key_check` clean, schema 15, 100,000 messages | Pass |
 | A really full disk, a USB stick, the Flatpak's file portal | Not run; a file-size limit stands in for FAT32's, and the other errors are only mapped in a unit test | Not verified |
 
-### The backup's file format (ADR-036, stage 1), not released — 2026-12-15
+### The backup's file format (ADR-036, stage 1), released in 1.8.0 — 2026-12-15
 
 This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3), on the backup's branch after 1.7.5, with lettre 0.11.26, serde_json 1.0.157 and tokio 1.54.2. Nothing in the app uses the format yet.
 
@@ -183,9 +183,9 @@ This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3), on the backup's bran
 | A backup sealed at the real work factor, opened by a separate decryptor (Python's `cryptography`, written from age's specification), its archive listed by GNU tar, bsdtar and Python's `tarfile` | The same bytes as went in; every file listed, a long path with `å` and a 9 GiB size too | Pass |
 | `python3 tools/advisories.py` | 0 vulnerabilities in 510 packages; new among the notices: `basic-toml` unmaintained, at build time only | Pass |
 | The `age` tool itself | Not run (not installed) | Not verified |
-| The testbed suites with the new lettre and tokio | Not run (they need Docker) | Not verified |
+| The testbed suites with the new lettre and tokio | Not run here (they need Docker); run for 1.8.0, above: 83 passed | Not verified then |
 
-### Fitting wide designs merged, releases built in a neutral folder, not released — 2026-12-15
+### Fitting wide designs merged, releases built in a neutral folder, released in 1.8.0 — 2026-12-15
 
 This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3), on `main` after 1.7.5: the fit of [issue #60](https://github.com/PixDevsApps/sealwax/issues/60) (its own checks are under 2026-12-08 below) and `tools/release.py`'s build folder and path check.
 
@@ -194,7 +194,7 @@ This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3), on `main` after 1.7.
 | `LC_ALL=C.UTF-8 SEALWAX_CI_DISPLAY=93 bash tools/ci.sh --ui` on `212a5a0` (its own worktree and `target`, 13:10–13:28) | Exit 0: 1,640 passed, 0 failed, 93 ignored; 111 scripts, 10,353 of 10,353 steps (`reader-fit` 29, `reader-narrow` 48); hostile `production_failures=[] cases=60 dns=production=0 control=11 glib_criticals=0`. `reader-fit`'s screenshot of the shrunk design looked at | Pass |
 | `release.py`'s path check on existing release files | 1.7.4's package refused (`.BUILDINFO` names the builder's home); 1.7.5's two packages and its tarball pass | Pass |
 | `release.py`'s build folder with a stand-in `makepkg` that records its folders as makepkg does | `builddir` and `startdir` are `/var/tmp/sealwax-build`, the package lands in the package folder, the build folder is removed; run the old way in a folder under the home, the check refuses the package | Pass |
-| A real `makepkg` build through `release.py build` | Not run (it needs a tagged release commit) | Not verified |
+| A real `makepkg` build through `release.py build` | Not run here (it needs a tagged release commit); run for 1.8.0, above | Not verified then |
 | A real newsletter in the reader | Not run, fictional designs only | Not verified |
 
 ### 1.7.5 — 2026-12-13
@@ -325,7 +325,7 @@ This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3). Branch `work/pr-61-6
 | `engine/tests/folders.rs` `a_rename_moves_the_folders_under_it_their_subscriptions_and_keeps_their_messages` | Failed twice in a first round of the PR runs (one shared `target`, which doesn't count): `uidnext` 5 where 1 was expected; passed in every run since. Not investigated | Not verified |
 | The keys on a real keyboard, the toolbar with Orca | Not run | Not verified |
 
-### Fitting wide designs (issue #60), not released — 2026-12-08
+### Fitting wide designs (issue #60), released in 1.8.0 — 2026-12-08
 
 This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3), on `work/issue-60-fit` from `ff664da`: a design wider than the reader is shrunk to fit it, down to 60 %, and scrolls sideways below that.
 

@@ -42,7 +42,7 @@ Use this page for decisions with meaningful long-term cost. Keep each entry shor
 | 033 | A language choice: Fluent catalogs built into the binary | Accepted (owner, 2026-12-04, on issue #52); stage 1 built (the registry, the Language dialog, the pseudo-locale) |
 | 034 | TLS crypto from aws-lc-rs, with post-quantum key exchange | Accepted (owner, 2026-12-04); built on `work/tls-aws-lc` |
 | 035 | Load Older Mail…: back to a day or the whole folder; `first_sync` per account | Accepted (owner, 2026-12-06, on issue #59); built on `work/issue-59` |
-| 036 | A local encrypted backup: one age file, restored only into an empty profile | Accepted (owner, 2026-12-15, on issue #54); being built on `work/backup` |
+| 036 | A local encrypted backup: one age file, restored only into an empty profile | Accepted (owner, 2026-12-15, on issue #54); released in 1.8.0 (2026-12-16) |
 
 ## ADR-001 — Standalone native application (2026-10-04)
 
@@ -2112,7 +2112,7 @@ GTK 4.24.2 (installed here 2026-11-26) still gets the patched daemon: its NEWS l
 
 ## ADR-036 — A local encrypted backup: one age file, restored only into an empty profile (2026-12-15)
 
-**Status:** Accepted — the owner, 2026-12-15 ("go with your recommendations"): the `age` crate, downloaded IMAP mail included, Open With commands off until kept, offline changes dropped, 12 characters at least, and export and restore released together. For [issue #54](https://github.com/PixDevsApps/sealwax/issues/54); the scope is the [ADR-013 amendment](#adr-013-amendment--a-local-encrypted-backup-onto-the-1x-list-2026-12-15) of the same day. Decided by the owner already: local only; one file, always encrypted with a passphrase, in the [age](https://age-encryption.org/v1) format; passwords and sign-in tokens left out; restore only into an empty profile, with every file checked before anything is moved into place; the same file for the Arch package and the Flatpak.
+**Status:** Accepted — the owner, 2026-12-15 ("go with your recommendations"): the `age` crate, downloaded IMAP mail included, Open With commands off until kept, offline changes dropped, 12 characters at least, and export and restore released together. Released in 1.8.0 (2026-12-16). For [issue #54](https://github.com/PixDevsApps/sealwax/issues/54); the scope is the [ADR-013 amendment](#adr-013-amendment--a-local-encrypted-backup-onto-the-1x-list-2026-12-15) of the same day. Decided by the owner already: local only; one file, always encrypted with a passphrase, in the [age](https://age-encryption.org/v1) format; passwords and sign-in tokens left out; restore only into an empty profile, with every file checked before anything is moved into place; the same file for the Arch package and the Flatpak.
 
 **Decision:**
 

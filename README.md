@@ -62,7 +62,7 @@ The package: Omarchy, or Arch Linux, on x86_64, with GTK 4.18+, libadwaita 1.9+,
 
 ## Documentation
 
-- [User guide](docs/USER_GUIDE.md): setup (Microsoft sign-in, app passwords, POP3), reading, writing, search, notifications, every keyboard shortcut, theming, the settings files, privacy and troubleshooting
+- [User guide](docs/USER_GUIDE.md): setup (Microsoft sign-in, app passwords, POP3), reading, writing, search, notifications, every keyboard shortcut, theming, the settings files, backup and moving to another computer, privacy and troubleshooting
 - [Install](INSTALL.md): installing, updating and uninstalling, in plain words; building from source
 - [What's new](CHANGELOG.md): each release
 - [Release notes for 1.0.0](docs/RELEASE_NOTES.md) (a draft until the sign-off)
