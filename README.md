@@ -36,7 +36,7 @@ To take it off again: `omarchy plugin remove io.github.pixdevsapps.sealwax-unrea
 
 ## Status
 
-**Version 1.7.5.** The features below are built and tested, and its author has read their own mail with it every day since 7 October 2026: Outlook.com, Microsoft 365 and IMAP, Gmail among them. Testing also covers local test mail servers (Dovecot, Stalwart, Mailpit), a fresh install in a clean Arch Linux container, and measurements on a live desktop; other providers are welcome to report how it goes. The [1.0 release notes](docs/RELEASE_NOTES.md) say what was checked and what wasn't.
+**Version 1.8.0.** The features below are built and tested, and its author has read their own mail with it every day since 7 October 2026: Outlook.com, Microsoft 365 and IMAP, Gmail among them. Testing also covers local test mail servers (Dovecot, Stalwart, Mailpit), a fresh install in a clean Arch Linux container, and measurements on a live desktop; other providers are welcome to report how it goes. The [1.0 release notes](docs/RELEASE_NOTES.md) say what was checked and what wasn't.
 
 ## Features
 
@@ -51,6 +51,7 @@ To take it off again: `omarchy plugin remove io.github.pixdevsapps.sealwax-unrea
 - **New-mail notifications** that open the message, and **background mode**: closing the window keeps mail syncing; Start Sealwax at Login; the unread count for your bar (`sealwax --unread`, and a widget for Omarchy's bar).
 - **Omarchy:** the live theme and font, light and dark; corners that follow Hyprland; no title bar on Hyprland; layouts for wide, half-screen and narrow tiled windows, with panes you can drag wider or narrower.
 - **Keyboard first:** one-key shortcuts in the list and reader, a command palette (F1), and your own keys in `keys.toml`. Settings live in plain files: `config.toml`, `keys.toml`, `accounts.toml`.
+- **Backup:** Export Backup… puts your mail, accounts, rules, signatures and settings into one file encrypted with your passphrase, in the open [age](https://age-encryption.org/) format; Restore from a Backup… brings it all back on a new computer, between the package and the Flatpak too. Passwords aren't in it.
 - **Private:** passwords and tokens only in your keyring; no telemetry; logs without mail content; outgoing mail without your computer's name or a Bcc header.
 
 **Gmail** works with an app password, as [this step-by-step guide](docs/GMAIL.md) shows; there is no Sign in with Google. PGP mail is read and sent with your own GnuPG: decrypted and its signatures checked, signed and encrypted on send. Not yet: server-side search, rules uploaded to the server (ManageSieve), S/MIME, calendars and contacts beyond autocomplete ([release notes](docs/RELEASE_NOTES.md#known-limitations)).

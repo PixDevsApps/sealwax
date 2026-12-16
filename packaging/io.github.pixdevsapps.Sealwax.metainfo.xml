@@ -104,6 +104,12 @@
   </screenshots>
 
   <releases>
+    <release version="1.8.0" date="2026-12-16" type="stable">
+      <url type="details">https://github.com/PixDevsApps/sealwax/releases/tag/v1.8.0</url>
+      <description>
+        <p>Export Backup… puts your mail, drafts, accounts, rules, signatures and settings into one file encrypted with your passphrase, and Restore from a Backup… in the setup assistant brings them back on another computer. Newsletters designed wider than the reader are shrunk to fit it, messages about a mistake in a settings file can be read again, and the libraries for sending mail, JSON and network connections have their security updates.</p>
+      </description>
+    </release>
     <release version="1.7.5" date="2026-12-13" type="stable">
       <url type="details">https://github.com/PixDevsApps/sealwax/releases/tag/v1.7.5</url>
       <description>

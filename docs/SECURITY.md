@@ -102,7 +102,7 @@ Open With ([ADR-031](DECISIONS.md#adr-031--open-with-the-users-own-commands-from
 
 ### Backups (ADR-036)
 
-Not released yet. A backup is one file with everything Sealwax has on the computer but the secrets ([ADR-036](DECISIONS.md#adr-036--a-local-encrypted-backup-one-age-file-restored-only-into-an-empty-profile-2026-12-15)).
+Since 1.8.0. A backup is one file with everything Sealwax has on the computer but the secrets ([ADR-036](DECISIONS.md#adr-036--a-local-encrypted-backup-one-age-file-restored-only-into-an-empty-profile-2026-12-15)).
 
 - **Always encrypted**, with a passphrase of at least 12 characters, in the age format (scrypt at 2^18, ChaCha20-Poly1305). There is no unencrypted export. The passphrase is never stored or logged. While an export runs, the copy of the mail database it needs is beside the mail, readable only by the user, and is removed afterwards or at the next start.
 - **No secrets in it:** passwords, sign-in tokens and GnuPG keys are left out.
