@@ -21,7 +21,8 @@ Flatpak repository people install it from (ADR-027). The steps, in order:
                                     key means everyone adds the repository again)
 
 build needs HEAD to be the commit tagged v<version> and the working tree clean (--untagged builds
-HEAD anyway, for a test). site needs SEALWAX_FLATPAK_URL, the address the site is served from,
+HEAD anyway, for a test). site and publish take only a build of the tagged commit that passed its
+checks. site needs SEALWAX_FLATPAK_URL, the address the site is served from,
 ending in "/". publish publishes: an agent runs it only on the owner's word.
 """
 import base64
@@ -48,6 +49,17 @@ PAGES_REPO = "https://github.com/PixDevsApps/sealwax-flatpak.git"
 # downloads; GitHub Pages counts nothing (ADR-027 amendment). The site keeps its own copy for
 # the command 1.3.0 gave.
 RELEASE_REF = f"https://github.com/PixDevsApps/sealwax/releases/latest/download/{APP_ID}.flatpakref"
+
+
+# The published commit carries the project's name and its no-reply address, whatever git is set up
+# with on this computer.
+GIT = (
+    "git", "-c", "user.name=PixDevsApps",
+    "-c", "user.email=196759304+PixDevsApps@users.noreply.github.com",
+)
+# The commit a checked build, and the signed site, were made from.
+COMMIT = "COMMIT"
+SITE_COMMIT = WORK / "site-commit"
 
 
 def run(*args: str, cwd: pathlib.Path = root, env: dict | None = None) -> None:
@@ -81,6 +93,17 @@ def check_head(ver: str) -> None:
         raise SystemExit(f"HEAD isn't {tag}")
 
 
+def check_made(made: pathlib.Path, ver: str, step: str) -> str:
+    """The commit tagged v`ver`, if `made` says that `step` ran for it."""
+    try:
+        tagged = output("git", "rev-parse", f"v{ver}^{{commit}}")
+    except subprocess.CalledProcessError:
+        raise SystemExit(f"no tag v{ver}")
+    if not made.exists() or made.read_text().strip() != tagged:
+        raise SystemExit(f"run {step} first: there is no checked one of v{ver} ({tagged[:7]})")
+    return tagged
+
+
 def client_id() -> tuple[str, str]:
     spec = importlib.util.spec_from_file_location("package_source", root / "tools" / "package-source.py")
     module = importlib.util.module_from_spec(spec)
@@ -90,6 +113,7 @@ def client_id() -> tuple[str, str]:
 
 def build(ver: str) -> None:
     check_head(ver)
+    commit = output("git", "rev-parse", "HEAD")
     out = release_dir(ver)
     if out.exists():
         shutil.rmtree(out)
@@ -118,6 +142,8 @@ def build(ver: str) -> None:
         f"--repo={out / 'repo'}", str(out / "build"), str(build_manifest),
     )
     check(ver)
+    if "--untagged" not in sys.argv[2:]:
+        (out / COMMIT).write_text(commit + "\n")
 
 
 def check(ver: str) -> None:
@@ -177,6 +203,8 @@ def site(ver: str) -> None:
     source = release_dir(ver) / "repo"
     if not source.exists():
         raise SystemExit(f"run build first: {source} is missing")
+    tagged = check_made(release_dir(ver) / COMMIT, ver, "build")
+    SITE_COMMIT.unlink(missing_ok=True)
     fingerprint = key_id()
     signing = [f"--gpg-sign={fingerprint}", f"--gpg-homedir={GPG_HOME}"]
     repo = SITE / "repo"
@@ -215,6 +243,7 @@ def site(ver: str) -> None:
     (SITE / "index.html").write_text(index_html(url, ver))
     (SITE / ".nojekyll").write_text("")
     digest = hashlib.sha256(key.encode()).hexdigest()[:16]
+    SITE_COMMIT.write_text(tagged + "\n")
     print(f"site for {ver} in {SITE}; key {fingerprint} (base64 sha256 {digest}); serve it at {url}")
 
 
@@ -244,13 +273,14 @@ def publish(ver: str) -> None:
     index = SITE / "index.html"
     if not index.exists() or f"Sealwax {ver}," not in index.read_text():
         raise SystemExit(f"run site first: {SITE} isn't {ver}'s")
+    check_made(SITE_COMMIT, ver, "site")
     pages = WORK / "pages"
     if pages.exists():
         shutil.rmtree(pages)
     shutil.copytree(SITE, pages)
     run("git", "init", "--quiet", "--initial-branch=main", cwd=pages)
     run("git", "add", "--all", cwd=pages)
-    run("git", "commit", "--quiet", "--message", f"Sealwax {ver}", cwd=pages)
+    run(*GIT, "commit", "--quiet", "--message", f"Sealwax {ver}", cwd=pages)
     run("git", "push", "--force", PAGES_REPO, "main", cwd=pages)
 
 

@@ -13,8 +13,8 @@
 The version is Cargo.toml's. HEAD must be the commit tagged v<version>, the working tree clean,
 and CHANGELOG.md must have a "## <version>" section. build runs tools/package-source.py and
 makepkg (the Microsoft client ID as package-source.py finds it), in /var/tmp/sealwax-build, and
-stops if the package names the builder's home folder; github checks that again. github needs the
-tag pushed; aur needs the owner's AUR account and SSH key (SEALWAX_AUR_SSH_KEY names the key file
+stops if the package names the builder's home folder; github checks that again, and that the files
+are the ones build made from the tagged commit. github needs the tag pushed; aur needs the owner's AUR account and SSH key (SEALWAX_AUR_SSH_KEY names the key file
 if ssh doesn't find it). Publishing is the owner's act: an agent runs github and aur only on the
 owner's word.
 """
@@ -43,6 +43,14 @@ FLATPAK_REF = root / ".local" / "flatpak" / "site" / "io.github.pixdevsapps.Seal
 # makepkg writes the folder it runs in into the package (.BUILDINFO's builddir and startdir), so
 # a release is built in this one, which names no one's home.
 BUILD_DIR = pathlib.Path("/var/tmp/sealwax-build")
+# What a release step commits to a public repository carries the project's name and its no-reply
+# address, whatever git is set up with on this computer.
+GIT = (
+    "git", "-c", "user.name=PixDevsApps",
+    "-c", "user.email=196759304+PixDevsApps@users.noreply.github.com",
+)
+# The commit the files beside it were built from; not uploaded.
+COMMIT = "COMMIT"
 
 
 def run(*args: str, cwd: pathlib.Path = root, env: dict | None = None) -> None:
@@ -94,6 +102,30 @@ def check_release(ver: str) -> None:
     notes(ver)
 
 
+def check_built(ver: str) -> None:
+    """Stops unless the files are the ones build made from the tagged commit."""
+    commit = release_dir(ver) / COMMIT
+    built = commit.read_text().strip() if commit.exists() else "an unknown commit"
+    head = output("git", "rev-parse", "HEAD")
+    if built != head:
+        raise SystemExit(f"the files in {release_dir(ver)} are from {built}, not {head}: run build")
+    *packed, sums = files(ver)
+    wanted = [f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}" for path in packed]
+    if sums.read_text().splitlines() != wanted:
+        raise SystemExit(f"{sums.name} doesn't match the files: run build")
+
+
+def remote_tag(tag: str) -> str | None:
+    """The commit origin's `tag` names."""
+    listed = dict(
+        reversed(line.split("\t"))
+        for line in output(
+            "git", "ls-remote", "--tags", "origin", f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}"
+        ).splitlines()
+    )
+    return listed.get(f"refs/tags/{tag}^{{}}") or listed.get(f"refs/tags/{tag}")
+
+
 def package_list(text: str, name: str) -> list[str]:
     match = re.search(rf"^{name}=\((.*?)\)", text, re.M | re.S)
     if not match:
@@ -130,6 +162,7 @@ def makepkg(ver: str, package_dir: pathlib.Path, *options: str) -> None:
 
 def build(ver: str) -> None:
     check_release(ver)
+    commit = output("git", "rev-parse", "HEAD")
     run(sys.executable, "tools/package-source.py")
     package_dir = root / ".local" / "package"
     options = ["--cleanbuild", "--force"]
@@ -180,6 +213,7 @@ def build(ver: str) -> None:
         for path in (named, stable, tarball, licenses)
     ]
     sums.write_text("\n".join(lines) + "\n")
+    (out / COMMIT).write_text(commit + "\n")
     for path in (named, stable, tarball, licenses, sums):
         print(path)
 
@@ -191,6 +225,7 @@ def github(ver: str) -> None:
     if missing:
         raise SystemExit(f"run build first: {', '.join(path.name for path in missing)} missing")
     # The files may have been changed since build checked them.
+    check_built(ver)
     for path in files(ver)[:3]:
         check_paths(path)
     if not FLATPAK_REF.exists():
@@ -198,8 +233,11 @@ def github(ver: str) -> None:
             f"{FLATPAK_REF.relative_to(root)} is missing: run tools/flatpak.py site first "
             "(INSTALL.md's Flatpak command downloads it from the latest release)"
         )
-    if not output("git", "ls-remote", "--tags", "origin", f"refs/tags/{tag}"):
+    pushed = remote_tag(tag)
+    if pushed is None:
         raise SystemExit(f"{tag} isn't on origin yet: git push origin {tag}")
+    if pushed != output("git", "rev-parse", "HEAD"):
+        raise SystemExit(f"origin's {tag} is another commit, {pushed}")
     body = notes(ver) + (
         "\n\n---\n\n**Install, update or uninstall:** see "
         "[INSTALL.md](https://github.com/PixDevsApps/sealwax/blob/main/INSTALL.md), "
@@ -247,7 +285,7 @@ def aur(ver: str) -> None:
     srcinfo = output("makepkg", "--printsrcinfo", cwd=checkout)
     (checkout / ".SRCINFO").write_text(srcinfo + "\n")
     run("git", "add", "PKGBUILD", ".SRCINFO", cwd=checkout)
-    run("git", "commit", "-m", f"Update to {ver}", cwd=checkout)
+    run(*GIT, "commit", "-m", f"Update to {ver}", cwd=checkout)
     run("git", "push", "origin", "HEAD:master", cwd=checkout, env=env)
 
 
