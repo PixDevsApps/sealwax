@@ -733,6 +733,12 @@ Built in M3.
 - **No keyring:** when the Secret Service doesn't answer, the engine keeps secrets in memory, as before, and tells the app once (`KeyringUnavailable`). The window's banner says passwords and sign-ins stay in memory until Sealwax quits, until dismissed for the session. The memory backend that self-tests and `SEALWAX_SECRETS=memory` choose is not a fallback and isn't reported.
 - **A password typed again** (`UpdatePassword`) is checked on IMAP and then SMTP with the account's username before the account lane stores it under the account key; a refused one is never stored. The account's sync restarts after it is stored.
 
+### ADR-008 amendment — a keyring daemon that restarts (2026-12-16)
+
+A Secret Service session ends with its daemon, and Sealwax opened one per run: after gnome-keyring crashed and came back, no password could be read until Sealwax was restarted (`NoSession`).
+- **`KeyringStore` opens the keyring again** when a call fails with any Secret Service error except a dismissed prompt, and repeats the call once. Every such error counts, because a lost session shows in different ways depending on the call. Calls that fail together share one new session, and every call is safe to repeat.
+- **A failure is named:** `LoginFailure::Keyring` and `BodyError::Keyring` take the place of `Other`, so the reader and the password and sign-in steps point to the keyring instead of the mail server. The account still counts as offline and tries again by itself.
+
 ### ADR-008 amendment — Google dropped (2026-10-07)
 
 **Status:** Accepted — user decision, 2026-10-07 ("Also drop Gmail guidance"). Supersedes the amendment above's "kept for 1.x" and its "the existing preset".

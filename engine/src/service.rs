@@ -1035,7 +1035,7 @@ async fn password(shared: &Shared, settings: &AccountSettings) -> Result<Secret,
         .await
         .map_err(|error| {
             tracing::warn!(%error, "the account's password couldn't be read");
-            LoginFailure::Other
+            LoginFailure::Keyring
         })?
         .ok_or(LoginFailure::WrongPassword)
 }
@@ -1397,7 +1397,7 @@ async fn store_sign_in(
         .await
         .map_err(|error| {
             tracing::warn!(%error, "the keyring refused the new refresh token");
-            imap_error(LoginFailure::Other)
+            imap_error(LoginFailure::Keyring)
         })?;
     shared.access.seed(&settings.key, kept.access);
     tracing::info!("signed in again; the new refresh token replaced the old one");
@@ -1473,7 +1473,7 @@ async fn store_password(
         .await
         .map_err(|error| {
             tracing::warn!(%error, "the keyring refused the new password");
-            imap_error(LoginFailure::Other)
+            imap_error(LoginFailure::Keyring)
         })?;
     tracing::info!("the new password replaced the old one");
     Ok(())

@@ -52,6 +52,13 @@ wait-until assert-body download-failed
 assert-text-contains reader-notice "sign in again"
 setup-click reader-retry
 engine-expect fetch-bodies count=1
+wait-until assert-body downloading
+engine-reply body-fetched keyring
+wait-until assert-body download-failed
+assert-text-contains reader-notice "from your keyring"
+screenshot $DIR/../../.local/selftest/reader-bodies-keyring.png
+setup-click reader-retry
+engine-expect fetch-bodies count=1
 bodies-store simple
 engine-reply body-fetched ok
 wait-until assert-body html-themed

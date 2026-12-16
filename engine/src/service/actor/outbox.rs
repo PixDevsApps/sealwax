@@ -510,7 +510,7 @@ impl Submission {
                     .await
                     .map_err(|error| {
                         tracing::warn!(%error, "the account's password couldn't be read");
-                        SubmitError::Connect(LoginFailure::Other)
+                        SubmitError::Connect(LoginFailure::Keyring)
                     })?
                     .ok_or(SubmitError::Auth(LoginFailure::WrongPassword))?;
                 let password = std::str::from_utf8(&password)

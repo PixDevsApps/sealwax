@@ -102,6 +102,8 @@ if $ui; then
     done
     # A backup restored with the real restart, which the self-tests leave out (ADR-036).
     tools/restore-restart.sh "$display"
+    # The keyring's daemon restarted under a running Sealwax, on a bus of its own.
+    tools/keyring-restart.sh
     # The hostile-HTML suite (ML-065) against the real reader, with the DNS canary
     # (devtools/dns-canary) preloaded: every name the app or WebKit looks up is recorded and
     # refused. It fails when a pass that must be clean isn't, or when a control sees nothing.

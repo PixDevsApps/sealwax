@@ -1365,6 +1365,7 @@ fn body_event(args: &[String]) -> Result<Option<Event>, String> {
         "needs-sign-in" => Err(BodyError::NeedsSignIn),
         "gone" => Err(BodyError::Gone),
         "store" => Err(BodyError::Store),
+        "keyring" => Err(BodyError::Keyring),
         "other" => Err(BodyError::Other),
         other => return Err(format!("no body outcome {other}")),
     };
@@ -1384,6 +1385,7 @@ fn download_event(args: &[String]) -> Result<Option<Event>, String> {
         "needs-sign-in" => Some(BodyError::NeedsSignIn),
         "gone" => Some(BodyError::Gone),
         "store" => Some(BodyError::Store),
+        "keyring" => Some(BodyError::Keyring),
         "other" => Some(BodyError::Other),
         other => return Err(format!("no download outcome {other}")),
     };
@@ -1721,6 +1723,7 @@ fn login_failure(name: &str) -> Result<LoginFailure, String> {
         "certificate" => LoginFailure::Certificate,
         "unreachable" => LoginFailure::Unreachable,
         "timeout" => LoginFailure::Timeout,
+        "keyring" => LoginFailure::Keyring,
         "other" => LoginFailure::Other,
         other => return Err(format!("no login failure {other}")),
     })

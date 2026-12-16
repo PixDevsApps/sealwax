@@ -477,6 +477,8 @@ pub enum BodyError {
     Gone,
     #[error("the local store failed")]
     Store,
+    #[error("the keyring failed")]
+    Keyring,
     #[error("the download failed")]
     Other,
 }

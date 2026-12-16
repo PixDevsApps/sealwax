@@ -911,12 +911,14 @@ reader-download-offline = Denne meldingen kunne ikke lastes ned: får ikke konta
 reader-download-sign-in = Denne meldingen kunne ikke lastes ned: kontoen krever at du logger inn på nytt.
 reader-download-gone = Denne meldingen finnes ikke lenger på tjeneren.
 reader-download-store = Denne meldingen kunne ikke lagres på denne datamaskinen.
+reader-download-keyring = Denne meldingen kunne ikke lastes ned: Sealwax fikk ikke lest kontoens passord eller pålogging fra nøkkelringen din. Hvis nøkkelringen er låst, lås den opp og prøv igjen.
 reader-download-other = Denne meldingen kunne ikke lastes ned.
 
 reader-reason-offline = får ikke kontakt med e-posttjeneren
 reader-reason-sign-in = kontoen krever at du logger inn på nytt
 reader-reason-gone = meldingen finnes ikke lenger på tjeneren
 reader-reason-store = den kunne ikke leses på denne datamaskinen
+reader-reason-keyring = kontoens passord eller pålogging kunne ikke leses fra nøkkelringen din
 reader-reason-download = den kunne ikke lastes ned
 reader-reason-not-downloaded = meldingen er ikke lastet ned ennå
 reader-reason-unreadable = den kunne ikke leses fra meldingen
@@ -1954,6 +1956,8 @@ setup-signin-no-tls = { $server } tilbød ingen sikker forbindelse, og Sealwax l
 setup-signin-cert = { $server } viste et sertifikat Sealwax ikke kan verifisere. Et nettverk som inspiserer sikre forbindelser kan forårsake dette: prøv et annet nettverk, og logg inn på nytt.
 setup-signin-failed-title = Påloggingen fungerte ikke
 setup-signin-failed = { $server } meldte et problem Sealwax ikke gjenkjenner. Logg inn på nytt, eller prøv senere.
+setup-signin-keyring-title = Kunne ikke lagre påloggingen
+setup-signin-keyring = Nøkkelringen avviste den. Sørg for at en Secret Service, som gnome-keyring, kjører, og logg inn på nytt.
 
 # The Microsoft account signed in with isn't the address typed: a choice of which to send from.
 setup-identity-title = Ikke adressen du skrev inn

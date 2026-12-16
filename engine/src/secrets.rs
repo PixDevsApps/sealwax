@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::future::Future;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use zeroize::Zeroizing;
 
@@ -35,6 +35,10 @@ pub enum SecretError {
     Timeout(Duration),
     #[error("keyring error: {0}")]
     Keyring(String),
+    /// The Secret Service's answer to a session it doesn't know (its daemon restarted), or no
+    /// answer at all: opening the keyring again may help.
+    #[error("keyring error: {0}")]
+    Lost(String),
 }
 
 pub trait SecretStore: Send + Sync {
@@ -107,8 +111,12 @@ impl SecretStore for MemoryStore {
 }
 
 /// The Secret Service (gnome-keyring on Omarchy), or the portal's file keyring when sandboxed.
+///
+/// A session with the Secret Service ends with its daemon, so a call that fails for that opens
+/// the keyring again and is repeated once.
 pub struct KeyringStore {
-    keyring: oo7::Keyring,
+    /// Locked while the keyring is opened again, so that calls failing together do it once.
+    keyring: tokio::sync::Mutex<Arc<oo7::Keyring>>,
     application: String,
 }
 
@@ -116,24 +124,40 @@ impl KeyringStore {
     /// `application` is the app-id; it scopes every item, so debug and release builds and
     /// tests never see each other's secrets.
     pub async fn open(application: &str) -> Result<Self, SecretError> {
-        let keyring = tokio::time::timeout(OPEN_TIMEOUT, oo7::Keyring::new())
-            .await
-            .map_err(|_| SecretError::Timeout(OPEN_TIMEOUT))?
-            .map_err(keyring_error)?;
         Ok(Self {
-            keyring,
+            keyring: tokio::sync::Mutex::new(connect().await?),
             application: application.to_owned(),
         })
     }
 
-    async fn ensure_unlocked(&self) -> Result<(), SecretError> {
-        if self.keyring.is_locked().await.map_err(keyring_error)? {
-            self.keyring
-                .unlock()
-                .await
-                .map_err(|_| SecretError::Locked)?;
+    /// Runs `call` with the unlocked keyring, and once more with a new session when this one is
+    /// lost. `call` must be safe to repeat.
+    async fn unlocked<T, F>(&self, call: impl Fn(Arc<oo7::Keyring>) -> F) -> Result<T, SecretError>
+    where
+        F: Future<Output = Result<T, oo7::Error>>,
+    {
+        let keyring = self.keyring.lock().await.clone();
+        let error = match attempt(&keyring, &call).await {
+            Err(error @ SecretError::Lost(_)) => error,
+            result => return result,
+        };
+        match self.reopen(&keyring).await {
+            Ok(keyring) => attempt(&keyring, &call).await,
+            Err(reopening) => {
+                tracing::warn!(error = %reopening, "the keyring couldn't be opened again");
+                Err(error)
+            }
         }
-        Ok(())
+    }
+
+    /// A new session in place of `lost`, or the one another call has put there meanwhile.
+    async fn reopen(&self, lost: &Arc<oo7::Keyring>) -> Result<Arc<oo7::Keyring>, SecretError> {
+        let mut held = self.keyring.lock().await;
+        if Arc::ptr_eq(&held, lost) {
+            *held = connect().await?;
+            tracing::info!("the keyring's session was lost; opened it again");
+        }
+        Ok(held.clone())
     }
 
     fn attributes<'a>(&'a self, account: &'a str, kind: SecretKind) -> [(&'a str, &'a str); 3] {
@@ -153,55 +177,80 @@ impl SecretStore for KeyringStore {
         label: &str,
         secret: &[u8],
     ) -> Result<(), SecretError> {
-        self.ensure_unlocked().await?;
-        self.keyring
-            .create_item(
-                label,
-                &self.attributes(account, kind),
-                oo7::Secret::blob(secret),
-                true,
-            )
-            .await
-            .map_err(keyring_error)
+        let attributes = &self.attributes(account, kind);
+        self.unlocked(|keyring| async move {
+            keyring
+                .create_item(label, attributes, oo7::Secret::blob(secret), true)
+                .await
+        })
+        .await
     }
 
     async fn read(&self, account: &str, kind: SecretKind) -> Result<Option<Secret>, SecretError> {
-        self.ensure_unlocked().await?;
-        let items = self
-            .keyring
-            .search_items(&self.attributes(account, kind))
-            .await
-            .map_err(keyring_error)?;
-        let Some(item) = items.first() else {
-            return Ok(None);
-        };
-        let secret = item.secret().await.map_err(keyring_error)?;
-        Ok(Some(Zeroizing::new(secret.as_bytes().to_vec())))
+        let attributes = &self.attributes(account, kind);
+        self.unlocked(|keyring| async move {
+            let items = keyring.search_items(attributes).await?;
+            let Some(item) = items.first() else {
+                return Ok(None);
+            };
+            let secret = item.secret().await?;
+            Ok(Some(Zeroizing::new(secret.as_bytes().to_vec())))
+        })
+        .await
     }
 
     async fn delete(&self, account: &str, kind: SecretKind) -> Result<(), SecretError> {
-        self.ensure_unlocked().await?;
-        self.keyring
-            .delete(&self.attributes(account, kind))
+        let attributes = &self.attributes(account, kind);
+        self.unlocked(|keyring| async move { keyring.delete(attributes).await })
             .await
-            .map_err(keyring_error)
     }
 
     async fn delete_account(&self, account: &str) -> Result<(), SecretError> {
-        self.ensure_unlocked().await?;
-        let attributes = [
+        let attributes = &[
             ("application", self.application.as_str()),
             ("account", account),
         ];
-        self.keyring
-            .delete(&attributes)
+        self.unlocked(|keyring| async move { keyring.delete(attributes).await })
             .await
-            .map_err(keyring_error)
     }
 }
 
+async fn connect() -> Result<Arc<oo7::Keyring>, SecretError> {
+    tokio::time::timeout(OPEN_TIMEOUT, oo7::Keyring::new())
+        .await
+        .map_err(|_| SecretError::Timeout(OPEN_TIMEOUT))?
+        .map(Arc::new)
+        .map_err(keyring_error)
+}
+
+async fn attempt<T, F>(
+    keyring: &Arc<oo7::Keyring>,
+    call: &impl Fn(Arc<oo7::Keyring>) -> F,
+) -> Result<T, SecretError>
+where
+    F: Future<Output = Result<T, oo7::Error>>,
+{
+    if keyring.is_locked().await.map_err(keyring_error)? {
+        keyring
+            .unlock()
+            .await
+            .map_err(|error| match keyring_error(error) {
+                lost @ SecretError::Lost(_) => lost,
+                _ => SecretError::Locked,
+            })?;
+    }
+    call(keyring.clone()).await.map_err(keyring_error)
+}
+
+/// A daemon that has gone or restarted shows in many ways, depending on the call and on who
+/// answers it, so every Secret Service error counts as a lost session except the user's own no.
 fn keyring_error(error: oo7::Error) -> SecretError {
-    SecretError::Keyring(error.to_string())
+    match error {
+        oo7::Error::DBus(ref failure) if !matches!(failure, oo7::dbus::Error::Dismissed) => {
+            SecretError::Lost(error.to_string())
+        }
+        _ => SecretError::Keyring(error.to_string()),
+    }
 }
 
 /// The keyring when one answers, otherwise memory for the session. The app shows a banner when

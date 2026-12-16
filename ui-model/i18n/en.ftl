@@ -1134,6 +1134,7 @@ reader-download-offline = This message couldn't be downloaded: the mail server c
 reader-download-sign-in = This message couldn't be downloaded: the account needs you to sign in again.
 reader-download-gone = This message is no longer on the server.
 reader-download-store = This message couldn't be saved on this computer.
+reader-download-keyring = This message couldn't be downloaded: Sealwax couldn't read the account's password or sign-in from your keyring. If the keyring is locked, unlock it and try again.
 reader-download-other = This message couldn't be downloaded.
 
 # Why the bytes of a message or an attachment aren't there. Each is a fragment that follows "…: " in other messages, in lower case; where the sentence needs a capital, the program capitalizes its first letter.
@@ -1141,6 +1142,7 @@ reader-reason-offline = the mail server can't be reached
 reader-reason-sign-in = the account needs you to sign in again
 reader-reason-gone = the message is no longer on the server
 reader-reason-store = it couldn't be read on this computer
+reader-reason-keyring = the account's password or sign-in couldn't be read from your keyring
 reader-reason-download = it couldn't be downloaded
 reader-reason-not-downloaded = the message hasn't been downloaded yet
 reader-reason-unreadable = it couldn't be read from the message
@@ -2352,6 +2354,8 @@ setup-signin-no-tls = { $server } offered no secure connection, and Sealwax neve
 setup-signin-cert = { $server } showed a certificate Sealwax can't verify. A network that inspects secure connections can cause this: try another network, then sign in again.
 setup-signin-failed-title = The sign-in didn't work
 setup-signin-failed = { $server } reported a problem Sealwax doesn't recognise. Sign in again, or try later.
+setup-signin-keyring-title = Couldn't save the sign-in
+setup-signin-keyring = The keyring refused it. Make sure a Secret Service such as gnome-keyring is running, then sign in again.
 
 # The Microsoft account signed in with isn't the address typed: a choice of which to send from.
 setup-identity-title = Not the address you typed

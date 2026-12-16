@@ -66,6 +66,7 @@ impl Failure {
             Failure::Download(BodyError::NeedsSignIn) => tr!("reader-reason-sign-in"),
             Failure::Download(BodyError::Gone) => tr!("reader-reason-gone"),
             Failure::Download(BodyError::Store) => tr!("reader-reason-store"),
+            Failure::Download(BodyError::Keyring) => tr!("reader-reason-keyring"),
             Failure::Download(BodyError::Other) => tr!("reader-reason-download"),
             Failure::NotDownloaded => tr!("reader-reason-not-downloaded"),
             Failure::Unreadable => tr!("reader-reason-unreadable"),

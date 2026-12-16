@@ -825,6 +825,7 @@ reader-download-offline = 无法下载此邮件，因为连接不上邮件服务
 reader-download-sign-in = 无法下载此邮件，请重新登录账户。
 reader-download-gone = 服务器上已没有此邮件。
 reader-download-store = 无法将此邮件保存到本机。
+reader-download-keyring = 无法下载此邮件，因为 Sealwax 无法从密钥环读取账户的密码或登录凭据。如果密钥环已锁定，请解锁后重试。
 reader-download-other = 无法下载此邮件。
 
 # 缺少邮件或附件数据的原因，用作其他消息的句子片段。
@@ -832,6 +833,7 @@ reader-reason-offline = 无法连接邮件服务器
 reader-reason-sign-in = 账户需要重新登录
 reader-reason-gone = 服务器上已没有此邮件
 reader-reason-store = 无法从本机读取数据
+reader-reason-keyring = 无法从密钥环读取账户的密码或登录凭据
 reader-reason-download = 下载失败
 reader-reason-not-downloaded = 邮件尚未下载
 reader-reason-unreadable = 无法从邮件中读取数据
@@ -1947,6 +1949,8 @@ setup-signin-no-tls = { $server } 未提供安全连接。Sealwax 只会通过�
 setup-signin-cert = Sealwax 无法验证 { $server } 提供的证书。这可能由网络检查加密连接引起。请换一个网络后重新登录。
 setup-signin-failed-title = 登录失败
 setup-signin-failed = { $server } 返回了 Sealwax 无法识别的错误。请重新登录，或稍后再试。
+setup-signin-keyring-title = 无法保存登录凭据
+setup-signin-keyring = 密钥环拒绝保存登录凭据。请确认 gnome-keyring 等 Secret Service 服务正在运行，然后重新登录。
 
 # The Microsoft account signed in with isn't the address typed: a choice of which to send from.
 setup-identity-title = 登录地址与输入的地址不同

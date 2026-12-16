@@ -496,6 +496,8 @@ pub enum LoginFailure {
     /// The mailbox is in use by another session, or the server wants a pause between logins
     /// (POP3's `[IN-USE]`, `[LOGIN-DELAY]`, `[SYS/TEMP]`; M8).
     Busy,
+    /// The keyring didn't give or take the account's secret, so no server was asked.
+    Keyring,
     /// Anything else the server or the connection did.
     Other,
 }

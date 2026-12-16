@@ -253,6 +253,7 @@ impl SyncStatus {
             | LoginFailure::Timeout
             | LoginFailure::NoUidl
             | LoginFailure::Busy
+            | LoginFailure::Keyring
             | LoginFailure::Other => SyncStatus::Offline(failure),
         }
     }

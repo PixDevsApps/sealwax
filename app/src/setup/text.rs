@@ -155,6 +155,7 @@ pub(crate) fn login_failure(error: &LoginError, context: &Context) -> Notice {
         LoginFailure::Busy => {
             Notice::problem(tr!("setup-busy-title"), tr!("setup-busy", server = server))
         }
+        LoginFailure::Keyring => Notice::problem(tr!("setup-keyring-title"), tr!("setup-keyring")),
         // RFC 2449's IN-USE: a POP3 mailbox takes one session at a time.
         LoginFailure::Other if error.protocol == Protocol::Pop3 => Notice::problem(
             tr!("setup-refused-title"),
@@ -220,6 +221,10 @@ pub(crate) fn sign_in_failure(error: &LoginError, provider: Option<&str>) -> Not
         LoginFailure::Certificate => Notice::problem(
             tr!("setup-cert-title"),
             tr!("setup-signin-cert", server = server),
+        ),
+        LoginFailure::Keyring => Notice::problem(
+            tr!("setup-signin-keyring-title"),
+            tr!("setup-signin-keyring"),
         ),
         LoginFailure::Other | LoginFailure::NoUidl | LoginFailure::Busy => Notice::problem(
             tr!("setup-signin-failed-title"),
@@ -325,7 +330,8 @@ pub(crate) fn password_again_failure(error: &LoginError, context: &Context) -> N
         | LoginFailure::ServerNotMicrosoft
         | LoginFailure::Timeout
         | LoginFailure::NoUidl
-        | LoginFailure::Busy => login_failure(error, context),
+        | LoginFailure::Busy
+        | LoginFailure::Keyring => login_failure(error, context),
     }
 }
 
@@ -521,7 +527,7 @@ mod tests {
         }
     }
 
-    const FAILURES: [LoginFailure; 13] = [
+    const FAILURES: [LoginFailure; 14] = [
         LoginFailure::WrongPassword,
         LoginFailure::AppPasswordRequired,
         LoginFailure::ImapDisabled,
@@ -534,6 +540,7 @@ mod tests {
         LoginFailure::Timeout,
         LoginFailure::NoUidl,
         LoginFailure::Busy,
+        LoginFailure::Keyring,
         LoginFailure::Other,
     ];
 
@@ -632,10 +639,12 @@ mod tests {
                 "{failure:?}: {}",
                 notice.body
             );
-            // An app password is the account's, not the server's.
+            // An app password is the account's and the keyring is the computer's, not the server's.
             assert!(
-                failure == LoginFailure::AppPasswordRequired
-                    || notice.body.contains("POP3")
+                matches!(
+                    failure,
+                    LoginFailure::AppPasswordRequired | LoginFailure::Keyring
+                ) || notice.body.contains("POP3")
                     || notice.body.contains("pop.example.test"),
                 "{failure:?}: {}",
                 notice.body

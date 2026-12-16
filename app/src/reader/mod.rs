@@ -894,6 +894,7 @@ fn download_failure(error: BodyError) -> String {
         BodyError::NeedsSignIn => tr!("reader-download-sign-in"),
         BodyError::Gone => tr!("reader-download-gone"),
         BodyError::Store => tr!("reader-download-store"),
+        BodyError::Keyring => tr!("reader-download-keyring"),
         BodyError::Other => tr!("reader-download-other"),
     }
 }

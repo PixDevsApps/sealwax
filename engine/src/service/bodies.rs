@@ -554,6 +554,7 @@ fn fail_all(shared: &Shared, account: AccountId, error: BodyError) {
 fn login_error(failure: LoginFailure) -> BodyError {
     match SyncStatus::from_failure(failure) {
         SyncStatus::NeedsSignIn(_) => BodyError::NeedsSignIn,
+        SyncStatus::Offline(LoginFailure::Keyring) => BodyError::Keyring,
         SyncStatus::Offline(LoginFailure::Other) => BodyError::Other,
         _ => BodyError::Offline,
     }
@@ -835,6 +836,18 @@ pub(super) fn set_storage(shared: &Arc<Shared>, storage: Storage) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_reader_hears_why_a_login_failed() {
+        for (failure, error) in [
+            (LoginFailure::OAuthRequired, BodyError::NeedsSignIn),
+            (LoginFailure::Unreachable, BodyError::Offline),
+            (LoginFailure::Keyring, BodyError::Keyring),
+            (LoginFailure::Other, BodyError::Other),
+        ] {
+            assert_eq!(login_error(failure), error, "{failure:?}");
+        }
+    }
 
     fn target(message: i64, folder: i64) -> BodyTarget {
         BodyTarget {

@@ -99,7 +99,7 @@ impl AccessTokens {
             .await
             .map_err(|error| {
                 tracing::warn!(%error, "the refresh token couldn't be read");
-                LoginFailure::Other
+                LoginFailure::Keyring
             })?
             .ok_or(LoginFailure::OAuthRequired)?;
         let stored = std::str::from_utf8(&stored).map_err(|_| LoginFailure::OAuthRequired)?;
