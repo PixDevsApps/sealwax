@@ -844,3 +844,64 @@ async fn an_original_cut_mid_literal_is_a_lost_connection() {
         .unwrap_err();
     assert!(error.is_connection(), "{error}");
 }
+
+#[tokio::test]
+async fn what_the_server_answers_with_nil_is_missing_and_not_empty() {
+    let scratch = Scratch::new();
+    let targets = scratch.headers(&[(5, 300), (9, 12_400_000)]);
+    let ca = test_ca();
+    let config = ca.server.clone();
+    let (listener, port) = bind().await;
+    let server = tokio::spawn(async move {
+        let mut peer = logged_in(&listener, config).await;
+        examined(&mut peer, UIDVALIDITY).await;
+        let tag = peer.expect("UID FETCH 5 (UID BODY.PEEK[])").await;
+        peer.send(&format!(
+            "* 1 FETCH (UID 5 BODY[] NIL)\r\n{tag} OK done\r\n"
+        ))
+        .await;
+        for body in ["NIL", "{0}\r\n"] {
+            examined(&mut peer, UIDVALIDITY).await;
+            let tag = peer
+                .expect("UID FETCH 9 (UID BODY.PEEK[2.MIME] BODY.PEEK[2])")
+                .await;
+            let mime = literal("BODY[2.MIME]", "Content-Type: application/pdf\r\n\r\n");
+            peer.send(&format!(
+                "* 2 FETCH (UID 9 {mime} BODY[2] {body})\r\n{tag} OK done\r\n"
+            ))
+            .await;
+        }
+        peer.drain().await
+    });
+    let folder = scratch.folder_sync();
+    let mut conn = client(port, &ca.trust).await;
+    let mut answers: Answers = Vec::new();
+    fetch_bodies(
+        &mut conn,
+        scratch.sink(),
+        &folder,
+        &targets[..1],
+        &HashSet::new(),
+        0,
+        |id, result| answers.push((id, result)),
+    )
+    .await
+    .unwrap();
+    assert_eq!(answers, [(targets[0].message, Err(BodyError::Other))]);
+    assert_eq!(scratch.target(targets[0].message).blob, None);
+    let source = PartSource {
+        message: targets[1].message,
+        folder: folder.folder,
+        uid: 9,
+        section: "2".into(),
+        mime_type: "application/pdf".into(),
+    };
+    assert_eq!(
+        fetch_part(&mut conn, &folder, &source).await.unwrap(),
+        Err(BodyError::Other)
+    );
+    let empty = fetch_part(&mut conn, &folder, &source).await.unwrap();
+    assert_eq!(empty.unwrap().data, b"");
+    drop(conn);
+    assert_read_only(&server.await.unwrap());
+}

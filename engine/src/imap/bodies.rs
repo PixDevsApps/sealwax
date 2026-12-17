@@ -393,6 +393,16 @@ struct Fetched {
     whole: Option<Vec<u8>>,
     sections: HashMap<String, Vec<u8>>,
     structure: Option<Node>,
+    /// The server answered something asked for with NIL: it has the message, but not that.
+    withheld: bool,
+}
+
+/// Why a message's answer holds less than was asked for.
+fn lacking(found: Option<&Fetched>) -> BodyError {
+    match found {
+        Some(found) if found.withheld => BodyError::Other,
+        _ => BodyError::Gone,
+    }
 }
 
 /// Runs a UID FETCH and collects, per wanted UID, the bodies and structures it returned.
@@ -429,16 +439,19 @@ async fn uid_fetch(
                     AttributeValue::BodyStructure(body) => {
                         entry.structure = Some(Node::from_structure(body));
                     }
+                    AttributeValue::BodySection { data: None, .. } => entry.withheld = true,
                     AttributeValue::BodySection {
                         section: None,
-                        data,
+                        data: Some(data),
                         ..
-                    } => entry.whole = Some(data.as_deref().unwrap_or_default().to_vec()),
-                    AttributeValue::BodySection { section, data, .. } => {
+                    } => entry.whole = Some(data.to_vec()),
+                    AttributeValue::BodySection {
+                        section,
+                        data: Some(data),
+                        ..
+                    } => {
                         if let Some(name) = section_name(section) {
-                            entry
-                                .sections
-                                .insert(name, data.as_deref().unwrap_or_default().to_vec());
+                            entry.sections.insert(name, data.to_vec());
                         }
                     }
                     _ => {}
@@ -499,9 +512,10 @@ async fn fetch_whole(
     used: i64,
 ) -> Result<Result<(), BodyError>, BodyFetchError> {
     let mut fetched = uid_fetch(conn, &[target.uid], "UID BODY.PEEK[]").await?;
-    match fetched.remove(&target.uid).and_then(|found| found.whole) {
+    let mut found = fetched.remove(&target.uid);
+    match found.as_mut().and_then(|found| found.whole.take()) {
         Some(raw) => keep(sink, target, raw, None, used).await,
-        None => Ok(Err(BodyError::Gone)),
+        None => Ok(Err(lacking(found.as_ref()))),
     }
 }
 
@@ -555,9 +569,10 @@ pub async fn fetch_bodies(
         let uids: Vec<u32> = chunk.iter().map(|target| target.uid).collect();
         let mut fetched = uid_fetch(conn, &uids, "UID BODY.PEEK[]").await?;
         for target in chunk {
-            let answer = match fetched.remove(&target.uid).and_then(|found| found.whole) {
+            let mut found = fetched.remove(&target.uid);
+            let answer = match found.as_mut().and_then(|found| found.whole.take()) {
                 Some(raw) => keep(sink, target, raw, None, used).await?,
-                None => Err(BodyError::Gone),
+                None => Err(lacking(found.as_ref())),
             };
             stored += u32::from(answer.is_ok());
             done(target.message, answer);
@@ -592,7 +607,7 @@ pub async fn fetch_bodies(
                         let raw = rebuild(&root, &found.sections);
                         keep(sink, target, raw, Some(root), used).await?
                     }
-                    _ => Err(BodyError::Gone),
+                    found => Err(lacking(found.as_ref())),
                 }
             }
             Some((Plan::Whole, _)) | None => fetch_whole(conn, sink, target, used).await?,
@@ -612,7 +627,7 @@ pub async fn fetch_bodies(
 
 /// Fetches one attachment of a message stored as its text parts, by the section the store
 /// recorded (see [`Store::part_source`]), and decodes it; nothing is stored. `Gone` when the
-/// server no longer has the message.
+/// server no longer has the message, `Other` when it has the message but doesn't give the part.
 pub async fn fetch_part(
     conn: &mut Connection,
     folder: &FolderSync,
@@ -636,7 +651,7 @@ pub async fn fetch_part(
         found.sections.remove(&header),
         found.sections.remove(&source.section),
     ) else {
-        return Ok(Err(BodyError::Gone));
+        return Ok(Err(lacking(Some(&found))));
     };
     let mut raw = with_blank_line(header);
     raw.extend_from_slice(&body);
@@ -660,10 +675,9 @@ pub async fn fetch_original(
         return Ok(Err(BodyError::Gone));
     }
     let mut fetched = uid_fetch(conn, &[uid], "UID BODY.PEEK[]").await?;
-    Ok(fetched
-        .remove(&uid)
-        .and_then(|found| found.whole)
-        .ok_or(BodyError::Gone))
+    let mut found = fetched.remove(&uid);
+    let whole = found.as_mut().and_then(|found| found.whole.take());
+    Ok(whole.ok_or_else(|| lacking(found.as_ref())))
 }
 
 /// Fetches the headers of the messages at `uids` of `folder` (`BODY.PEEK[HEADER]`, for rules
