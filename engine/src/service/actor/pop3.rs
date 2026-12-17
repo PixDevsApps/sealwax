@@ -23,7 +23,7 @@ use super::{
     Control, Handle, Interrupt, Jitter, Signal, Status, backoff_delay, discard, halts, interrupted,
     race, spawn_supervised,
 };
-use crate::api::{Event, OlderScope, OlderState, SyncStatus};
+use crate::api::{Event, OlderScope, OlderState, SentCopyProblem, SyncStatus};
 use crate::imap::Progress;
 use crate::pop3::{self, Busy, Credentials, Expire, Listing, Mailbox, Pop3Error};
 use crate::service::{Shared, password, tls};
@@ -996,7 +996,9 @@ impl Outbox {
     /// and its record files it again into a folder that holds those bytes already: nothing.
     async fn file(&mut self, copy: DueSentCopy) {
         let Some(folder) = copy.folder.as_ref().map(|folder| folder.folder) else {
-            self.copy_done(&copy, SentCopyDone::GaveUp).await;
+            self.submission
+                .copy_stuck(copy.draft, SentCopyProblem::NoFolder)
+                .await;
             return;
         };
         let blobs = self.shared.blobs.clone();
@@ -1024,23 +1026,22 @@ impl Outbox {
                     account = self.account.0,
                     "a Sent copy's bytes couldn't be read"
                 );
-                self.copy_done(&copy, SentCopyDone::GaveUp).await;
+                self.submission
+                    .copy_stuck(copy.draft, SentCopyProblem::Unreadable)
+                    .await;
                 return;
             }
         };
         match self.shared.store.ingest(messages).recv().await {
-            Ok(_) => self.copy_done(&copy, SentCopyDone::Filed).await,
+            Ok(_) => {
+                self.submission
+                    .copy_done(copy.draft, SentCopyDone::Filed)
+                    .await;
+            }
             Err(error) => {
                 tracing::warn!(account = self.account.0, %error, "a Sent copy couldn't be filed");
                 let retry = self.shared.sync.backoff_min.max(Duration::from_secs(1));
-                let retry_at = unix_ms() + retry.as_millis() as i64;
-                let _ = self
-                    .shared
-                    .store
-                    .sent_copy_failed(copy.draft, retry_at)
-                    .recv()
-                    .await;
-                self.submission.retry_by(Instant::now() + retry);
+                self.submission.copy_waits(copy.draft, retry).await;
             }
         }
     }
@@ -1149,22 +1150,6 @@ impl Outbox {
         if let Failure::Transient { .. } = failure {
             let retry = Instant::now() + self.shared.sync.backoff_max;
             self.next_drafts = Some(self.next_drafts.map_or(retry, |next| next.min(retry)));
-        }
-    }
-
-    async fn copy_done(&mut self, copy: &DueSentCopy, done: SentCopyDone) {
-        tracing::debug!(account = self.account.0, ?done, "Sent copy done");
-        match self
-            .shared
-            .store
-            .sent_copy_done(copy.draft, done)
-            .recv()
-            .await
-        {
-            Ok(recorded) => discard(&self.shared, recorded.orphaned_blobs).await,
-            Err(error) => {
-                tracing::warn!(account = self.account.0, %error, "a Sent copy couldn't be recorded");
-            }
         }
     }
 }

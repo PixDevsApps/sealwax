@@ -368,6 +368,16 @@ pub enum Event {
         draft: DraftId,
         reason: UncertainReason,
     },
+    /// `draft` was sent, but its copy can't be put in the Sent folder, and trying again soon
+    /// won't help. The outbox keeps the message, the only copy there may be, and the account
+    /// tries again now and then; each attempt that fails says so again. The user may have it
+    /// tried at once (`Store::sent_copy_failed` with now, then [`Command::OutboxQueued`]) or
+    /// give it up (`Store::sent_copy_done` with `Discarded`).
+    SentCopyWaiting {
+        account: AccountId,
+        draft: DraftId,
+        problem: SentCopyProblem,
+    },
     /// Mail that arrived in `folder` after its first sync, above the UIDNEXT the store held,
     /// sent once the rows are committed (ML-083). Never for a first sync, older mail loaded
     /// below the floor, or a message Sealwax's own op moved there. Any folder and any flags:
@@ -563,6 +573,19 @@ pub enum UncertainReason {
     /// The server replied, but its reply couldn't be read (such as one longer than lettre's
     /// 100,000 bytes, or a reply out of step), so whether it took the message is unknown.
     UnreadableReply,
+}
+
+/// Why a sent message's copy isn't in the Sent folder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SentCopyProblem {
+    /// The account has no Sent folder.
+    NoFolder,
+    /// The mailbox is full.
+    QuotaFull,
+    /// The server refuses the copy.
+    Refused,
+    /// The message's bytes can't be read on this computer.
+    Unreadable,
 }
 
 /// Recipient addresses are the user's data: `Debug` prints only how many.

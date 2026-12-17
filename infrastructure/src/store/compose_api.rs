@@ -172,6 +172,8 @@ pub struct OutboxEntry {
     /// It is uncertain because it came from a backup ([`StoredDraft::restored`]), not because
     /// its send was cut off.
     pub restored: bool,
+    /// The message as it is kept for the Sent folder, once its send has started.
+    pub sent_copy: Option<BlobKey>,
 }
 
 impl std::fmt::Debug for OutboxEntry {
@@ -184,6 +186,7 @@ impl std::fmt::Debug for OutboxEntry {
             .field("attempts", &self.attempts)
             .field("started", &self.started)
             .field("restored", &self.restored)
+            .field("sent_copy", &self.sent_copy.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -319,8 +322,8 @@ pub enum SentCopyDone {
     Appended { uid: Option<u32> },
     /// The server saves its own copy of what it sends: none is appended.
     ServerSaves,
-    /// Refused for good (no Sent folder, the server refuses it): the message stays sent.
-    GaveUp,
+    /// The user doesn't want it kept: it couldn't be stored, and the app asked.
+    Discarded,
     /// Filed into the account's local Sent folder (a POP3 account, M8).
     Filed,
 }
@@ -621,13 +624,15 @@ impl Store {
         })
     }
 
-    /// The Sent copy is done (or skipped, or given up): the entry leaves the outbox, the draft
-    /// is gone, and the reply lists the blobs nothing references any more.
+    /// The Sent copy is done (or skipped, or discarded at the user's word): the entry leaves the
+    /// outbox, the draft is gone, and the reply lists the blobs nothing references any more.
+    /// The message may be the only copy there is, so a copy that can't be stored is
+    /// [`Store::sent_copy_failed`], never this.
     pub fn sent_copy_done(&self, draft: DraftId, done: SentCopyDone) -> Reply<SendRecorded> {
         self.write(|reply| WriteJob::Compose(ComposeJob::CopyDone { draft, done, reply }))
     }
 
-    /// A Sent copy's APPEND failed transiently: tried again from `retry_at`, looking above the
+    /// A Sent copy couldn't be stored: kept, and tried again from `retry_at`, looking above the
     /// recorded mark first.
     pub fn sent_copy_failed(&self, draft: DraftId, retry_at: i64) -> Reply<SendRecorded> {
         self.write(|reply| {

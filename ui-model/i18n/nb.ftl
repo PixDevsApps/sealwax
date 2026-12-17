@@ -701,6 +701,7 @@ banner-sending-off-body = Microsoft 365 har slått av SMTP AUTH, som e-postprogr
 banner-quota-title = Postboksen til { $name } er full
 banner-quota-body = Tjeneren har ikke plass til mer e-post: nye meldinger kan sprette tilbake, og endringer kan ikke lagres. Slett e-post du ikke trenger, eller be leverandøren din om mer plass.
 banner-uncertain-title = En melding kan ha blitt sendt
+banner-sent-copy-title = En sendt melding er ikke i Sendt-mappen
 banner-offline-title = Du er frakoblet
 banner-offline-body = Sealwax viser e-posten den har, og synkroniserer igjen når nettverket er tilbake.
 banner-offline-waiting-body = Sealwax viser e-posten den har, beholder endringene dine og sender dem når nettverket er tilbake.
@@ -1344,6 +1345,22 @@ outbox-described-when = { $subject } ({ $when })
 outbox-when-today = i dag kl. { $clock }
 outbox-when-yesterday = i går kl. { $clock }
 outbox-when-day = { $day } kl. { $clock }
+
+## En sendt melding uten kopi i Sendt-mappen (banner og dialog)
+
+outbox-copy-no-folder = { $what } ble sendt, men kontoen har ingen Sendt-mappe å ha en kopi i.
+outbox-copy-quota = { $what } ble sendt, men postboksen er for full til en kopi.
+outbox-copy-refused = { $what } ble sendt, men tjeneren tar ikke imot en kopi.
+outbox-copy-unreadable = { $what } ble sendt, men kopien på denne datamaskinen kan ikke leses.
+outbox-copy-banner = { $cause } Sealwax fortsetter å prøve.
+outbox-copy-heading = Hva med denne sendte meldingen?
+outbox-copy-body =
+    { $cause } Mottakerne merker ikke noe til dette. Sealwax beholder meldingen og prøver igjen hver halvtime.
+
+    Prøv igjen gjør det nå. Lagre til fil … legger en kopi der du velger. Ikke behold sletter meldingen fra denne datamaskinen, og det finnes kanskje ingen annen kopi.
+outbox-copy-try-again = Prøv igjen
+outbox-copy-save = Lagre til fil …
+outbox-copy-discard = Ikke behold
 
 ## Rules: a rule in one line, and the toasts and banner words of Apply Rules, Always Junk and Never Junk (app/src/rules/text.rs)
 

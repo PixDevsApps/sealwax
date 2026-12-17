@@ -446,25 +446,12 @@ impl AppState {
                 })
             })
             .collect();
-        let now = outbox::now();
-        let uncertain: Vec<_> = outbox::uncertain()
-            .into_iter()
-            .map(|send| {
-                let name = known
-                    .iter()
-                    .find(|known| known.id == send.account)
-                    .map(|known| known.name.as_str())
-                    .unwrap_or_default();
-                let what = outbox::described(&send.subject, name, send.started, &now);
-                (what, send.cause)
-            })
-            .collect();
         let mut queue = status::queue(
             &accounts,
             self.keyring_missing.get() && !self.keyring_dismissed.get(),
             self.network.get(),
             self.pending_ops.get() + outbox::waiting_sends(),
-            &uncertain,
+            outbox::attention(&known),
         );
         crate::rules::add_waiting(self, &mut queue);
         queue
@@ -548,6 +535,7 @@ impl AppState {
             }
             (BannerAction::Retry, _) => self.retry(),
             (BannerAction::Decide, _) => outbox::decide(self),
+            (BannerAction::DecideCopy, _) => outbox::decide_copy(self),
             (BannerAction::OpenRules, _) => crate::rules::open_shown(self),
             (BannerAction::Dismiss, _) => {
                 self.keyring_dismissed.set(true);

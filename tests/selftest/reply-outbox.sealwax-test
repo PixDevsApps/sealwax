@@ -7,6 +7,7 @@
 # its recipients), Open opens its draft and the app sends drafts-changed so its copy goes to
 # the account's Drafts folder now; a send that may have gone out puts the banner up,
 # after the sign-ins and before the full mailboxes, and each of its three answers is recorded;
+# a sent message whose copy the Sent folder doesn't take stays until the user lets it go;
 # the offline banner counts the sends waiting. Every name, address and text is fictional.
 # Run: tools/headless.sh 43 target/debug/sealwax-selftest --self-test tests/selftest/reply-outbox.sealwax-test
 
@@ -146,6 +147,42 @@ setup-respond uncertain-send back-to-draft
 wait-until assert-outbox fifth draft
 wait-until assert-compose-draft fifth
 composer-close
+wait-until assert-setup banner-queue none
+
+# Sent, but the Sent folder doesn't take the copy: the message stays, the banner says why, and
+# Try Again has the account try now. Save to a File…
+# and Later change nothing; Don't Keep It lets it go.
+files-hooks
+outbox-engine sent-copy second quota
+wait-until assert-setup banner-queue sent-copy
+assert-label banner-title "A sent message isn't in your Sent folder"
+assert-text-contains banner-body "“Notes second” from Work (today at "
+assert-text-contains banner-body "was sent, but the mailbox is too full for a copy of it. Sealwax keeps trying."
+engine-expect none but submission-limit,outbox-queued,drafts-changed
+click banner-primary
+wait-until assert-shown sent-copy true
+assert-text-contains sent-copy "there may be no other copy"
+setup-respond sent-copy try-again
+outbox-expect outbox-queued
+wait-until assert-setup banner-queue none
+assert-outbox second sent
+outbox-engine sent-copy second no-folder
+wait-until assert-setup banner-queue sent-copy
+assert-text-contains banner-body "the account has no Sent folder"
+click banner-primary
+wait-until assert-shown sent-copy true
+setup-respond sent-copy save
+wait-until assert-files saved-text "$TMP/files-saved/Notes second.eml" "From the self-test."
+assert-outbox second sent
+click banner-primary
+wait-until assert-shown sent-copy true
+setup-respond sent-copy later
+assert-outbox second sent
+assert-setup banner-queue sent-copy
+click banner-primary
+wait-until assert-shown sent-copy true
+setup-respond sent-copy discard
+wait-until assert-outbox second gone
 wait-until assert-setup banner-queue none
 
 # Offline, the banner counts the send that waits (first, still queued).

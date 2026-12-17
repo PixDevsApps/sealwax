@@ -854,6 +854,7 @@ banner-sending-off-body = Microsoft 365 has SMTP AUTH, which mail apps send with
 banner-quota-title = { $name }'s mailbox is full
 banner-quota-body = The server has no room for more mail: new messages may bounce, and changes can't be saved. Delete mail you don't need, or ask your provider for more space.
 banner-uncertain-title = A message may have been sent
+banner-sent-copy-title = A sent message isn't in your Sent folder
 banner-offline-title = You're offline
 banner-offline-body = Sealwax shows the mail it has and syncs again when the network is back.
 banner-offline-waiting-body = Sealwax shows the mail it has, keeps your changes and sends them when the network is back.
@@ -1684,6 +1685,26 @@ outbox-described-when = { $subject } ({ $when })
 outbox-when-today = today at { $clock }
 outbox-when-yesterday = yesterday at { $clock }
 outbox-when-day = on { $day } at { $clock }
+
+## A sent message whose copy isn't in the Sent folder (banner and dialog)
+
+# { $what } names the message, such as “Quarterly report” from Work (today at 14:32).
+outbox-copy-no-folder = { $what } was sent, but the account has no Sent folder to keep a copy in.
+outbox-copy-quota = { $what } was sent, but the mailbox is too full for a copy of it.
+outbox-copy-refused = { $what } was sent, but the server won't take a copy of it.
+outbox-copy-unreadable = { $what } was sent, but the copy kept on this computer can't be read.
+# { $cause } is one of the sentences above. The banner's text.
+outbox-copy-banner = { $cause } Sealwax keeps trying.
+outbox-copy-heading = What about this sent message?
+# { $cause } is one of the sentences above. The dialog's text; it names the three answer buttons.
+outbox-copy-body =
+    { $cause } Its recipients aren't affected. Sealwax keeps the message and tries again every half hour.
+
+    Try Again does it now. Save to a File… keeps a copy where you choose. Don't Keep It deletes the message from this computer, and there may be no other copy.
+# The dialog's answers, as buttons.
+outbox-copy-try-again = Try Again
+outbox-copy-save = Save to a File…
+outbox-copy-discard = Don't Keep It
 
 ## Rules: a rule in one line, and the toasts and banner words of Apply Rules, Always Junk and Never Junk (app/src/rules/text.rs)
 

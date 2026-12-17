@@ -1449,6 +1449,16 @@ Built on the user's "Start item 5's small 1.0.x fixes, one commit each, as PLAN.
 
 **Consequence:** lettre is updated by `cargo update` again. Sealwax's patches are now only imap-proto's and async-imap's.
 
+### ADR-015 amendment — a Sent copy is never given up (2026-12-17)
+
+**Status:** accepted with the audit of 1.8.1 (the user's word, 2026-12-17: fix its findings).
+
+**Context:** a Sent copy was given up after five attempts, on a refusal, without a Sent folder or with unreadable bytes, and giving up deleted the message: with a full mailbox the sender's only copy was gone about half a minute after "Message sent", with one log line to say so.
+
+**Decision:** the outbox lets a sent message go only when its copy is stored (`Appended`, `Filed`), the server keeps its own (`ServerSaves`) or the user says so (`Discarded`; `GaveUp` is gone). A copy the server or the account won't take (a full mailbox, a refusal, five answers without a reason, no Sent folder, unreadable bytes) is kept and tried again every half hour, and each failure sends `Event::SentCopyWaiting` with why; lost connections back off as before and say nothing. The app holds the reason for the session, as for an uncertain send, and shows a banner after the uncertain sends: Choose… offers Try Again (the copy due now, then `OutboxQueued`), Save to a File… (the bytes as `.eml`), Don't Keep It and Later. `OutboxEntry` carries the kept bytes' key. POP3's filing into the local Sent folder follows the same rule. No schema change.
+
+**Consequence:** after a restart the banner comes back with the next attempt, up to half an hour later, not at once.
+
 ## ADR-016 — Conversation threading (2026-10-04)
 
 **Status:** Proposed.

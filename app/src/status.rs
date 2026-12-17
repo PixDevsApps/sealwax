@@ -9,7 +9,6 @@
 //! mailbox is full (in the sidebar's order), then offline. Offline is one entry: when the desktop has no network, or when every account's
 //! server is out of reach; a single unreachable account shows only in the sidebar.
 
-use crate::outbox::Cause;
 use crate::setup::Again;
 use crate::setup::form::security_name;
 use crate::window::{AccountStatus, Attention, Window};
@@ -35,16 +34,17 @@ pub struct Waiting {
 
 /// Everything waiting, most important first. `keyring_missing`: the engine fell back to memory
 /// and the banner wasn't dismissed; `network`: the desktop reports a network; `pending`: the
-/// changes and sends waiting for a server, which the offline entry counts; `uncertain`: what
-/// names each send that may have gone out, oldest first, with why.
+/// changes and sends waiting for a server, which the offline entry counts; `sends`: the sends
+/// that need the user, as [`crate::outbox`] orders them.
 pub(crate) fn queue(
     accounts: &[Account<'_>],
     keyring_missing: bool,
     network: bool,
     pending: u32,
-    uncertain: &[(String, Cause)],
+    sends: Vec<Attention>,
 ) -> Vec<Waiting> {
     let mut waiting = Vec::new();
+    let mut sends = sends.into_iter();
     if keyring_missing {
         waiting.push(Waiting {
             attention: Attention::NoKeyring,
@@ -60,11 +60,8 @@ pub(crate) fn queue(
     ];
     for kind in kinds {
         if kind == AccountStatus::QuotaFull {
-            waiting.extend(uncertain.iter().map(|(what, cause)| Waiting {
-                attention: Attention::UncertainSend {
-                    what: what.clone(),
-                    cause: *cause,
-                },
+            waiting.extend(sends.by_ref().map(|attention| Waiting {
+                attention,
                 account: None,
             }));
         }
@@ -173,7 +170,9 @@ fn incoming_name(receive: Receive) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::outbox::Cause;
     use sealwax_domain::account::{Endpoint, OAuthProvider, Security};
+    use sealwax_engine::api::SentCopyProblem;
 
     fn settings(key: &str, auth: AuthMethod) -> AccountSettings {
         let endpoint = |host: &str| Endpoint {
@@ -214,6 +213,7 @@ mod tests {
                     Attention::SendingOff { .. } => "sending",
                     Attention::QuotaFull { .. } => "quota",
                     Attention::UncertainSend { .. } => "uncertain",
+                    Attention::SentCopy { .. } => "sent-copy",
                     Attention::RulesFailed { .. } => "rules",
                     Attention::Offline { network: true, .. } => "offline",
                     Attention::Offline { .. } => "unreachable",
@@ -257,7 +257,7 @@ mod tests {
             })
             .collect();
         assert_eq!(
-            shown(&queue(&accounts, true, false, 0, &[])),
+            shown(&queue(&accounts, true, false, 0, Vec::new())),
             [
                 "keyring",
                 "certificate:per",
@@ -271,12 +271,18 @@ mod tests {
         );
         // Sends that may have gone out: after the sign-ins and the sending turned off, before
         // the full mailboxes.
-        let uncertain = [
-            ("anne".to_owned(), Cause::Unknown),
-            ("ola".to_owned(), Cause::Restored),
+        let sends = vec![
+            Attention::UncertainSend {
+                what: "anne".to_owned(),
+                cause: Cause::Unknown,
+            },
+            Attention::SentCopy {
+                what: "ola".to_owned(),
+                problem: SentCopyProblem::NoFolder,
+            },
         ];
         assert_eq!(
-            shown(&queue(&accounts, false, false, 2, &uncertain)),
+            shown(&queue(&accounts, false, false, 2, sends)),
             [
                 "certificate:per",
                 "sign-in:kari",
@@ -284,13 +290,13 @@ mod tests {
                 "add-again:una",
                 "sending:tor",
                 "uncertain",
-                "uncertain",
+                "sent-copy",
                 "quota:anne",
                 "offline"
             ]
         );
         assert_eq!(
-            shown(&queue(&accounts, false, true, 0, &[])),
+            shown(&queue(&accounts, false, true, 0, Vec::new())),
             [
                 "certificate:per",
                 "sign-in:kari",
@@ -302,7 +308,7 @@ mod tests {
             "one unreachable account shows only in the sidebar"
         );
         assert_eq!(
-            queue(&accounts, false, true, 0, &[])[0].attention,
+            queue(&accounts, false, true, 0, Vec::new())[0].attention,
             Attention::CertificateChanged {
                 name: "per".to_owned(),
                 host: "imap.per.example.test".to_owned(),
@@ -329,20 +335,23 @@ mod tests {
         };
         let offline = accounts([AccountStatus::Offline, AccountStatus::Offline]);
         assert_eq!(
-            shown(&queue(&offline, false, true, 0, &[])),
+            shown(&queue(&offline, false, true, 0, Vec::new())),
             ["unreachable"]
         );
         assert_eq!(
-            queue(&offline, false, true, 0, &[])[0].attention,
+            queue(&offline, false, true, 0, Vec::new())[0].attention,
             Attention::Offline {
                 network: false,
                 accounts: 2,
                 waiting: 0,
             }
         );
-        assert_eq!(shown(&queue(&offline, false, false, 0, &[])), ["offline"]);
         assert_eq!(
-            queue(&offline, false, false, 3, &[])[0].attention,
+            shown(&queue(&offline, false, false, 0, Vec::new())),
+            ["offline"]
+        );
+        assert_eq!(
+            queue(&offline, false, false, 3, Vec::new())[0].attention,
             Attention::Offline {
                 network: true,
                 accounts: 2,
@@ -350,14 +359,17 @@ mod tests {
             }
         );
         let synced = accounts([AccountStatus::Synced, AccountStatus::Syncing]);
-        assert!(queue(&synced, false, true, 0, &[]).is_empty());
-        assert_eq!(shown(&queue(&synced, false, false, 0, &[])), ["offline"]);
-        assert_eq!(shown(&queue(&[], false, false, 0, &[])), ["offline"]);
+        assert!(queue(&synced, false, true, 0, Vec::new()).is_empty());
+        assert_eq!(
+            shown(&queue(&synced, false, false, 0, Vec::new())),
+            ["offline"]
+        );
+        assert_eq!(shown(&queue(&[], false, false, 0, Vec::new())), ["offline"]);
         assert!(
-            queue(&[], false, true, 0, &[]).is_empty(),
+            queue(&[], false, true, 0, Vec::new()).is_empty(),
             "no account, no server"
         );
-        assert_eq!(shown(&queue(&[], true, true, 0, &[])), ["keyring"]);
+        assert_eq!(shown(&queue(&[], true, true, 0, Vec::new())), ["keyring"]);
     }
 
     #[test]

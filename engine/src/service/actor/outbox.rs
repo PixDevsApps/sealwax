@@ -18,7 +18,9 @@
 //! **The Sent copy:** none for servers that save their own (Microsoft's, Gmail's); otherwise a
 //! look for the Message-ID from the mark taken before the send (a server may have saved one),
 //! then APPEND `\Seen` with the folder's mark recorded first, so a retry finds an earlier
-//! attempt's copy instead of making a second.
+//! attempt's copy instead of making a second. The copy kept here may be the only one, so it
+//! is never given up: what the server or the account won't take waits [`SENT_COPY_RETRY`]
+//! between attempts, and `Event::SentCopyWaiting` lets the user decide.
 //!
 //! **Drafts:** each changed draft's copy is appended (`\Draft \Seen`) with the folder's mark
 //! recorded first; the store queues the copy it replaces for deletion. A retry never takes a
@@ -31,7 +33,7 @@ use super::{
     Interrupt, Jitter, Poller, Shared, Signal, Status, SyncConfig, backoff_delay, discard, race,
 };
 use crate::accounts::secret_label;
-use crate::api::{Event, ProtectionError, SendError, SyncStatus, UncertainReason};
+use crate::api::{Event, ProtectionError, SendError, SentCopyProblem, SyncStatus, UncertainReason};
 use crate::imap::Credentials;
 use crate::imap::write::{self, Append, Mark, OpFolder, WriteError, WriteFailure};
 use crate::secrets::{SecretKind, SecretStore};
@@ -50,8 +52,11 @@ use sealwax_infrastructure::store::{
 };
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tokio::sync::watch;
+
+/// Between attempts at a Sent copy the server or the account doesn't take.
+const SENT_COPY_RETRY: Duration = Duration::from_secs(30 * 60);
 
 /// Whether the account's server keeps its own copy of what it sends, so Sealwax appends none:
 /// Outlook.com and Microsoft 365 (and Gmail, for accounts added by hand). Hosts by suffix.
@@ -341,6 +346,9 @@ pub(super) struct Submission {
     /// The Sent folder's mark taken before each send's data went out, until its Sent copy is
     /// done: a server that saves its own copy puts it above.
     pub(super) sent_marks: HashMap<DraftId, Mark>,
+    /// How often the server has answered a Sent copy with a failure that names no reason, this
+    /// session; lost connections don't count.
+    copy_refusals: HashMap<DraftId, u32>,
     /// A send recorded since the actor last looked queued the source's flag in the op queue.
     pub(super) ops_queued: bool,
     /// A send recorded since the actor last looked queued Drafts-folder copies for deletion.
@@ -366,6 +374,7 @@ impl Submission {
             next: None,
             failures: 0,
             sent_marks: HashMap::new(),
+            copy_refusals: HashMap::new(),
             ops_queued: false,
             copies_to_delete: false,
         }
@@ -797,21 +806,73 @@ impl Submission {
     }
 }
 
+impl Submission {
+    /// Keeps a Sent copy that can't be stored now, to try again from `wait` on.
+    pub(super) async fn copy_waits(&mut self, draft: DraftId, wait: Duration) {
+        let retry_at = unix_ms() + wait.as_millis() as i64;
+        let recorded = self
+            .shared
+            .store
+            .sent_copy_failed(draft, retry_at)
+            .recv()
+            .await;
+        if let Err(error) = recorded {
+            tracing::warn!(account = self.account.0, %error, "a failed Sent copy couldn't be recorded");
+        }
+        self.retry_by(Instant::now() + wait);
+    }
+
+    /// Keeps a Sent copy that another attempt won't help soon, and says why.
+    pub(super) async fn copy_stuck(&mut self, draft: DraftId, problem: SentCopyProblem) {
+        tracing::warn!(
+            account = self.account.0,
+            ?problem,
+            "a Sent copy can't be stored; it is kept"
+        );
+        self.copy_waits(draft, SENT_COPY_RETRY).await;
+        self.shared.send(Event::SentCopyWaiting {
+            account: self.account,
+            draft,
+            problem,
+        });
+    }
+
+    /// The Sent copy is stored, or none is needed: the outbox lets the message go.
+    pub(super) async fn copy_done(&mut self, draft: DraftId, done: SentCopyDone) {
+        self.sent_marks.remove(&draft);
+        self.copy_refusals.remove(&draft);
+        tracing::debug!(account = self.account.0, ?done, "Sent copy done");
+        match self.shared.store.sent_copy_done(draft, done).recv().await {
+            Ok(recorded) => discard(&self.shared, recorded.orphaned_blobs).await,
+            Err(error) => {
+                tracing::warn!(account = self.account.0, %error, "a Sent copy couldn't be recorded");
+            }
+        }
+    }
+}
+
 impl Poller {
     /// The Sent copy of a sent message: none where the server saves its own; else found from
     /// the mark taken before the send, or appended `\Seen` with the folder's mark recorded
     /// first.
     async fn sent_copy(&mut self, copy: DueSentCopy, seen: u64) -> Result<(), Interrupt> {
         if server_saves_sent(&self.settings) {
-            self.copy_done(&copy, SentCopyDone::ServerSaves).await;
+            self.outbox
+                .copy_done(copy.draft, SentCopyDone::ServerSaves)
+                .await;
             return Ok(());
         }
         let Some(folder) = copy.folder.clone() else {
-            self.copy_done(&copy, SentCopyDone::GaveUp).await;
+            self.outbox
+                .copy_stuck(copy.draft, SentCopyProblem::NoFolder)
+                .await;
             return Ok(());
         };
-        if copy.attempts >= MAX_ATTEMPTS || copy.message_id.is_empty() {
-            self.copy_done(&copy, SentCopyDone::GaveUp).await;
+        if copy.message_id.is_empty() {
+            // Without one an earlier attempt's copy can't be found.
+            self.outbox
+                .copy_stuck(copy.draft, SentCopyProblem::Unreadable)
+                .await;
             return Ok(());
         }
         let _held = race(&self.signals, seen, self.locks.lock(folder.folder)).await?;
@@ -838,7 +899,9 @@ impl Poller {
                     Ok(found) if !found.uids.is_empty() => {
                         self.used = Instant::now();
                         let uid = found.uids.first().copied();
-                        self.copy_done(&copy, SentCopyDone::Appended { uid }).await;
+                        self.outbox
+                            .copy_done(copy.draft, SentCopyDone::Appended { uid })
+                            .await;
                         return Ok(());
                     }
                     Ok(_) => {}
@@ -881,7 +944,9 @@ impl Poller {
                     account = self.account.0,
                     "a Sent copy's bytes couldn't be read"
                 );
-                self.copy_done(&copy, SentCopyDone::GaveUp).await;
+                self.outbox
+                    .copy_stuck(copy.draft, SentCopyProblem::Unreadable)
+                    .await;
                 return Ok(());
             }
         };
@@ -900,7 +965,8 @@ impl Poller {
         self.used = Instant::now();
         match appended {
             Ok(appended) => {
-                self.copy_done(&copy, SentCopyDone::Appended { uid: appended.uid })
+                self.outbox
+                    .copy_done(copy.draft, SentCopyDone::Appended { uid: appended.uid })
                     .await;
             }
             Err(error) => self.copy_failed(&copy, &error).await,
@@ -908,47 +974,37 @@ impl Poller {
         Ok(())
     }
 
-    async fn copy_done(&mut self, copy: &DueSentCopy, done: SentCopyDone) {
-        self.outbox.sent_marks.remove(&copy.draft);
-        tracing::debug!(account = self.account.0, ?done, "Sent copy done");
-        match self
-            .shared
-            .store
-            .sent_copy_done(copy.draft, done)
-            .recv()
-            .await
-        {
-            Ok(recorded) => discard(&self.shared, recorded.orphaned_blobs).await,
-            Err(error) => {
-                tracing::warn!(account = self.account.0, %error, "a Sent copy couldn't be recorded");
-            }
-        }
-    }
-
     async fn copy_failed(&mut self, copy: &DueSentCopy, error: &WriteError) {
         tracing::info!(account = self.account.0, %error, "a Sent copy failed");
         if error.is_connection() {
             self.lost();
         }
-        if error.failure() == WriteFailure::Refuse {
-            self.copy_done(copy, SentCopyDone::GaveUp).await;
-            return;
+        let refusals = match error.failure() {
+            _ if error.is_connection() => 0,
+            WriteFailure::Retry => {
+                let refusals = self.outbox.copy_refusals.entry(copy.draft).or_default();
+                *refusals += 1;
+                *refusals
+            }
+            WriteFailure::Retarget(_) => 0,
+            WriteFailure::QuotaFull => {
+                let problem = SentCopyProblem::QuotaFull;
+                return self.outbox.copy_stuck(copy.draft, problem).await;
+            }
+            WriteFailure::Refuse => MAX_ATTEMPTS,
+        };
+        if refusals >= MAX_ATTEMPTS {
+            let problem = SentCopyProblem::Refused;
+            return self.outbox.copy_stuck(copy.draft, problem).await;
         }
         let unit = self.jitter.unit();
-        let wait =
-            backoff_delay(self.config(), copy.attempts + 2, unit).max(self.config().backoff_min);
-        let retry_at = unix_ms() + wait.as_millis() as i64;
-        if let Err(error) = self
-            .shared
-            .store
-            .sent_copy_failed(copy.draft, retry_at)
-            .recv()
-            .await
-        {
-            tracing::warn!(account = self.account.0, %error, "a failed Sent copy couldn't be recorded");
-        }
-        let retry = Instant::now() + wait;
-        self.outbox.retry_by(retry);
+        let wait = backoff_delay(
+            self.config(),
+            copy.attempts.max(refusals).saturating_add(2),
+            unit,
+        )
+        .max(self.config().backoff_min);
+        self.outbox.copy_waits(copy.draft, wait).await;
     }
 
     /// The Drafts folder's uploads and deletions that are due.

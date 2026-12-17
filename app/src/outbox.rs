@@ -10,6 +10,9 @@
 //! - **Sent**: a short toast. **Failed for good**: a toast for 10 s, like refused changes, with
 //!   Open (the store kept the draft and why). **May have gone out**: the window's banner, whose
 //!   Choose… asks the user to send it again, file it as sent, or take it back to a draft.
+//! - **Sent, but its copy isn't in the Sent folder**: the outbox holds the message, the
+//!   account keeps trying, and the window's banner lets the user try again at once, save the
+//!   message to a file, or let it go.
 //! - The offline banner's "N waiting" counts the sends waiting in the outbox too.
 //!
 //! The outbox is read off the GTK thread when the store says it changed. Nothing here logs a
@@ -19,14 +22,19 @@ use crate::application::{AppState, SealwaxApplication};
 use crate::composer::{self, ComposeRequest};
 use crate::engine_link::Subscription;
 use crate::triage;
+use crate::window::banner::Attention;
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
 use libadwaita as adw;
 use libadwaita::prelude::*;
 use sealwax_domain::compose::protect::OwnKeyProblem;
-use sealwax_domain::model::{AccountId, BlobKey, DraftId, MessageId};
-use sealwax_engine::api::{Command, Event, ProtectionError, SendError, UncertainReason};
-use sealwax_infrastructure::store::{OutboxEntry, Resolution, SendRecorded, SendState, SendUndone};
+use sealwax_domain::model::{Account, AccountId, BlobKey, DraftId, MessageId};
+use sealwax_engine::api::{
+    Command, Event, ProtectionError, SendError, SentCopyProblem, UncertainReason,
+};
+use sealwax_infrastructure::store::{
+    OutboxEntry, Resolution, SendRecorded, SendState, SendUndone, SentCopyDone, StoreError,
+};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
@@ -57,6 +65,9 @@ struct Outbox {
     /// Why each send that may have gone out is uncertain, as the engine said this session;
     /// one from an earlier session has none.
     reasons: RefCell<HashMap<DraftId, UncertainReason>>,
+    /// Why a sent message's copy isn't in the Sent folder, as the engine last said this
+    /// session.
+    copies: RefCell<HashMap<DraftId, SentCopyProblem>>,
     /// The outbox as last read.
     entries: RefCell<Vec<OutboxEntry>>,
     reading: Cell<bool>,
@@ -102,6 +113,11 @@ pub(crate) fn install(state: &Rc<AppState>) {
                 settle(&state, *draft);
                 read(&state);
             }
+            Event::SentCopyWaiting { draft, problem, .. } => {
+                tracing::info!(draft = draft.0, ?problem, "a Sent copy waits");
+                shared().copies.borrow_mut().insert(*draft, *problem);
+                read(&state);
+            }
             _ => {}
         }
     });
@@ -143,6 +159,8 @@ fn read(state: &Rc<AppState>) {
         outbox.reading.set(false);
         match entries {
             Ok(entries) => {
+                let there = |draft: &DraftId| entries.iter().any(|entry| entry.draft == *draft);
+                outbox.copies.borrow_mut().retain(|draft, _| there(draft));
                 outbox.entries.replace(entries);
             }
             Err(error) => tracing::warn!(%error, "the outbox couldn't be read"),
@@ -211,6 +229,43 @@ pub(crate) fn uncertain() -> Vec<Unconfirmed> {
             started: entry.started,
         })
         .collect()
+}
+
+/// The sent messages whose copy isn't in the Sent folder, and why, oldest first.
+fn uncopied() -> Vec<(OutboxEntry, SentCopyProblem)> {
+    let outbox = shared();
+    let copies = outbox.copies.borrow();
+    outbox
+        .entries
+        .borrow()
+        .iter()
+        .filter(|entry| entry.state == SendState::Sent)
+        .filter_map(|entry| Some((entry.clone(), *copies.get(&entry.draft)?)))
+        .collect()
+}
+
+/// What the banner says of the outbox, each message named with its account in `accounts`:
+/// the sends that may have gone out, then the sent messages without a copy in the Sent folder.
+pub(crate) fn attention(accounts: &[Account]) -> Vec<Attention> {
+    let now = now();
+    let what = |subject: &str, account: AccountId, started: Option<i64>| {
+        let name = accounts.iter().find(|known| known.id == account);
+        let name = name.map(|known| known.name.as_str()).unwrap_or_default();
+        described(subject, name, started, &now)
+    };
+    let uncertain = uncertain()
+        .into_iter()
+        .map(|send| Attention::UncertainSend {
+            what: what(&send.subject, send.account, send.started),
+            cause: send.cause,
+        });
+    let uncopied = uncopied()
+        .into_iter()
+        .map(|(entry, problem)| Attention::SentCopy {
+            what: what(&entry.subject, entry.account, entry.started),
+            problem,
+        });
+    uncertain.chain(uncopied).collect()
 }
 
 /// The outbox as last read, for checks.
@@ -625,6 +680,138 @@ pub(crate) fn decide_text(what: &str, cause: Cause) -> String {
     tr!("outbox-decide-body", cause = uncertain_cause(what, cause))
 }
 
+/// What happened to `what`, a sent message whose copy isn't in the Sent folder.
+fn copy_cause(what: &str, problem: SentCopyProblem) -> String {
+    match problem {
+        SentCopyProblem::NoFolder => tr!("outbox-copy-no-folder", what = what),
+        SentCopyProblem::QuotaFull => tr!("outbox-copy-quota", what = what),
+        SentCopyProblem::Refused => tr!("outbox-copy-refused", what = what),
+        SentCopyProblem::Unreadable => tr!("outbox-copy-unreadable", what = what),
+    }
+}
+
+/// The banner's text for `what`.
+pub(crate) fn copy_banner(what: &str, problem: SentCopyProblem) -> String {
+    tr!("outbox-copy-banner", cause = copy_cause(what, problem))
+}
+
+/// The banner's Choose… for the first sent message whose copy isn't in the Sent folder: try
+/// again now, save it to a file, or let it go.
+pub(crate) fn decide_copy(state: &Rc<AppState>) {
+    let Some((entry, problem)) = uncopied().into_iter().next() else {
+        return;
+    };
+    let Some(window) = state.window() else {
+        return;
+    };
+    let name = state
+        .mailbox()
+        .accounts()
+        .into_iter()
+        .find(|known| known.id == entry.account)
+        .map(|known| known.name)
+        .unwrap_or_default();
+    let what = described(&entry.subject, &name, entry.started, &now());
+    let dialog = adw::AlertDialog::builder()
+        .heading(tr!("outbox-copy-heading"))
+        .body(tr!("outbox-copy-body", cause = copy_cause(&what, problem)))
+        .close_response("later")
+        .default_response("later")
+        .build();
+    dialog.set_widget_name("sent-copy");
+    dialog.add_response("later", &tr!("outbox-decide-later"));
+    dialog.add_response("discard", &tr!("outbox-copy-discard"));
+    dialog.add_response("save", &tr!("outbox-copy-save"));
+    dialog.add_response("try-again", &tr!("outbox-copy-try-again"));
+    dialog.set_response_appearance("discard", adw::ResponseAppearance::Destructive);
+    dialog.set_response_appearance("try-again", adw::ResponseAppearance::Suggested);
+    let weak = Rc::downgrade(state);
+    dialog.connect_response(None, move |_, response| {
+        let Some(state) = weak.upgrade() else {
+            return;
+        };
+        match response {
+            "try-again" => copy_again(&state, &entry),
+            "save" => save_copy(&state, &entry),
+            "discard" => discard_copy(&state, &entry),
+            _ => {}
+        }
+    });
+    dialog.present(Some(window.window()));
+}
+
+/// Has the account try the Sent copy again now.
+fn copy_again(state: &Rc<AppState>, entry: &OutboxEntry) {
+    let (draft, account) = (entry.draft, entry.account);
+    let Some(reply) = state
+        .mailbox()
+        .store()
+        .map(|store| store.sent_copy_failed(draft, now_ms()))
+    else {
+        return;
+    };
+    let weak = Rc::downgrade(state);
+    glib::spawn_future_local(async move {
+        let answer = reply.recv().await;
+        let Some(state) = weak.upgrade() else {
+            return;
+        };
+        match answer {
+            Ok(_) => {
+                // The engine says so if it fails again.
+                shared().copies.borrow_mut().remove(&draft);
+                wake(&state, Command::OutboxQueued { account });
+                read(&state);
+            }
+            Err(error) => not_recorded(&state, &error),
+        }
+    });
+}
+
+/// Saves the sent message to a file; it stays in the outbox.
+fn save_copy(state: &AppState, entry: &OutboxEntry) {
+    let (Some(reader), Some(blobs), Some(key)) =
+        (state.reader(), state.mailbox().blobs(), entry.sent_copy)
+    else {
+        return;
+    };
+    reader.save_bytes(entry.subject.clone(), move || blobs.get(&key));
+}
+
+/// Lets the sent message go, at the user's word.
+fn discard_copy(state: &Rc<AppState>, entry: &OutboxEntry) {
+    let draft = entry.draft;
+    let Some(reply) = state
+        .mailbox()
+        .store()
+        .map(|store| store.sent_copy_done(draft, SentCopyDone::Discarded))
+    else {
+        return;
+    };
+    let weak = Rc::downgrade(state);
+    glib::spawn_future_local(async move {
+        let answer = reply.recv().await;
+        let Some(state) = weak.upgrade() else {
+            return;
+        };
+        match answer {
+            Ok(recorded) => {
+                remove_blobs(&state, recorded.orphaned_blobs);
+                read(&state);
+            }
+            Err(error) => not_recorded(&state, &error),
+        }
+    });
+}
+
+fn not_recorded(state: &AppState, error: &StoreError) {
+    tracing::warn!(%error, "the answer about a send couldn't be recorded");
+    state.show_toast(
+        &toast(&tr!("outbox-record-failed"), Duration::from_secs(4)),
+        false,
+    );
+}
+
 fn resolve(state: &Rc<AppState>, draft: DraftId, account: AccountId, resolution: Resolution) {
     let Some(reply) = state
         .mailbox()
@@ -641,14 +828,7 @@ fn resolve(state: &Rc<AppState>, draft: DraftId, account: AccountId, resolution:
         };
         let recorded: SendRecorded = match answer {
             Ok(recorded) => recorded,
-            Err(error) => {
-                tracing::warn!(%error, "an uncertain send couldn't be resolved");
-                state.show_toast(
-                    &toast(&tr!("outbox-record-failed"), Duration::from_secs(4)),
-                    false,
-                );
-                return;
-            }
+            Err(error) => return not_recorded(&state, &error),
         };
         tracing::info!(
             draft = draft.0,

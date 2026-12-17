@@ -573,18 +573,49 @@ async fn save(inner: Rc<Inner>, id: MessageId, known: Option<Rc<Vec<u8>>>) {
             }
         }
     };
-    match files::write(&file, bytes).await {
+    write(&inner, &file, bytes).await;
+}
+
+/// [`Reader::save_bytes`](super::Reader::save_bytes).
+pub(super) fn save_bytes(
+    reader: &Reader,
+    subject: String,
+    read: impl FnOnce() -> std::io::Result<Vec<u8>> + Send + 'static,
+) {
+    let inner = reader.inner.clone();
+    glib::spawn_future_local(async move {
+        let title = tr!("export-save-title");
+        let Some(file) = files::choose_save(&inner, &title, &eml_file_name(&subject)).await else {
+            return;
+        };
+        match gio::spawn_blocking(read).await {
+            Ok(Ok(bytes)) => write(&inner, &file, bytes).await,
+            Ok(Err(error)) => {
+                tracing::warn!(%error, "a kept message couldn't be read");
+                files::toast(
+                    &inner,
+                    &tr!("export-save-failed", error = error.to_string()),
+                );
+            }
+            Err(_) => tracing::warn!("reading a kept message stopped"),
+        }
+    });
+}
+
+/// Writes the message to `file` and says how it went.
+async fn write(inner: &Inner, file: &gio::File, bytes: Vec<u8>) {
+    match files::write(file, bytes).await {
         Ok(()) => {
             let name = file
                 .basename()
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            files::toast(&inner, &tr!("export-save-done", name = name));
+            files::toast(inner, &tr!("export-save-done", name = name));
         }
         Err(error) => {
             tracing::warn!("reader: a message couldn't be saved");
             files::toast(
-                &inner,
+                inner,
                 &tr!("export-save-failed", error = error.message().to_string()),
             );
         }

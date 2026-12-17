@@ -11,6 +11,7 @@ use crate::outbox::Cause;
 use gtk4 as gtk;
 use gtk4::gio;
 use gtk4::prelude::*;
+use sealwax_engine::api::SentCopyProblem;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -37,6 +38,12 @@ pub enum Attention {
     UncertainSend {
         what: String,
         cause: Cause,
+    },
+    /// A message was sent, but its copy isn't in the Sent folder (`problem` says why): Sealwax
+    /// keeps it, and only the user's word lets it go. `what` names it, as above.
+    SentCopy {
+        what: String,
+        problem: SentCopyProblem,
     },
     /// The account's rules file can't run, so no rule runs until it is fixed (M9, ADR-020):
     /// `problem` says where and why ("Line 3, column 7: …").
@@ -65,6 +72,8 @@ pub enum BannerAction {
     Dismiss,
     /// Ask what became of the uncertain send shown: send again, it was sent, or back to a draft.
     Decide,
+    /// Ask what to do with the sent message shown, whose copy isn't in the Sent folder.
+    DecideCopy,
     /// Open the rules file of the account shown in the desktop's editor.
     OpenRules,
 }
@@ -86,6 +95,7 @@ impl Attention {
             Self::SendingOff { .. }
             | Self::QuotaFull { .. }
             | Self::UncertainSend { .. }
+            | Self::SentCopy { .. }
             | Self::RulesFailed { .. }
             | Self::Offline { .. } => Tone::Warning,
             Self::NoKeyring => Tone::Neutral,
@@ -104,7 +114,9 @@ impl Attention {
             Self::AddAgain { .. } => &["security-low-symbolic", "dialog-warning-symbolic"],
             Self::SendingOff { .. } => &["mail-send-symbolic", "dialog-warning-symbolic"],
             Self::QuotaFull { .. } => &["drive-harddisk-symbolic", "dialog-warning-symbolic"],
-            Self::UncertainSend { .. } => &["mail-send-symbolic", "dialog-warning-symbolic"],
+            Self::UncertainSend { .. } | Self::SentCopy { .. } => {
+                &["mail-send-symbolic", "dialog-warning-symbolic"]
+            }
             Self::RulesFailed { .. } => &["dialog-warning-symbolic"],
             Self::Offline { .. } => &[
                 "network-offline-symbolic",
@@ -124,6 +136,7 @@ impl Attention {
             Self::SendingOff { name } => tr!("banner-sending-off-title", name = name.as_str()),
             Self::QuotaFull { name } => tr!("banner-quota-title", name = name.as_str()),
             Self::UncertainSend { .. } => tr!("banner-uncertain-title"),
+            Self::SentCopy { .. } => tr!("banner-sent-copy-title"),
             Self::RulesFailed { name, .. } => crate::rules::text::failed_title(name),
             Self::Offline { network: true, .. } => tr!("banner-offline-title"),
             Self::Offline { accounts: 1, .. } => tr!("banner-unreachable-one-title"),
@@ -144,6 +157,7 @@ impl Attention {
             Self::SendingOff { .. } => tr!("banner-sending-off-body"),
             Self::QuotaFull { .. } => tr!("banner-quota-body"),
             Self::UncertainSend { what, cause } => crate::outbox::uncertain_banner(what, *cause),
+            Self::SentCopy { what, problem } => crate::outbox::copy_banner(what, *problem),
             Self::RulesFailed { problem, .. } => crate::rules::text::failed_body(problem),
             Self::Offline {
                 network: true,
@@ -183,6 +197,9 @@ impl Attention {
             ],
             Self::UncertainSend { .. } => {
                 [None, Some((tr!("banner-choose"), BannerAction::Decide))]
+            }
+            Self::SentCopy { .. } => {
+                [None, Some((tr!("banner-choose"), BannerAction::DecideCopy))]
             }
             Self::RulesFailed { .. } => {
                 [None, Some((tr!("banner-open-file"), BannerAction::OpenRules))]

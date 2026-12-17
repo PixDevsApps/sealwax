@@ -787,6 +787,16 @@ impl Reader {
         export::save_message(self);
     }
 
+    /// Saves a message that isn't in a folder as `.eml`, through the file chooser: `read` gives
+    /// its bytes, off the GTK thread.
+    pub(crate) fn save_bytes(
+        &self,
+        subject: String,
+        read: impl FnOnce() -> std::io::Result<Vec<u8>> + Send + 'static,
+    ) {
+        export::save_bytes(self, subject, read);
+    }
+
     /// Next Message in Conversation (`n`): the message after the one last moved to expands and
     /// the column scrolls to it.
     pub fn next_in_conversation(&self) {

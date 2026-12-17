@@ -585,7 +585,8 @@ pub(super) fn check(harness: &Harness, assertion: &str, args: &[String]) -> Step
 /// A banner entry as `assert-setup banner-queue` names it: `keyring`, `certificate:KEY`,
 /// `sign-in:KEY` (Microsoft), `password:KEY`, `add-again:KEY` (a server that isn't Microsoft's),
 /// `sending:KEY` (SMTP AUTH turned off), `quota:KEY`,
-/// `uncertain` (a send that may have gone out, M6), `offline` (no network) or `unreachable` (no
+/// `uncertain` (a send that may have gone out, M6), `sent-copy` (a sent message whose copy isn't
+/// in the Sent folder), `offline` (no network) or `unreachable` (no
 /// server answers).
 fn waiting_name(waiting: &Waiting) -> String {
     let kind = match &waiting.attention {
@@ -597,6 +598,7 @@ fn waiting_name(waiting: &Waiting) -> String {
         Attention::SendingOff { .. } => "sending",
         Attention::QuotaFull { .. } => "quota",
         Attention::UncertainSend { .. } => "uncertain",
+        Attention::SentCopy { .. } => "sent-copy",
         Attention::RulesFailed { .. } => "rules",
         Attention::Offline { network: true, .. } => "offline",
         Attention::Offline { .. } => "unreachable",

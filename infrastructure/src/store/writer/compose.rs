@@ -1481,8 +1481,8 @@ impl Writer {
         if draft.state != Some(SendState::Sent) {
             return Ok(not_applied(self.state.version, draft.state));
         }
-        if done == SentCopyDone::GaveUp {
-            tracing::warn!(draft = id.0, "the Sent copy was given up");
+        if done == SentCopyDone::Discarded {
+            tracing::info!(draft = id.0, "the Sent copy was discarded");
         }
         // Its server copies were queued for deletion when the send was recorded, and an upload
         // still under way is deleted when it is recorded.

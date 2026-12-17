@@ -28,6 +28,7 @@
 //! | `assert-files opened-file NAME SAMPLE INDEX` | The last one: a 0600 file named NAME in a 0700 folder holding the sample's attachment INDEX |
 //! | `assert-files saved PATH SAMPLE INDEX` | PATH holds the sample's attachment INDEX (`SAMPLE/N`: of the message attached as its attachment N) |
 //! | `assert-files eml PATH SAMPLE` | PATH holds the sample's message byte for byte |
+//! | `assert-files saved-text PATH TEXT` | The file at PATH holds TEXT |
 //! | `assert-files folder N` | The Download all folder holds N files |
 //! | `assert-files missing PATH` | Nothing was written at PATH |
 //! | `assert-files banner\|note BOOL [NAME]` | The selected message's card (or NAME's) shows the banner, or the "always shown" line |
@@ -683,6 +684,10 @@ async fn check(harness: &Harness, args: &[String]) -> StepResult {
             let bytes = std::fs::read(arg(1)?)
                 .map_err(|error| format!("{}: {error}", arg(1).unwrap_or_default()))?;
             equal("the saved message", bytes == added_raw(arg(2)?)?, true)
+        }
+        "saved-text" => {
+            let saved = std::fs::read_to_string(arg(1)?).map_err(|error| error.to_string())?;
+            equal("the file holds it", saved.contains(arg(2)?), true)
         }
         "missing" => equal("the file is missing", !Path::new(arg(1)?).exists(), true),
         "folder" => {

@@ -590,6 +590,7 @@ banner-sending-off-body = Microsoft 365 已为此邮箱或所属组织关闭 SMT
 banner-quota-title = { $name } 的邮箱已满
 banner-quota-body = 服务器已无剩余空间，新邮件可能被退回，更改也无法保存。请删除不需要的邮件，或联系服务提供商扩容。
 banner-uncertain-title = 有一封邮件可能已经发出
+banner-sent-copy-title = 有一封已发送的邮件不在“已发送”文件夹中
 banner-offline-title = 当前处于离线状态
 banner-offline-body = Sealwax 会显示已有邮件，并在网络恢复后继续同步。
 banner-offline-waiting-body = Sealwax 会显示已有邮件、保留你的更改，并在网络恢复后提交。
@@ -1327,6 +1328,22 @@ outbox-described-when = { $subject }（{ $when }）
 outbox-when-today = 今天 { $clock }
 outbox-when-yesterday = 昨天 { $clock }
 outbox-when-day = { $day } { $clock }
+
+## 已发送但“已发送”文件夹中没有副本的邮件（横幅和对话框）
+
+outbox-copy-no-folder = { $what }已发送，但该账户没有“已发送”文件夹，无法保存副本。
+outbox-copy-quota = { $what }已发送，但邮箱空间不足，无法保存副本。
+outbox-copy-refused = { $what }已发送，但服务器拒绝保存副本。
+outbox-copy-unreadable = { $what }已发送，但无法读取这台电脑上保留的副本。
+outbox-copy-banner = { $cause }Sealwax 会继续尝试。
+outbox-copy-heading = 如何处理这封已发送的邮件？
+outbox-copy-body =
+    { $cause }收件人不受影响。Sealwax 会保留这封邮件，并每半小时重试一次。
+
+    “重试”会立即再试一次。“保存到文件…”会将副本保存到你选择的位置。“不保留”会从这台电脑删除这封邮件，而且可能没有其他副本。
+outbox-copy-try-again = 重试
+outbox-copy-save = 保存到文件…
+outbox-copy-discard = 不保留
 
 ## 规则摘要、“应用规则”和垃圾邮件规则的提示与横幅（app/src/rules/text.rs）
 

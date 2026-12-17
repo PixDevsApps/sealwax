@@ -6,7 +6,7 @@ use crate::store::compose;
 use crate::store::compose_api::{Contact, OutboxEntry, StoredDraft};
 use crate::store::{StoreError, contacts};
 use rusqlite::{OptionalExtension, params};
-use sealwax_domain::model::{AccountId, DraftId, MessageId};
+use sealwax_domain::model::{AccountId, BlobKey, DraftId, MessageId};
 
 pub(crate) enum ComposeRead {
     Draft {
@@ -126,7 +126,8 @@ impl Reader {
             .prepare_cached(
                 "SELECT o.draft, o.account_id, o.state, o.not_before, o.attempts, d.subject, \
                         o.started, EXISTS(SELECT 1 FROM meta \
-                          WHERE key = 'restored_send:' || o.draft) \
+                          WHERE key = 'restored_send:' || o.draft), \
+                        coalesce(o.sent_copy_blob, o.message_blob) \
                  FROM outbox o JOIN drafts d ON d.id = o.draft \
                  WHERE ?1 IS NULL OR o.account_id = ?1 ORDER BY o.queued, o.draft",
             )?
@@ -140,6 +141,9 @@ impl Reader {
                     subject: row.get(5)?,
                     started: row.get(6)?,
                     restored: row.get(7)?,
+                    sent_copy: row
+                        .get::<_, Option<Vec<u8>>>(8)?
+                        .and_then(|key| BlobKey::from_slice(&key)),
                 })
             })?
             .collect::<rusqlite::Result<_>>()?)
