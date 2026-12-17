@@ -614,7 +614,8 @@ impl Writer {
                 let _ = reply.try_send(self.queue_send(id, not_before));
             }
             ComposeJob::Undo { id, reply } => {
-                let _ = reply.try_send(self.undo_send(id));
+                // On the disk before the reply: the next start must not send it after all.
+                let _ = reply.try_send(self.synced(|writer| writer.undo_send(id)));
             }
             ComposeJob::Recover { reply } => {
                 let _ = reply.try_send(self.recover_sends());
@@ -648,7 +649,8 @@ impl Writer {
                 now,
                 reply,
             } => {
-                let _ = reply.try_send(self.send_started(draft, &prepared, now));
+                let _ = reply
+                    .try_send(self.synced(|writer| writer.send_started(draft, &prepared, now)));
             }
             ComposeJob::Done { draft, now, reply } => {
                 let _ = reply.try_send(self.send_done(
@@ -1180,23 +1182,9 @@ impl Writer {
         })
     }
 
-    /// The mark before DATA: committed with a full sync, so not even a power loss can make the
+    /// The mark before DATA, run [`synced`](Writer::synced): not even a power loss can make the
     /// send look unstarted after its data went out.
     fn send_started(
-        &mut self,
-        id: DraftId,
-        prepared: &Prepared,
-        now: i64,
-    ) -> Result<SendStarted, StoreError> {
-        self.conn.pragma_update(None, "synchronous", "FULL")?;
-        let started = self.start_send(id, prepared, now);
-        let reset = self.conn.pragma_update(None, "synchronous", "NORMAL");
-        let started = started?;
-        reset?;
-        Ok(started)
-    }
-
-    fn start_send(
         &mut self,
         id: DraftId,
         prepared: &Prepared,

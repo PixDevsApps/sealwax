@@ -249,6 +249,21 @@ impl State {
 }
 
 impl Writer {
+    /// Runs `commit` with its commits synced to the disk (`synchronous=FULL`) before it returns,
+    /// for what a server, or the next start, acts on that can't be taken back. Other commits
+    /// reach the disk at the next checkpoint, so a power loss may undo the last of them.
+    fn synced<T>(
+        &mut self,
+        commit: impl FnOnce(&mut Self) -> Result<T, StoreError>,
+    ) -> Result<T, StoreError> {
+        self.conn.pragma_update(None, "synchronous", "FULL")?;
+        let done = commit(self);
+        let reset = self.conn.pragma_update(None, "synchronous", "NORMAL");
+        let done = done?;
+        reset?;
+        Ok(done)
+    }
+
     pub(crate) fn new(
         mut conn: Connection,
         shared: Arc<Shared>,

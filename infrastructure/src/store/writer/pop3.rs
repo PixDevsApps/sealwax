@@ -69,7 +69,8 @@ impl Writer {
                 at,
                 reply,
             } => {
-                let _ = reply.try_send(self.pop3_store(account, &downloads, at));
+                let _ = reply
+                    .try_send(self.synced(|writer| writer.pop3_store(account, &downloads, at)));
             }
             Pop3Job::PassDone {
                 account,
@@ -272,6 +273,7 @@ impl Writer {
         Ok(reply)
     }
 
+    /// Run [`synced`](Writer::synced): the server may delete its copy once this has answered.
     fn pop3_store(
         &mut self,
         account: AccountId,
