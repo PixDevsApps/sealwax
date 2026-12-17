@@ -525,25 +525,24 @@ struct Before {
     held: Held,
 }
 
-/// How many messages of a [`Window`] have each Message-ID, and how many have none.
+/// How many messages of a [`Window`] have each Message-ID, and the UIDs of those with none.
 #[derive(Default)]
 struct Held {
     by_id: HashMap<String, usize>,
-    without_id: usize,
+    without_id: BTreeSet<u32>,
 }
 
 impl Held {
     fn of(window: &Window) -> Self {
         let mut by_id: HashMap<String, usize> = HashMap::new();
-        for (_, id) in &window.entries {
+        let mut without_id = window.uids.clone();
+        for (uid, id) in &window.entries {
             if let Some(id) = message::normalize_id(id) {
+                without_id.remove(uid);
                 *by_id.entry(id).or_default() += 1;
             }
         }
-        Self {
-            without_id: window.messages - by_id.values().sum::<usize>(),
-            by_id,
-        }
+        Self { by_id, without_id }
     }
 
     fn with(&self, id: &str) -> usize {
@@ -554,9 +553,10 @@ impl Held {
 /// Before the source's copies are deleted: [`WriteError::Incomplete`] when a message a COPY
 /// took is still in the source and the target doesn't show it. `done.gone` holds the UIDs a
 /// COPYUID left out: right for messages that are gone. `unnamed` had no COPYUID: for each that
-/// is still there the target must have a new message with its Message-ID (one without any, for
-/// those without), or the same message from before (a server may keep one message for several
-/// folders). Other mail that arrived meanwhile says nothing. The source stays selected.
+/// is still there the target must have a new message with its Message-ID (for those without, one
+/// without any and of the same size), or the same message from before (a server may keep one
+/// message for several folders). Other mail that arrived meanwhile says nothing. The source stays
+/// selected.
 async fn all_copied(
     conn: &mut Connection,
     request: &Move<'_>,
@@ -575,18 +575,32 @@ async fn all_copied(
         return Ok(());
     }
     let mut wanted: HashMap<String, Vec<Moving<'_>>> = HashMap::new();
-    let mut without_id = 0;
+    let mut without_id = Vec::new();
     for message in request.messages {
         if still.contains(&message.uid) {
             match message.message_id.and_then(message::normalize_id) {
                 Some(id) => wanted.entry(id).or_default().push(*message),
-                None => without_id += 1,
+                None => without_id.push(message.uid),
             }
         }
     }
+    let sizes = retry::sizes(conn, &without_id).await?;
     let now = Held::of(&window(conn, request.to, before.mark).await?);
     wanted.retain(|id, messages| now.with(id) < before.held.with(id) + messages.len());
-    let copied = if now.without_id < before.held.without_id + without_id {
+    let new: Vec<u32> = (now.without_id.difference(&before.held.without_id))
+        .copied()
+        .collect();
+    let mut there = match without_id.is_empty() {
+        true => Vec::new(),
+        false => retry::sizes(conn, &new).await?.into_values().collect(),
+    };
+    let all_there = without_id.iter().all(|uid| {
+        let same = sizes
+            .get(uid)
+            .and_then(|size| there.iter().position(|other| other == size));
+        same.map(|at| there.swap_remove(at)).is_some()
+    });
+    let copied = if !all_there {
         false
     } else if wanted.is_empty() {
         true
@@ -596,7 +610,7 @@ async fn all_copied(
         let pairs = assign(&missing, &still, &whole.entries, &mut HashSet::new());
         open(conn, request.from).await?;
         let kept = retry::verify(conn, request.from, request.to, whole.uidvalidity, &pairs).await?;
-        kept.same.len() == missing.len()
+        kept.same.union(&kept.too_large).count() == missing.len()
     };
     open(conn, request.from).await?;
     if copied {
@@ -621,8 +635,8 @@ async fn present(conn: &mut Connection, uids: &[u32]) -> Result<BTreeSet<u32>, I
 struct Window {
     uidvalidity: u32,
     entries: Vec<(u32, String)>,
-    /// How many messages there are, those without a Message-ID too.
-    messages: usize,
+    /// Every message's, those without a Message-ID too.
+    uids: BTreeSet<u32>,
 }
 
 /// The Message-ID of a FETCH response's header section, as the store keeps it.
@@ -687,7 +701,7 @@ async fn window(conn: &mut Connection, to: &str, mark: Option<Mark>) -> Result<W
     Ok(Window {
         uidvalidity: view.uidvalidity,
         entries,
-        messages: uids.len(),
+        uids,
     })
 }
 

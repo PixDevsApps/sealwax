@@ -601,15 +601,14 @@ fn a_move_by_copy_counts_messages_without_a_message_id() {
         for message in &mut all {
             message.message_id = None;
         }
-        let mut inbox = fake.world().mailboxes["INBOX"].clone();
-        for message in inbox.messages.values_mut() {
-            message.message_id.clear();
-        }
-        fake.world().mailboxes.insert("INBOX".into(), inbox);
+        fake.world().nameless("INBOX");
         let mut conn = fake.connect().await;
         let mark = write::mark_target(&mut conn, "Arkiv").await.unwrap();
         let wanted = |retry| request(folder(&fake, "INBOX"), "Arkiv", &all, Some(mark), retry);
         fake.world().uncopied.insert(2);
+        // Another one without a Message-ID arrives meanwhile.
+        fake.world().append_extra("Arkiv", "X-Other: mail\r\n");
+        fake.world().nameless("Arkiv");
         let error = write::move_messages(&mut conn, wanted(false))
             .await
             .unwrap_err();
@@ -683,6 +682,33 @@ fn other_mail_in_the_target_doesnt_stand_for_a_message_left_out() {
             .unwrap_err();
             assert!(matches!(error, WriteError::Incomplete), "{error:?}");
             assert_eq!(fake.world().uids("INBOX"), [1, 2, 3], "{shared}");
+        }
+    });
+}
+
+/// A server that keeps one message for several folders adds nothing to a target that has it: the
+/// same message there is enough, also when it is too large to compare.
+#[test]
+fn the_same_message_in_the_target_stands_for_one_the_server_didnt_add() {
+    runtime().block_on(async {
+        for extra in [
+            String::new(),
+            format!("X-Large: {}\r\n", "x".repeat(17 << 20)),
+        ] {
+            let (fake, messages) = copying(true, CopyUid::Absent).await;
+            fake.world().append_id("Arkiv", &messages[1].1, 1, &[]);
+            for name in ["INBOX", "Arkiv"] {
+                let mut world = fake.world();
+                let mailbox = world.mailboxes.get_mut(name).unwrap();
+                mailbox.messages.get_mut(&2).unwrap().extra = extra.clone();
+            }
+            let mut conn = fake.connect().await;
+            let mark = write::mark_target(&mut conn, "Arkiv").await.unwrap();
+            fake.world().uncopied.insert(2);
+            let all = moving(&messages);
+            let wanted = request(folder(&fake, "INBOX"), "Arkiv", &all, Some(mark), false);
+            write::move_messages(&mut conn, wanted).await.unwrap();
+            assert!(fake.world().uids("INBOX").is_empty(), "{}", extra.len());
         }
     });
 }

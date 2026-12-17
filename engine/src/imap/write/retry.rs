@@ -31,6 +31,8 @@ const MAX_COMPARE_BYTES: u32 = 16 * 1024 * 1024;
 /// What [`verify`] found, with the source selected again.
 pub(super) struct Verified {
     pub same: HashSet<(u32, u32)>,
+    /// Alike in size and internal date, with contents over the limit and so not compared.
+    pub too_large: HashSet<(u32, u32)>,
     pub selected: Selected,
 }
 
@@ -45,6 +47,7 @@ pub(super) async fn verify(
 ) -> Result<Verified, WriteError> {
     let sources = metadata(conn, &pairs.iter().map(|pair| pair.0).collect::<Vec<_>>()).await?;
     let mut same = HashSet::new();
+    let mut too_large = HashSet::new();
     if view::examine(conn, to).await?.uidvalidity == target_uidvalidity {
         let targets = metadata(conn, &pairs.iter().map(|pair| pair.1).collect::<Vec<_>>()).await?;
         let alike: Vec<(u32, u32)> = pairs
@@ -52,13 +55,15 @@ pub(super) async fn verify(
             .copied()
             .filter(
                 |(source, target)| match (sources.get(source), targets.get(target)) {
-                    (Some(source), Some(target)) => {
-                        source == target && source.size <= MAX_COMPARE_BYTES
-                    }
+                    (Some(source), Some(target)) => source == target,
                     _ => false,
                 },
             )
             .collect();
+        let (large, alike): (Vec<_>, Vec<_>) = alike.into_iter().partition(|(source, _)| {
+            (sources.get(source)).is_some_and(|source| source.size > MAX_COMPARE_BYTES)
+        });
+        too_large = HashSet::from_iter(large);
         if !alike.is_empty() {
             let targets =
                 hashes(conn, &alike.iter().map(|pair| pair.1).collect::<Vec<_>>()).await?;
@@ -77,11 +82,31 @@ pub(super) async fn verify(
                         .is_some_and(|hash| targets.get(target) == Some(hash))
                 })
                 .collect();
-            return Ok(Verified { same, selected });
+            return Ok(Verified {
+                same,
+                too_large,
+                selected,
+            });
         }
     }
     let selected = open(conn, from).await?;
-    Ok(Verified { same, selected })
+    Ok(Verified {
+        same,
+        too_large,
+        selected,
+    })
+}
+
+/// RFC822.SIZE of `uids` in the selected folder, as far as the server says.
+pub(super) async fn sizes(
+    conn: &mut Connection,
+    uids: &[u32],
+) -> Result<HashMap<u32, u32>, ImapError> {
+    let found = metadata(conn, uids).await?;
+    Ok(found
+        .into_iter()
+        .map(|(uid, meta)| (uid, meta.size))
+        .collect())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

@@ -438,6 +438,13 @@ impl World {
         uid
     }
 
+    /// Takes the Message-IDs of a mailbox's messages from them.
+    pub fn nameless(&mut self, name: &str) {
+        for message in self.mailbox(name).messages.values_mut() {
+            message.message_id.clear();
+        }
+    }
+
     /// Stores `message` under the next UID with a new mod-sequence.
     fn put(&mut self, name: &str, mut message: Message) -> u32 {
         let mailbox = self.mailbox(name);
