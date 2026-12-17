@@ -67,7 +67,7 @@ fn scheme(uri: &str, scheme: &str) -> bool {
 pub struct Request {
     /// The one address it goes to.
     pub address: String,
-    /// The list's subject, or [`DEFAULT_SUBJECT`].
+    /// The list's subject, or `DEFAULT_SUBJECT`.
     pub subject: String,
     /// The list's text; empty when it asks for none.
     pub body: String,
