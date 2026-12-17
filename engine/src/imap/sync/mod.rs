@@ -288,6 +288,41 @@ impl Unreadable {
         count(skipped.len() - skipped.partition_point(|&uid| uid < floor))
     }
 
+    /// Whether a message at or above `floor` has been left out for its time and is to be asked
+    /// for: no count of the folder's shows it for sure, since an older message may have gone
+    /// meanwhile, so the next pass compares the UIDs.
+    pub(crate) fn due(&self, folder: FolderId, floor: u32) -> bool {
+        let now = Instant::now();
+        self.with(folder, |entry| {
+            let mut above = entry.skipped.range(floor..);
+            above.any(|(_, until)| until.is_some_and(|until| until <= now))
+        })
+    }
+
+    /// The messages of `folder` that were due at or above `floor` have been asked for: one the
+    /// server refused again is left out anew, the others came.
+    fn asked(&self, folder: FolderId, floor: u32) {
+        let now = Instant::now();
+        self.with(folder, |entry| {
+            entry
+                .skipped
+                .retain(|&uid, until| uid < floor || until.is_none_or(|until| until > now));
+        });
+    }
+
+    /// Every message left out for a while is due now (for tests).
+    #[doc(hidden)]
+    pub fn all_due(&self) {
+        let now = Instant::now();
+        let mut folders = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        for until in folders
+            .values_mut()
+            .flat_map(|entry| entry.skipped.values_mut())
+        {
+            *until = until.map(|_| now);
+        }
+    }
+
     /// Forgets `folder`: its UIDs mean other messages now.
     pub(crate) fn forget(&self, folder: FolderId) {
         self.0

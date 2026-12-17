@@ -664,6 +664,9 @@ struct Session {
 }
 
 fn quoted(text: &str) -> String {
+    if text.contains(['\r', '\n']) {
+        return format!("{{{}}}\r\n{text}", text.len());
+    }
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 

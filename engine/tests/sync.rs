@@ -229,6 +229,32 @@ fn folder_names_with_backslashes_and_quotes_sync_on_every_flavour() {
     });
 }
 
+/// A folder whose name holds a line break can't be named in a command: it is listed, and the
+/// folders after it sync.
+#[test]
+fn a_name_no_command_can_hold_stops_no_other_folder() {
+    runtime().block_on(async {
+        for flavor in Flavor::ALL {
+            let fake = Fake::start(flavor).await;
+            {
+                let mut world = fake.world();
+                world.create("INBOX", &[]);
+                world.create("A\r\nB", &["\\Sent"]);
+                world.create("Arkiv", &["\\Archive"]);
+                for name in ["INBOX", "A\r\nB", "Arkiv"] {
+                    world.append_many(name, 3, |_| 1);
+                }
+            }
+            let (_dir, store, account) = store();
+            let mut conn = fake.connect().await;
+            account_pass(&mut conn, &store, account, &options()).await;
+            let archive = folder(&store, account, "Arkiv").await;
+            assert_eq!(state(&store, archive).await.messages, 3, "{flavor:?}");
+            store.close().unwrap();
+        }
+    });
+}
+
 #[test]
 fn new_mail_flag_changes_and_expunges_reach_the_store_on_every_flavour() {
     runtime().block_on(async {
@@ -1227,6 +1253,96 @@ fn a_message_refused_in_a_window_isnt_taken_for_older_mail() {
                 assert_eq!(counts().await, (200, 400), "{case}");
                 store.close().unwrap();
             }
+        }
+    });
+}
+
+/// The time a message is left out for is over, and an older message, below what the folder
+/// holds, went meanwhile: the counts agree by chance, and it is asked for all the same.
+#[test]
+fn a_message_due_again_is_asked_for_whatever_the_counts_say() {
+    runtime().block_on(async {
+        for flavor in Flavor::ALL {
+            let fake = Fake::start(flavor).await;
+            {
+                let mut world = fake.world();
+                world.create("INBOX", &[]);
+                world.create("Sendt", &["\\Sent"]);
+                world.append_many("INBOX", 400, |_| 200);
+                world.append_many("INBOX", 200, |_| 10);
+                world
+                    .unfetchable
+                    .insert(("INBOX".to_owned(), 500), Unfetchable::Alone);
+            }
+            let (_dir, store, account) = store();
+            let options = options();
+            let mut conn = fake.connect().await;
+            account_pass(&mut conn, &store, account, &options).await;
+            let inbox = folder(&store, account, "INBOX").await;
+            assert_eq!(options.unreadable.skipped(inbox), [500]);
+            {
+                let mut world = fake.world();
+                world.unfetchable.clear();
+                world.expunge("INBOX", 7);
+            }
+            options.unreadable.all_due();
+            account_pass(&mut conn, &store, account, &options).await;
+            let synced = state(&store, inbox).await;
+            assert_eq!((synced.messages, synced.below), (200, 399), "{flavor:?}");
+            // Asked for once, not at every pass from here on.
+            let report = account_pass(&mut conn, &store, account, &options).await;
+            assert_eq!(report.stats.uid_diffs, 0, "{flavor:?}");
+            store.close().unwrap();
+        }
+    });
+}
+
+/// In a folder that syncs only while it is open (All Mail) the account pass takes the server's
+/// counts; a message left out there isn't taken for older mail either, after a restart.
+#[test]
+fn a_message_refused_in_all_mail_arrives_when_it_is_opened_again() {
+    runtime().block_on(async {
+        for flavor in Flavor::ALL {
+            let fake = Fake::start(flavor).await;
+            seed(&fake);
+            {
+                let mut world = fake.world();
+                world.create("Alt", &["\\All"]);
+                world.append_many("Alt", 400, |_| 200);
+                world.append_many("Alt", 200, |_| 10);
+                world
+                    .unfetchable
+                    .insert(("Alt".to_owned(), 500), Unfetchable::Alone);
+            }
+            let (_dir, store, account) = store();
+            let locks = FolderLocks::default();
+            let mut conn = fake.connect().await;
+            let first = options();
+            account_pass(&mut conn, &store, account, &first).await;
+            let all = folder(&store, account, "Alt").await;
+            sync_folder(&mut conn, &store, all, &first, &locks, |_| {})
+                .await
+                .unwrap();
+            assert_eq!(first.unreadable.skipped(all), [500], "{flavor:?}");
+            fake.world().unfetchable.clear();
+            // A connection of its own for each pass: the open folder may get no STATUS.
+            let mut conn = fake.connect().await;
+            let again = options();
+            account_pass(&mut conn, &store, account, &again).await;
+            let counted = state(&store, all).await;
+            assert_eq!((counted.messages, counted.below), (199, 400), "{flavor:?}");
+            sync_folder(&mut conn, &store, all, &again, &locks, |_| {})
+                .await
+                .unwrap();
+            let opened = state(&store, all).await;
+            assert_eq!((opened.messages, opened.below), (200, 400), "{flavor:?}");
+            // New mail still shows in its count before it is opened.
+            fake.world().append("Alt", 0, &[]);
+            let mut conn = fake.connect().await;
+            account_pass(&mut conn, &store, account, &again).await;
+            let counted = state(&store, all).await;
+            assert_eq!(counted.messages + counted.below, 601, "{flavor:?}");
+            store.close().unwrap();
         }
     });
 }

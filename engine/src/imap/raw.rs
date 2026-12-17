@@ -423,8 +423,8 @@ where
     failures.into_iter().next().map_or(Ok(()), Err)
 }
 
-/// As [`run_pipelined`], for commands that each stand alone: one the server answers NO doesn't
-/// fail the others. Gives how many were refused; any other failure (BAD, BYE, a lost
+/// As [`run_pipelined`], for commands that each stand alone: one the server answers NO or
+/// BAD doesn't fail the others. Gives how many were refused; any other failure (BYE, a lost
 /// connection) is returned as before.
 pub(crate) async fn run_pipelined_each<F>(
     session: &mut Session,

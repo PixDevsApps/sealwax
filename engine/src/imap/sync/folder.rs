@@ -250,7 +250,8 @@ async fn incremental(
     let floor = state.floor.unwrap_or(1).max(1);
     let modseq = view.highestmodseq.filter(|_| conn.condstore());
     let left_out = view.unreadable.left_out(folder, floor);
-    if view.uidnext == Some(known_next)
+    if !view.unreadable.due(folder, floor)
+        && view.uidnext == Some(known_next)
         && view.exists == state.messages.saturating_add(state.below + left_out)
         && modseq == Some(state.highestmodseq)
     {
@@ -337,11 +338,12 @@ async fn count_check(
         let state = load_state(store, folder).await?;
         let left_out = view.unreadable.left_out(folder, floor);
         let expected = state.messages.saturating_add(below + left_out);
-        if expected == view.exists {
+        let due = view.unreadable.due(folder, floor);
+        if expected == view.exists && !due {
             return Ok(());
         }
         report.stats.count_mismatches += 1;
-        if expected < view.exists {
+        if expected < view.exists && !due {
             fetch_new(conn, store, folder, state.uidnext, view, arrivals, report).await?;
             let state = load_state(store, folder).await?;
             if state.messages.saturating_add(below + left_out) == view.exists {
@@ -473,6 +475,7 @@ async fn uid_diff(
         let inserted = commit(store, folder, std::mem::take(&mut changes), report).await?;
         arrivals.add(folder, &fetched, inserted, report);
     }
+    view.unreadable.asked(folder, floor);
     changes.uidnext = server.last().map(|uid| uid + 1);
     changes.below = Some(below);
     commit(store, folder, changes, report).await?;

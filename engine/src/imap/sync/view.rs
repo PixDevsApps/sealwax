@@ -303,6 +303,7 @@ async fn fetch_split(
                 let lean = fetch::lean_items();
                 match fetch_into(conn, &uid.to_string(), &lean, wanted, view, out).await {
                     Ok(()) => in_a_row = 0,
+                    Err(ImapError::No(_)) if out.len() > before => in_a_row = 0,
                     Err(ImapError::No(text)) => {
                         refused.push(*uid);
                         in_a_row += 1;

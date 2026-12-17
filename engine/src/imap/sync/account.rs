@@ -11,6 +11,7 @@ use crate::imap::connection::Connection;
 use crate::imap::error::{ImapError, SyncError};
 use crate::imap::first_sync::Progress;
 use crate::imap::folders::{self, FolderStatus, ListedFolder};
+use crate::imap::raw::quote;
 use sealwax_domain::model::{AccountId, FolderId};
 use sealwax_domain::sync::{Facts, Plan, plan};
 use sealwax_infrastructure::store::{FolderSync, Store, SyncState};
@@ -92,12 +93,12 @@ pub async fn sync_account(
                 .unreadable
                 .left_out(id, state.floor.unwrap_or(1).max(1));
             status.counts.total = status.counts.total.saturating_sub(left_out);
-            // More messages than the store knows of, in a folder that syncs, are for its pass to
-            // find: counted as older mail they would never be asked for.
-            let more = syncs(folder, state) && {
-                let now = load_state(store, id).await?;
-                status.counts.total > now.messages.saturating_add(now.below)
-            };
+            // More messages than the store knows of are for the folder's pass to find, or for its
+            // next opening: counted as older mail they would never be asked for. Only new ones,
+            // in a folder that doesn't sync by itself, show in its count until then.
+            let now = load_state(store, id).await?;
+            let more = status.counts.total > now.messages.saturating_add(now.below)
+                && (syncs(folder, state) || status.uidnext == now.uidnext);
             if !more && store.count_below(id, status).recv().await?.value {
                 report.stats.below_counts += 1;
             }
@@ -130,18 +131,22 @@ fn syncs(folder: &ListedFolder, state: &FolderSync) -> bool {
 /// The policy syncs the folder here, not on another connection (unless STATUS is the backstop).
 fn wanted(id: FolderId, folder: &ListedFolder, state: &FolderSync, options: &SyncOptions) -> bool {
     syncs(folder, state)
+        // A name no command can hold: its messages can't be asked for.
+        && quote(&folder.name_raw).is_ok()
         && options
             .elsewhere
             .filter(|elsewhere| elsewhere.folder == id)
             .is_none_or(|elsewhere| elsewhere.backstop && folder.status.is_some())
 }
 
-/// STATUS shows nothing the store doesn't hold, besides the messages left out ([`super::Unreadable`]). Without HIGHESTMODSEQ a flag change can't show, so such a folder always gets its
-/// pass.
+/// STATUS shows nothing the store doesn't hold, besides the messages left out
+/// ([`super::Unreadable`]), none of which is to be asked for now. Without HIGHESTMODSEQ a flag
+/// change can't show, so such a folder always gets its pass.
 fn unchanged(state: &FolderSync, status: &FolderStatus, options: &SyncOptions) -> bool {
     let floor = state.floor.unwrap_or(1).max(1);
     state.state == SyncState::Ready
         && !state.unsubscribe_backfill
+        && !options.unreadable.due(state.folder, floor)
         && status.uidvalidity.is_some()
         && status.uidvalidity == state.uidvalidity
         && status.uidnext == Some(state.uidnext)
