@@ -3555,7 +3555,7 @@ dependencies = [
 
 [[package]]
 name = "sealwax"
-version = "1.8.1"
+version = "1.9.0"
 dependencies = [
  "async-channel 2.5.0",
  "clap",
@@ -3574,7 +3574,7 @@ dependencies = [
 
 [[package]]
 name = "sealwax-autodetect-measure"
-version = "1.8.1"
+version = "1.9.0"
 dependencies = [
  "sealwax-domain",
  "sealwax-engine",
@@ -3583,14 +3583,14 @@ dependencies = [
 
 [[package]]
 name = "sealwax-dns-canary"
-version = "1.8.1"
+version = "1.9.0"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "sealwax-domain"
-version = "1.8.1"
+version = "1.9.0"
 dependencies = [
  "ammonia",
  "html2text",
@@ -3610,7 +3610,7 @@ dependencies = [
 
 [[package]]
 name = "sealwax-engine"
-version = "1.8.1"
+version = "1.9.0"
 dependencies = [
  "async-channel 2.5.0",
  "async-imap",
@@ -3646,7 +3646,7 @@ dependencies = [
 
 [[package]]
 name = "sealwax-fixtures"
-version = "1.8.1"
+version = "1.9.0"
 dependencies = [
  "anyhow",
  "encoding_rs",
@@ -3659,7 +3659,7 @@ dependencies = [
 
 [[package]]
 name = "sealwax-infrastructure"
-version = "1.8.1"
+version = "1.9.0"
 dependencies = [
  "age",
  "async-channel 2.5.0",
@@ -3680,7 +3680,7 @@ dependencies = [
 
 [[package]]
 name = "sealwax-ui-model"
-version = "1.8.1"
+version = "1.9.0"
 dependencies = [
  "fluent-bundle",
  "fluent-syntax",
@@ -3693,7 +3693,7 @@ dependencies = [
 
 [[package]]
 name = "sealwax-uitest"
-version = "1.8.1"
+version = "1.9.0"
 dependencies = [
  "async-channel 2.5.0",
  "gio",

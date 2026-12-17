@@ -104,6 +104,12 @@
   </screenshots>
 
   <releases>
+    <release version="1.9.0" date="2026-12-17" type="stable">
+      <url type="details">https://github.com/PixDevsApps/sealwax/releases/tag/v1.9.0</url>
+      <description>
+        <p>Fewer ways to lose a word or a message: drafts, files and images are saved before a window closes, a sent message is kept until its copy is in the Sent folder, and the originals of moved messages are deleted only when the server has confirmed the copies. A forward asks before it leaves files out, and one folder that can't be synced no longer shows the whole account as offline. Also security fixes, and a workaround for a crash when a window opened.</p>
+      </description>
+    </release>
     <release version="1.8.1" date="2026-12-16" type="stable">
       <url type="details">https://github.com/PixDevsApps/sealwax/releases/tag/v1.8.1</url>
       <description>

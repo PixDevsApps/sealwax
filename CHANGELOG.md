@@ -2,6 +2,26 @@
 
 Each release, newest first, in plain words. [INSTALL.md](INSTALL.md) says how to install, update and uninstall Sealwax.
 
+## 1.9.0 — 2026-12-17
+
+Fewer ways to lose a word or a message, after a full check of the code.
+
+- **Your words are safer in the composer:** a message is sent as it was when you pressed Send. If Sealwax can't read the text you're writing, it says so and keeps the window open instead of saving or sending an old version. A draft opens in one window only. Closing a draft, the window or Sealwax waits until your text, files and images are saved, and asks if they can't be.
+- **Undo send** brings the message back for good, also right after you quit or lose power. If you wrote something else in the quick reply meanwhile, the undone reply opens in a window of its own.
+- **Sent messages aren't lost when the Sent folder won't take them:** Sealwax keeps the copy until it's saved. When several wait, you can go through them all, also after a restart.
+- **A forward that can't have all its files** asks first, with their names.
+- **One folder that can't be synced** no longer shows the whole account as offline. A notice says that some folders aren't up to date and offers Try Again.
+- **Moving messages** to another folder deletes the originals only when the server has confirmed the copies.
+- **A command on several messages** does nothing if the selection changed while it was getting ready.
+- **Backups:** Export stops, and says why, when the settings have a mistake that would keep the backup from being restored, or when a folder it needs can't be read.
+- **Unsubscribe by email** shows the whole message before it's sent, and goes to one address only.
+- **New mail keeps coming** when a server refuses one message or one folder, and a passing refusal isn't taken for a wrong password.
+- **Text attachments** (calendar files, CSV, source code) are saved and forwarded exactly as they came.
+- **Replying to a contact form's message** goes to the person who filled it in.
+- **Long lines and very large messages** no longer freeze the window.
+- **A crash when a window opened,** caused by the toolkit's icon cache, is worked around.
+- **Security:** several fixes for messages made to mislead or overload a mail program.
+
 ## 1.8.1 — 2026-12-16
 
 Sealwax finds your passwords again when the keyring restarts.
