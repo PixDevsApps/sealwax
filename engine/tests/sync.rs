@@ -1360,6 +1360,38 @@ fn a_folder_without_permission_isnt_a_failing_one() {
     });
 }
 
+/// A folder the server lists but never opens, saying only NO, is no failing one; one that opened
+/// before, and INBOX, are.
+#[test]
+fn a_listed_folder_that_never_opens_isnt_a_failing_one() {
+    runtime().block_on(async {
+        for (name, opened, failing) in [
+            ("Drafts", false, false),
+            ("Drafts", true, true),
+            ("INBOX", false, true),
+        ] {
+            let fake = four_folders().await;
+            let (_dir, store, account) = store();
+            let options = options();
+            let mut conn = fake.connect().await;
+            if opened {
+                account_pass(&mut conn, &store, account, &options).await;
+                fake.world().append(name, 0, &[]);
+            }
+            fake.world().always.push((
+                format!("EXAMINE \"{name}\""),
+                Some("NO The item can't be opened".into()),
+            ));
+            for _ in 0..4 {
+                let report = account_pass(&mut conn, &store, account, &options).await;
+                assert_eq!(report.stats.skipped_missing, 1, "{name} {opened}");
+            }
+            assert_eq!(options.failing.lasting(), failing, "{name} {opened}");
+            store.close().unwrap();
+        }
+    });
+}
+
 /// A server that answers NO to every FETCH in a folder has nothing left out there: the folder
 /// fails, and its mail comes when the server serves it again.
 #[test]

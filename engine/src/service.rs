@@ -1061,8 +1061,8 @@ async fn log_in_with_password(
 }
 
 /// XOAUTH2 with the account's access token, refreshed when it is about to expire and once more
-/// when the server refuses it (not when it wants a pause). A refused refresh, or a server refusing a fresh token, means the
-/// account must sign in again (`OAuthRequired`).
+/// when the server refuses it (not when it wants a pause). A refused refresh, or a server refusing
+/// a fresh token, means the account must sign in again (`OAuthRequired`).
 async fn log_in_with_token(
     shared: &Shared,
     settings: &AccountSettings,

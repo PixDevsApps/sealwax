@@ -597,7 +597,7 @@ Built on the user's "Yes, fix the IDLE follow-up: reset the failure count after 
 
 **Decision, folders:** an account pass goes on with the next folder after a BAD or a NO. A connection that breaks still ends the pass, but a folder that breaks it twice in a row without getting any further sits out the next 1, 2, then 4 passes (`imap::Failing`), so the folders after it sync and IDLE starts. Opening the folder, Refresh and `Reconnect` try it at once.
 
-**Status:** a folder that failed three passes in a row, or five account passes in a row (a refused LIST, a full disk; POP3 passes too), show the account as `Offline(Other)`, the existing status, while everything else goes on; the next pass that gets through clears it. A folder answered `[NONEXISTENT]` or `[NOPERM]` doesn't count. The price is that an account with one such folder reads "offline" though the rest of it syncs.
+**Status:** a folder that failed three passes in a row, or five account passes in a row (a refused LIST, a full disk; POP3 passes too), show the account as `Offline(Other)`, the existing status, while everything else goes on; the next pass that gets through clears it. A folder answered `[NONEXISTENT]` or `[NOPERM]` doesn't count. Nor does one other than INBOX that is listed but has never opened: some servers list folders without mail and answer them with a bare NO for good. The price is that an account with one such folder reads "offline" though the rest of it syncs.
 
 ## ADR-007 — SMTP, MIME and privacy defaults (2026-10-04)
 

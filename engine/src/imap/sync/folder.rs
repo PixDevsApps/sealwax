@@ -39,7 +39,8 @@ pub async fn sync_folder(
     match &passed {
         Ok(()) => options.failing.passed(folder),
         Err(SyncError::Imap(error)) => {
-            if !not_ours(error) && reached(store, folder, options).await? == before {
+            let refused = not_ours(error) || never_opened(error, &before.0);
+            if !refused && reached(store, folder, options).await? == before {
                 options.failing.failed(folder, error.is_connection());
             }
         }
@@ -68,6 +69,14 @@ fn not_ours(error: &ImapError) -> bool {
     text.code().is_some_and(|code| {
         code.eq_ignore_ascii_case("NONEXISTENT") || code.eq_ignore_ascii_case("NOPERM")
     })
+}
+
+/// A bare NO for a folder the server lists but has never opened. Some servers list folders that
+/// hold no mail, and refuse them for good without a code that says why.
+fn never_opened(error: &ImapError, state: &FolderSync) -> bool {
+    matches!(error, ImapError::No(text) if text.code().is_none())
+        && state.uidvalidity.is_none()
+        && !state.name_raw.eq_ignore_ascii_case("INBOX")
 }
 
 /// How far the passes over `folder` have come: one that fails after storing something, or after
