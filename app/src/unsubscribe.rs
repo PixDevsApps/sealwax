@@ -16,6 +16,7 @@ use adw::prelude::*;
 use gtk4 as gtk;
 use gtk4::{gio, glib};
 use libadwaita as adw;
+use sealwax_domain::account::Identity;
 use sealwax_domain::compose;
 use sealwax_domain::links;
 use sealwax_domain::model::MessageId;
@@ -148,6 +149,8 @@ fn start(state: &Rc<AppState>, ids: Vec<MessageId>, offer: Option<GroupOffer>) {
 struct Row {
     target: UnsubscribeTarget,
     methods: Methods,
+    /// The address a request by email goes out from: the account's own.
+    sender: Option<Identity>,
 }
 
 impl Row {
@@ -172,16 +175,7 @@ impl Row {
                 "unsubscribe-how-one-click",
                 host = host(self.methods.one_click.as_deref().unwrap_or_default())
             ),
-            Some(Method::Mail) => tr!(
-                "unsubscribe-how-mail",
-                address = self
-                    .methods
-                    .mailto
-                    .as_ref()
-                    .and_then(|mailto| mailto.to.first())
-                    .cloned()
-                    .unwrap_or_else(|| tr!("unsubscribe-list-fallback"))
-            ),
+            Some(Method::Mail) => self.mail(),
             Some(Method::Web) => tr!(
                 "unsubscribe-how-web",
                 host = host(self.methods.web.as_deref().unwrap_or_default())
@@ -190,9 +184,32 @@ impl Row {
         }
     }
 
+    /// The message the list asks for, as it will be sent.
+    fn mail(&self) -> String {
+        let (Some(mail), Some(sender)) = (&self.methods.mail, &self.sender) else {
+            return tr!("unsubscribe-how-none");
+        };
+        let mut lines = vec![
+            tr!(
+                "unsubscribe-how-mail",
+                address = mail.address.as_str(),
+                sender = sender.address.as_str()
+            ),
+            tr!("unsubscribe-mail-subject", subject = mail.subject.as_str()),
+        ];
+        if !mail.body.is_empty() {
+            lines.push(tr!("unsubscribe-mail-text", text = mail.body.as_str()));
+        }
+        lines.join("\n")
+    }
+
     /// Unsubscribe in the dialog does it; a web page waits for its own button.
     fn in_app(&self) -> bool {
-        matches!(self.methods.best(), Some(Method::OneClick | Method::Mail))
+        match self.methods.best() {
+            Some(Method::OneClick) => true,
+            Some(Method::Mail) => self.sender.is_some(),
+            _ => false,
+        }
     }
 }
 
@@ -200,10 +217,19 @@ fn open(state: &Rc<AppState>, targets: Vec<UnsubscribeTarget>, offer: Option<Gro
     let Some(window) = state.window() else {
         return;
     };
+    let accounts = state.mailbox().accounts();
+    let settings = state
+        .preferences()
+        .map(|prefs| prefs.accounts())
+        .unwrap_or_default();
     let rows: Vec<Row> = targets
         .into_iter()
         .map(|target| Row {
             methods: unsubscribe::methods(&target.list_unsubscribe, target.one_click),
+            sender: accounts
+                .iter()
+                .find(|account| account.id == target.account)
+                .and_then(|account| senders(account, &settings).into_iter().next()),
             target,
         })
         .collect();
@@ -252,6 +278,7 @@ fn open(state: &Rc<AppState>, targets: Vec<UnsubscribeTarget>, offer: Option<Gro
             .title(glib::markup_escape_text(&row.name()))
             .subtitle(glib::markup_escape_text(&subtitle))
             .build();
+        item.set_widget_name(&format!("unsubscribe-list-{index}"));
         if row.methods.best() == Some(Method::Web)
             && let Some(uri) = row.methods.web.clone()
         {
@@ -420,38 +447,19 @@ async fn one_click(state: &AppState, uri: String) -> Result<(), &'static str> {
     }
 }
 
-/// The `mailto:` method as a message from the list's account, queued as the composer queues a
+/// The `mailto:` method as a message from the list's account, the one the dialog showed (so
+/// without a signature), queued as the composer queues a
 /// send, so Undo send and the outbox's retries apply.
 async fn by_mail(state: &AppState, row: &Row) -> Result<(), &'static str> {
-    let mailto = row.methods.mailto.as_ref().ok_or("no address")?;
-    let account = state
-        .mailbox()
-        .accounts()
-        .into_iter()
-        .find(|account| account.id == row.target.account)
-        .ok_or("no account")?;
-    let settings = state
-        .preferences()
-        .map(|prefs| prefs.accounts())
-        .unwrap_or_default();
-    let sender = senders(&account, &settings)
-        .into_iter()
-        .next()
-        .ok_or("no sender")?;
-    let mut draft = compose::new_draft(account.id, &sender, message_id(&sender.address));
-    let only = sealwax_domain::mailto::Mailto {
-        to: mailto.to.clone(),
-        subject: Some(
-            mailto
-                .subject
-                .clone()
-                .filter(|subject| !subject.trim().is_empty())
-                .unwrap_or_else(|| "unsubscribe".to_owned()),
-        ),
-        body: mailto.body.clone(),
-        ..Default::default()
+    let request = row.methods.mail.as_ref().ok_or("no address")?;
+    let sender = Identity {
+        signature: None,
+        signature_html: None,
+        ..row.sender.clone().ok_or("no sender")?
     };
-    only.fill(&mut draft);
+    let account = row.target.account;
+    let mut draft = compose::new_draft(account, &sender, message_id(&sender.address));
+    request.mailto().fill(&mut draft);
     let store = state.mailbox().shared_store().ok_or("no store")?;
     let saved = store
         .save_draft(SaveDraft {

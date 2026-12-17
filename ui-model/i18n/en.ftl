@@ -1416,14 +1416,16 @@ unsubscribe-body-offer = Sealwax contacts the sender only when you choose Unsubs
 unsubscribe-body = Sealwax contacts each sender only when you choose Unsubscribe. Mail you already have stays where it is.
 # The dialog's button that unsubscribes.
 unsubscribe-confirm = Unsubscribe
-# How Unsubscribe works for one sender. { $host } is the sender's website, or the words "the sender"; { $address } is an email address, or the words "the list".
+# How Unsubscribe works for one sender. { $host } is the sender's website, or the words "the sender"; { $address } is the mailing list's email address and { $sender } the user's own.
 unsubscribe-how-one-click = One click: Sealwax tells { $host }
-unsubscribe-how-mail = By email to { $address }
+unsubscribe-how-mail = By email to { $address }, from { $sender }
 unsubscribe-how-web = On { $host }'s page, in your browser
 unsubscribe-how-none = No way to unsubscribe that Sealwax can use
-# Words that stand in for { $host } and { $address } above when they aren't known.
+# Words that stand in for { $host } above when it isn't known.
 unsubscribe-host-fallback = the sender
-unsubscribe-list-fallback = the list
+# The message such an email holds, below the line with its address: { $subject } is its subject and { $text } its text, both the mailing list's own words.
+unsubscribe-mail-subject = Subject: { $subject }
+unsubscribe-mail-text = Text: { $text }
 # For a sender already unsubscribed from. { $day } is the date, e.g. "3 December 2026"; { $how } is the line from above.
 unsubscribe-row-done = Unsubscribed on { $day }. { $how }
 # The button that opens the sender's page in the browser.

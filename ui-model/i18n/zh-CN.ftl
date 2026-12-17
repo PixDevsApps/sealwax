@@ -1093,13 +1093,14 @@ unsubscribe-heading-many = 退订来自 { $count } 位发件人的邮件？
 unsubscribe-body-offer = 选择“退订”后，Sealwax 才会联系发件人。
 unsubscribe-body = 选择“退订”后，Sealwax 才会联系各位发件人。已有邮件会保留在原处。
 unsubscribe-confirm = 退订
-# { $host } 是发件人的网站或“发件人”，{ $address } 是邮件地址或“邮件列表”。
+# { $host } 是发件人的网站或“发件人”，{ $address } 是邮件列表的地址，{ $sender } 是用户自己的地址。
 unsubscribe-how-one-click = 一键退订：由 Sealwax 向 { $host } 提交请求
-unsubscribe-how-mail = 向 { $address } 发送退订邮件
+unsubscribe-how-mail = 使用 { $sender } 向 { $address } 发送退订邮件
 unsubscribe-how-web = 在浏览器中打开 { $host } 的退订页面
 unsubscribe-how-none = Sealwax 找不到可用的退订方式
 unsubscribe-host-fallback = 发件人
-unsubscribe-list-fallback = 邮件列表
+unsubscribe-mail-subject = 主题：{ $subject }
+unsubscribe-mail-text = 正文：{ $text }
 # { $day } 是日期，{ $how } 是上面的一种退订方式。
 unsubscribe-row-done = 已于 { $day } 退订。{ $how }
 unsubscribe-open-page = 打开页面

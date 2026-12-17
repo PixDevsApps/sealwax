@@ -1,0 +1,33 @@
+# Unsubscribe by email (ADR-023): the dialog shows the whole message before it goes out, and a list
+# that names several addresses gets none. Every name, address and message is fictional.
+# Run: tools/headless.sh 36 target/debug/sealwax-selftest --self-test tests/selftest/unsubscribe-mail.sealwax-test
+
+desktop tiling
+resize 1440 900
+list-wait
+engine-attach
+triage-mark-read-on-open false
+triage-account Work work
+folder inbox Work
+mail-add Work:inbox 2m "Ukens nyheter" from=Avisa address=nyheter@avisa.example unsubscribe=mailto:ut@avisa.example?subject=stopp&body=id%2017&cc=anna@example.test
+mail-add Work:inbox 5m "Månedens nyheter" from=Bladet address=nyheter@bladet.example unsubscribe=mailto:ut@bladet.example,anna@example.test?subject=hei
+assert-list-count 2
+
+list-select 0
+action win.unsubscribe
+wait-until assert-text-contains unsubscribe-list-0 "By email to ut@avisa.example, from "
+assert-text-contains unsubscribe-list-0 "Subject: stopp"
+assert-text-contains unsubscribe-list-0 "Text: id 17"
+setup-respond unsubscribe-dialog unsubscribe
+wait-until assert-composer outbox 1
+wait-until assert-toast "Message queued"
+action win.undo
+wait-until assert-composer outbox 0
+
+# Which of two addresses is the list's can't be told: nothing to send, and Unsubscribe is off.
+list-select 1
+action win.unsubscribe
+wait-until assert-text-contains unsubscribe-list-0 "No way to unsubscribe that Sealwax can use"
+assert-response unsubscribe-dialog unsubscribe disabled
+setup-respond unsubscribe-dialog cancel
+assert-composer outbox 0

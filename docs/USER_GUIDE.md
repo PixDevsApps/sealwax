@@ -249,7 +249,7 @@ Newsletters and other mailing lists usually say how to leave them in a hidden he
 A dialog lists each sender once, with how Sealwax will unsubscribe, and nothing happens until you choose **Unsubscribe**:
 
 - **One click:** the sender asked for it (RFC 8058), so Sealwax tells the sender's web server directly, naming the server in the dialog. The request carries nothing about you but the address in the link the sender gave.
-- **By email:** Sealwax sends the short message the sender asked for, from the account the newsletter came to. It waits in the outbox for a few seconds, so Undo works as for any message you send.
+- **By email:** Sealwax sends the short message the sender asked for, from the account the newsletter came to. The dialog shows the whole message: the address, the subject and the text. It goes to one address only, without your signature; when a sender names several, Sealwax uses another way it offers, or none. It waits in the outbox for a few seconds, so Undo works as for any message you send.
 - **On the sender's page:** the sender only offers a web page. **Open Page** opens it in your browser; finish there.
 
 A toast says how it went. Sealwax remembers whom you unsubscribed from, and the dialog says so if their mail keeps coming. Mail you already have stays where it is; a sender may take a few days to stop. A sender can't tell you opened the dialog: Sealwax contacts nobody until you choose Unsubscribe or Open Page.
@@ -811,6 +811,7 @@ Sealwax talks only to the servers your mail needs, and keeps each message sealed
 | Your domain's own HTTPS autoconfig | Your full address | While adding an account |
 | Mozilla's ISPDB, DNS, and likely mail server names | Only your domain name; a TLS check of the servers, without your address | While adding an account |
 | Servers that hold a message's images | Your IP address and the time, as for any web page | Only for a message or sender you allowed |
+| A mailing list's web server | The one-click request from the list's own link, to the server the dialog names; it sees your IP address | Only when you choose Unsubscribe for such a list |
 | Your browser | A link you chose to open, and the online user guide | When you open it |
 | Your desktop's notification server | A new message's sender and subject (only a count with `show = "count"`) | New mail, unless notifications are off |
 | GitHub (`api.github.com`) | A request for Sealwax's latest release, with nothing about you in it; GitHub sees your IP address | Only when you choose Check for Updates… |

@@ -88,7 +88,7 @@ fn is_attribution(line: &str) -> bool {
 
 /// Characters that render as nothing: zero-width spaces and joiners, bidi marks, the soft hyphen,
 /// the byte order mark, and the combining grapheme joiner newsletters pad their preheaders with.
-fn invisible(c: char) -> bool {
+pub(crate) fn invisible(c: char) -> bool {
     matches!(
         c,
         '\u{00AD}'

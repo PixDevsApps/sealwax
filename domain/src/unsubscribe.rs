@@ -3,7 +3,10 @@
 //! use, each in angle brackets; [`methods`] turns them into what Unsubscribe does, best first.
 //! The URIs are the sender's: never log them.
 
+use crate::address::is_sendable;
+use crate::compose::text::header_text;
 use crate::mailto::{self, Mailto};
+use crate::snippet;
 
 /// The most URIs kept from one header.
 const MAX_URIS: usize = 4;
@@ -58,14 +61,79 @@ fn scheme(uri: &str, scheme: &str) -> bool {
         .is_some_and(|start| start.eq_ignore_ascii_case(scheme))
 }
 
+/// The message a `mailto:` method sends, whole: the dialog shows it and the outbox gets it, so
+/// nothing goes out the user hasn't seen.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Request {
+    /// The one address it goes to.
+    pub address: String,
+    /// The list's subject, or [`DEFAULT_SUBJECT`].
+    pub subject: String,
+    /// The list's text; empty when it asks for none.
+    pub body: String,
+}
+
+/// The subject of a request whose list names none.
+const DEFAULT_SUBJECT: &str = "unsubscribe";
+
+impl std::fmt::Debug for Request {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Request")
+            .field("subject_len", &self.subject.len())
+            .field("body_len", &self.body.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Request {
+    /// The request a `mailto:` URI asks for. `None` unless it names exactly one address Sealwax
+    /// can send to: which of several is the list's can't be told. Its cc and bcc are left out,
+    /// and so are characters that show nothing or reorder what is shown.
+    fn from_uri(uri: &str) -> Option<Self> {
+        let parsed = mailto::parse(uri).ok()?;
+        let (address, others) = parsed.to.split_first()?;
+        if !is_sendable(address)
+            || others
+                .iter()
+                .any(|other| !other.eq_ignore_ascii_case(address))
+        {
+            return None;
+        }
+        let visible =
+            |text: &str| -> String { text.chars().filter(|c| !snippet::invisible(*c)).collect() };
+        let subject = header_text(&visible(parsed.subject.as_deref().unwrap_or_default()));
+        Some(Self {
+            address: address.clone(),
+            subject: if subject.is_empty() {
+                DEFAULT_SUBJECT.to_owned()
+            } else {
+                subject
+            },
+            body: visible(parsed.body.as_deref().unwrap_or_default())
+                .trim()
+                .to_owned(),
+        })
+    }
+
+    /// The request as a `mailto:` link's fields, to fill a draft with.
+    pub fn mailto(&self) -> Mailto {
+        Mailto {
+            to: vec![self.address.clone()],
+            subject: Some(self.subject.clone()),
+            body: Some(self.body.clone()),
+            ..Mailto::default()
+        }
+    }
+}
+
 /// How a message can be unsubscribed from, from its normalized header and whether it asked for
 /// one-click.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct Methods {
     /// The HTTPS URI to POST to (RFC 8058), when the message asked for one-click.
     pub one_click: Option<String>,
-    /// The first `mailto:` URI with an address, parsed.
-    pub mailto: Option<Mailto>,
+    /// The message to the first `mailto:` URI with exactly one address.
+    pub mail: Option<Request>,
     /// The first web page, to open in the browser.
     pub web: Option<String>,
 }
@@ -74,7 +142,7 @@ impl std::fmt::Debug for Methods {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Methods")
             .field("one_click", &self.one_click.is_some())
-            .field("mailto", &self.mailto)
+            .field("mail", &self.mail)
             .field("web", &self.web.is_some())
             .finish()
     }
@@ -112,7 +180,7 @@ impl Methods {
     pub fn best(&self) -> Option<Method> {
         if self.one_click.is_some() {
             Some(Method::OneClick)
-        } else if self.mailto.is_some() {
+        } else if self.mail.is_some() {
             Some(Method::Mail)
         } else if self.web.is_some() {
             Some(Method::Web)
@@ -129,11 +197,8 @@ pub fn methods(normalized: &str, one_click: bool) -> Methods {
         .filter_map(|uri| uri.strip_prefix('<')?.strip_suffix('>'))
     {
         if mailto::is_mailto(uri) {
-            if out.mailto.is_none()
-                && let Ok(parsed) = mailto::parse(uri)
-                && !parsed.to.is_empty()
-            {
-                out.mailto = Some(parsed);
+            if out.mail.is_none() {
+                out.mail = Request::from_uri(uri);
             }
         } else if scheme(uri, "https:") {
             if one_click && out.one_click.is_none() {
@@ -201,11 +266,8 @@ mod tests {
         let found = methods(header, true);
         assert_eq!(found.one_click.as_deref(), Some("https://list.example/u/1"));
         assert_eq!(found.best(), Some(Method::OneClick));
-        assert_eq!(found.mailto.as_ref().unwrap().to, ["leave@list.example"]);
-        assert_eq!(
-            found.mailto.as_ref().unwrap().subject.as_deref(),
-            Some("stop")
-        );
+        assert_eq!(found.mail.as_ref().unwrap().address, "leave@list.example");
+        assert_eq!(found.mail.as_ref().unwrap().subject, "stop");
 
         let found = methods(header, false);
         assert_eq!(found.one_click, None);
@@ -222,6 +284,51 @@ mod tests {
             "no address"
         );
         assert_eq!(methods("", true).best(), None);
+    }
+
+    #[test]
+    fn a_request_goes_to_one_address() {
+        for several in [
+            "<mailto:leave@list.example,anna@example.test>",
+            "<mailto:leave@list.example?to=anna@example.test>",
+            "<mailto:leave@list.example%2Canna@example.test>",
+            "<mailto:?to=leave@list.example&to=anna@example.test>",
+            "<mailto:bjørn@list.example>",
+            "<mailto:not-an-address>",
+        ] {
+            assert_eq!(methods(several, false).best(), None, "{several}");
+            let found = methods(&format!("{several}, <https://list.example/u/1>"), false);
+            assert_eq!(found.best(), Some(Method::Web), "{several}");
+            let found = methods(&format!("{several}, <mailto:ut@list.example>"), false);
+            assert_eq!(found.mail.unwrap().address, "ut@list.example", "{several}");
+        }
+        let found = methods("<mailto:leave@list.example,LEAVE@list.example>", false);
+        assert_eq!(
+            found.mail.unwrap().address,
+            "leave@list.example",
+            "one twice"
+        );
+    }
+
+    #[test]
+    fn a_request_is_what_the_list_asks_for_and_shows_whole() {
+        let mail = |uri: &str| methods(&format!("<{uri}>"), false).mail.unwrap();
+        let plain = mail("mailto:leave@list.example?cc=anna@example.test&bcc=per@example.test");
+        assert_eq!(plain.subject, "unsubscribe");
+        assert_eq!(plain.body, "");
+        let filled = plain.mailto();
+        assert_eq!(filled.to, ["leave@list.example"]);
+        assert!(filled.cc.is_empty() && filled.bcc.is_empty());
+
+        let asked = mail(
+            "mailto:leave@list.example?subject=%20leave%20%E2%80%AEnews%20&body=id%2017%0D%0A",
+        );
+        assert_eq!(asked.subject, "leave news");
+        assert_eq!(asked.body, "id 17");
+        assert_eq!(
+            mail("mailto:leave@list.example?subject=%20").subject,
+            "unsubscribe"
+        );
     }
 
     #[test]
