@@ -51,12 +51,15 @@ PAGES_REPO = "https://github.com/PixDevsApps/sealwax-flatpak.git"
 RELEASE_REF = f"https://github.com/PixDevsApps/sealwax/releases/latest/download/{APP_ID}.flatpakref"
 
 
-# The published commit carries the project's name and its no-reply address, whatever git is set up
-# with on this computer.
-GIT = (
-    "git", "-c", "user.name=PixDevsApps",
-    "-c", "user.email=196759304+PixDevsApps@users.noreply.github.com",
-)
+# The published commit carries the project's name and its no-reply address, whatever git's
+# settings and environment say on this computer.
+IDENTITY = {
+    f"GIT_{role}_{key}": value
+    for role in ("AUTHOR", "COMMITTER")
+    for key, value in (
+        ("NAME", "PixDevsApps"), ("EMAIL", "196759304+PixDevsApps@users.noreply.github.com"),
+    )
+}
 # The commit a checked build, and the signed site, were made from.
 COMMIT = "COMMIT"
 SITE_COMMIT = WORK / "site-commit"
@@ -79,6 +82,11 @@ def release_dir(ver: str) -> pathlib.Path:
     return WORK / "release" / ver
 
 
+def tagged_commit(ver: str) -> str:
+    """The commit the tag v`ver` names; a branch or anything else of that name isn't it."""
+    return output("git", "rev-parse", "--verify", "--quiet", f"refs/tags/v{ver}^{{commit}}")
+
+
 def check_head(ver: str) -> None:
     if "--untagged" in sys.argv[2:]:
         return
@@ -86,7 +94,7 @@ def check_head(ver: str) -> None:
     if output("git", "status", "--porcelain", "--untracked-files=no"):
         raise SystemExit("the working tree has uncommitted changes")
     try:
-        tagged = output("git", "rev-parse", f"{tag}^{{commit}}")
+        tagged = tagged_commit(ver)
     except subprocess.CalledProcessError:
         raise SystemExit(f"no tag {tag}: tag the version commit first (or --untagged)")
     if tagged != output("git", "rev-parse", "HEAD"):
@@ -96,7 +104,7 @@ def check_head(ver: str) -> None:
 def check_made(made: pathlib.Path, ver: str, step: str) -> str:
     """The commit tagged v`ver`, if `made` says that `step` ran for it."""
     try:
-        tagged = output("git", "rev-parse", f"v{ver}^{{commit}}")
+        tagged = tagged_commit(ver)
     except subprocess.CalledProcessError:
         raise SystemExit(f"no tag v{ver}")
     if not made.exists() or made.read_text().strip() != tagged:
@@ -280,7 +288,10 @@ def publish(ver: str) -> None:
     shutil.copytree(SITE, pages)
     run("git", "init", "--quiet", "--initial-branch=main", cwd=pages)
     run("git", "add", "--all", cwd=pages)
-    run(*GIT, "commit", "--quiet", "--message", f"Sealwax {ver}", cwd=pages)
+    run(
+        "git", "commit", "--quiet", "--no-gpg-sign", "--message", f"Sealwax {ver}", cwd=pages,
+        env={**os.environ, **IDENTITY},
+    )
     run("git", "push", "--force", PAGES_REPO, "main", cwd=pages)
 
 

@@ -14,6 +14,10 @@ import unittest
 
 TOOLS = pathlib.Path(__file__).resolve().parent
 APP_ID = "io.github.pixdevsapps.Sealwax"
+OTHERS = {
+    f"GIT_{role}_{key}": f"personal-{role}@example.invalid".lower()
+    for role in ("AUTHOR", "COMMITTER") for key in ("NAME", "EMAIL")
+}
 NOREPLY = "PixDevsApps <196759304+PixDevsApps@users.noreply.github.com>"
 BUILDER = f"""#!/bin/bash
 [[ $1 == --version ]] && {{ echo stub; exit; }}
@@ -54,14 +58,17 @@ class Scratch(unittest.TestCase):
         for name, text in {
             "gh": f'#!/bin/sh\necho "$@" >> {self.top}/gh.log\n', "flatpak-builder": BUILDER,
             "flatpak": FLATPAK, "gpg": GPG, "ostree": "#!/bin/sh\n",
+            "makepkg": "#!/bin/sh\necho pkgbase = sealwax-bin\n",
             "appstreamcli": "#!/bin/sh\n", "desktop-file-validate": "#!/bin/sh\n",
         }.items():
             (bin_dir / name).write_text(text)
             (bin_dir / name).chmod(0o755)
         self.git("config", "--global", "user.name", "Personal Name", cwd=self.top)
         self.git("config", "--global", "user.email", "personal@example.invalid", cwd=self.top)
+        for role in ("author", "committer"):
+            self.git("config", "--global", f"{role}.email", "personal@example.invalid", cwd=self.top)
         self.git("config", "--global", "init.defaultBranch", "main", cwd=self.top)
-        for bare in ("origin", "pages"):
+        for bare in ("origin", "pages", "aur"):
             self.git("init", "--quiet", "--bare", str(self.top / f"{bare}.git"), cwd=self.top)
 
         for name in ("release", "flatpak", "package-source", "flatpak-cargo-sources"):
@@ -103,6 +110,11 @@ class Scratch(unittest.TestCase):
     def done(self, tool, *args, **env):
         code, said = self.python(tool, *args, **env)
         self.assertEqual(code, 0, said)
+
+    def only_a_branch(self):
+        """v9.9.9 is a branch, and no tag."""
+        self.git("tag", "--delete", "v9.9.9")
+        self.git("branch", "v9.9.9")
 
     def move_tag(self):
         self.git("commit", "--quiet", "--allow-empty", "--message", "a fix")
@@ -148,6 +160,34 @@ class Packages(Scratch):
         self.built()
         self.done("release", "github")
 
+    def test_a_branch_named_as_the_version_is_no_tag(self):
+        self.built()
+        self.only_a_branch()
+        self.refused("isn't the commit tagged v9.9.9", "release", "github")
+        self.assertEqual(self.uploaded(), "")
+
+    def test_the_aur_commit_is_the_projects(self):
+        template = self.repo / "packaging" / "aur" / "sealwax-bin" / "PKGBUILD.in"
+        template.parent.mkdir(parents=True)
+        for recipe in (template, self.repo / "packaging" / "PKGBUILD.in"):
+            recipe.write_text("depends=('gtk4')\noptdepends=('gnupg')\npkgver=@PKGVER@\n")
+        self.git("add", "--all")
+        self.git("commit", "--quiet", "--message", "recipes")
+        self.git("tag", "--force", "v9.9.9")
+        self.built()
+        seed = self.top / "seed"
+        self.git("clone", "--quiet", str(self.top / "aur.git"), str(seed), cwd=self.top)
+        self.git("commit", "--quiet", "--allow-empty", "--message", "before", cwd=seed)
+        self.git("push", "--quiet", "origin", "HEAD:master", cwd=seed)
+        checkout = self.repo / ".local" / "aur" / "sealwax-bin"
+        checkout.parent.mkdir(parents=True)
+        self.git("clone", "--quiet", "--branch", "master", str(self.top / "aur.git"),
+                 str(checkout), cwd=self.top)
+        self.done("release", "aur", **OTHERS)
+        said = self.git("log", "-1", "--format=%s|%an <%ae>|%cn <%ce>", "master",
+                        cwd=self.top / "aur.git")
+        self.assertEqual(said, f"Update to 9.9.9|{NOREPLY}|{NOREPLY}")
+
     def test_files_from_another_commit_are_refused(self):
         self.built()
         self.move_tag()
@@ -179,7 +219,7 @@ class Flatpak(Scratch):
 
     def test_a_checked_build_is_published_under_the_projects_name(self):
         for step in ("build", "site", "publish"):
-            self.done("flatpak", step)
+            self.done("flatpak", step, **OTHERS)
         pages = self.top / "pages.git"
         self.assertEqual(self.git("log", "--format=%an <%ae>", "main", cwd=pages), NOREPLY)
         self.assertEqual(self.git("log", "--format=%cn <%ce>", "main", cwd=pages), NOREPLY)
@@ -194,6 +234,14 @@ class Flatpak(Scratch):
     def test_an_untagged_build_is_not_signed(self):
         self.done("flatpak", "build", "--untagged")
         self.refused("run build first", "flatpak", "site")
+
+    def test_a_branch_named_as_the_version_is_no_tag(self):
+        self.done("flatpak", "build")
+        self.done("flatpak", "site")
+        self.only_a_branch()
+        self.refused("no tag v9.9.9", "flatpak", "build")
+        self.refused("no tag v9.9.9", "flatpak", "site")
+        self.refused("no tag v9.9.9", "flatpak", "publish")
 
     def test_a_site_from_before_the_tag_moved_is_not_published(self):
         self.done("flatpak", "build")

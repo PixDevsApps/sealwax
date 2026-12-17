@@ -44,11 +44,14 @@ FLATPAK_REF = root / ".local" / "flatpak" / "site" / "io.github.pixdevsapps.Seal
 # a release is built in this one, which names no one's home.
 BUILD_DIR = pathlib.Path("/var/tmp/sealwax-build")
 # What a release step commits to a public repository carries the project's name and its no-reply
-# address, whatever git is set up with on this computer.
-GIT = (
-    "git", "-c", "user.name=PixDevsApps",
-    "-c", "user.email=196759304+PixDevsApps@users.noreply.github.com",
-)
+# address, whatever git's settings and environment say on this computer.
+IDENTITY = {
+    f"GIT_{role}_{key}": value
+    for role in ("AUTHOR", "COMMITTER")
+    for key, value in (
+        ("NAME", "PixDevsApps"), ("EMAIL", "196759304+PixDevsApps@users.noreply.github.com"),
+    )
+}
 # The commit the files beside it were built from; not uploaded.
 COMMIT = "COMMIT"
 
@@ -94,7 +97,7 @@ def check_release(ver: str) -> None:
     if output("git", "status", "--porcelain", "--untracked-files=no"):
         raise SystemExit("the working tree has uncommitted changes")
     tagged = subprocess.run(
-        ["git", "rev-parse", "--verify", "--quiet", f"{tag}^{{commit}}"],
+        ["git", "rev-parse", "--verify", "--quiet", f"refs/tags/{tag}^{{commit}}"],
         cwd=root, capture_output=True, text=True,
     ).stdout.strip()
     if tagged != output("git", "rev-parse", "HEAD"):
@@ -285,7 +288,10 @@ def aur(ver: str) -> None:
     srcinfo = output("makepkg", "--printsrcinfo", cwd=checkout)
     (checkout / ".SRCINFO").write_text(srcinfo + "\n")
     run("git", "add", "PKGBUILD", ".SRCINFO", cwd=checkout)
-    run(*GIT, "commit", "-m", f"Update to {ver}", cwd=checkout)
+    run(
+        "git", "commit", "--no-gpg-sign", "-m", f"Update to {ver}", cwd=checkout,
+        env={**env, **IDENTITY},
+    )
     run("git", "push", "origin", "HEAD:master", cwd=checkout, env=env)
 
 
