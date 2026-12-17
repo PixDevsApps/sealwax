@@ -68,7 +68,7 @@ files-show pgp-wrapped
 wait-until assert-files message pgp-wrapped
 wait-until assert-files shows "The meeting moved to Friday."
 assert-files shows "Signed by Ada Lovelace <ada@example.test> · checked"
-assert-files shows "Text outside the signed part isn't shown"
+assert-files shows "Content outside the signed part isn't shown"
 assert-files lacks "wire the money"
 assert-files lacks "Thanks, Mallory"
 assert-labelled

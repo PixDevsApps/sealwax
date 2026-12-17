@@ -1010,7 +1010,7 @@ protection-signed-error-tooltip = GnuPG 无法检查此签名
 protection-decrypted = 已加密 · 已用你的密钥解密
 protection-decrypted-tooltip = 解密后的文字只保留在内存中，不会保存到本机、纳入搜索或在回复时引用
 # 已签名或加密的文字上下内容被省略时显示的说明及提示。
-protection-left-out-unsigned = 已隐藏签名范围之外的文字
+protection-left-out-unsigned = 已隐藏签名范围之外的内容
 protection-left-out-unencrypted = 已隐藏加密范围之外的文字
 protection-left-out-tooltip = 任何人都可以在已签名或加密的文字前后添加内容。选择“查看原始邮件”可查看完整邮件
 # 上述说明的无障碍描述。{ $text } 是说明，{ $tooltip } 是提示。

@@ -40,10 +40,11 @@ pub(super) enum Body {
     Unreadable(Unreadable),
 }
 
-/// Why text of the body isn't shown.
+/// Why some of the message isn't shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum LeftOut {
-    /// Outside a clear-signed block: the signature doesn't cover it.
+    /// Outside a clear-signed block, or beside a PGP/MIME signed part: the signature doesn't
+    /// cover it.
     Unsigned,
     /// Outside an inline encrypted block.
     Unencrypted,
@@ -58,7 +59,8 @@ pub(super) struct Prepared {
     pub signature: Option<Signature>,
     /// The message was encrypted and is shown decrypted.
     pub decrypted: bool,
-    /// Text stood outside the inline signed or encrypted block and isn't shown (#32).
+    /// Something stood outside the signed part, or text outside the inline signed or encrypted
+    /// block (#32), and isn't shown.
     pub left_out: Option<LeftOut>,
     /// The decrypted MIME content the body and the attachment cards come from: their part
     /// numbers are its, not the stored message's.
@@ -205,8 +207,38 @@ fn unchecked(kind: SignatureKind, gpg: Option<&Gpg>) -> Signature {
     }
 }
 
-/// A message that isn't PGP/MIME encrypted (or a decrypted message's content).
+/// A message that isn't PGP/MIME encrypted (or a decrypted message's content). Of a message with
+/// a PGP/MIME signature at its root only the signed part is shown.
 fn clear(
+    detail: &MessageDetail,
+    raw: &[u8],
+    inspection: &Inspection,
+    gpg: Option<&Gpg>,
+) -> Prepared {
+    let Some(signed) = (inspection.signed == Some(SignatureKind::PgpMime))
+        .then(|| pgp::signed_parts(raw))
+        .flatten()
+    else {
+        return shown(detail, raw, inspection, gpg);
+    };
+    let covered = |part: &u32| signed.binary_search(part).is_ok();
+    let mut inside = detail.clone();
+    inside.text_parts.retain(covered);
+    inside.html_parts.retain(covered);
+    inside
+        .attachments
+        .retain(|attachment| covered(&attachment.part) || inspection.hidden.contains(&attachment.part));
+    let all = (inside.text_parts.len(), inside.html_parts.len(), inside.attachments.len())
+        == (detail.text_parts.len(), detail.html_parts.len(), detail.attachments.len());
+    let mut prepared = shown(&inside, raw, inspection, gpg);
+    if !all {
+        prepared.left_out = Some(LeftOut::Unsigned);
+    }
+    prepared
+}
+
+/// The parts `detail` lists, with the message's signature.
+fn shown(
     detail: &MessageDetail,
     raw: &[u8],
     inspection: &Inspection,
@@ -890,5 +922,88 @@ mod tests {
             without.body,
             Body::Unreadable(Unreadable::Encrypted(Encryption::PgpMime))
         ));
+    }
+
+    /// Only what a PGP/MIME signature is over is shown with it, wherever the rest stands.
+    #[test]
+    fn what_stands_beside_the_signed_part_is_left_out() {
+        const SIGNED: &str = "Content-Type: multipart/mixed; boundary=\"m\"\r\n\r\n\
+            --m\r\nContent-Type: text/plain\r\n\r\nThe minutes.\r\n\
+            --m\r\nContent-Type: application/pdf; name=\"minutes.pdf\"\r\n\r\n%PDF\r\n--m--\r\n";
+        const TEXT: &str = "Content-Type: text/plain\r\n\r\nAnother text.";
+        const HTML: &str = "Content-Type: text/html\r\n\r\n<p>Another text.</p>";
+        const FILE: &str = "Content-Type: application/pdf; name=\"other.pdf\"\r\n\r\n%PDF";
+        let Some((home, gpg)) = keyring() else {
+            eprintln!("GnuPG isn't installed: skipped");
+            return;
+        };
+        let sign = || {
+            use std::io::Write;
+            let mut child = std::process::Command::new("gpg")
+                .env("GNUPGHOME", &home)
+                .args(["--batch", "--quiet", "--no-tty", "--armor", "--detach-sign"])
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .unwrap_or_else(|error| panic!("gpg: {error}"));
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(SIGNED.as_bytes());
+            }
+            let output = child.wait_with_output().unwrap_or_else(|error| panic!("gpg: {error}"));
+            String::from_utf8_lossy(&output.stdout).replace('\n', "\r\n")
+        };
+        let signature = format!("Content-Type: application/pgp-signature\r\n\r\n{}", sign());
+        let message = |preamble: &str, more: &[&str]| {
+            let mut raw = format!(
+                "From: Ada <ada@example.com>\r\nSubject: x\r\nMIME-Version: 1.0\r\n\
+                 Content-Type: multipart/signed; protocol=\"application/pgp-signature\"; boundary=\"s\"\r\n\r\n\
+                 {preamble}"
+            );
+            for part in [SIGNED, signature.as_str()].iter().chain(more) {
+                raw.push_str(&format!("--s\r\n{part}\r\n"));
+            }
+            raw.push_str("--s--\r\n");
+            raw.into_bytes()
+        };
+        let shown = |raw: &[u8], gpg: Option<&Gpg>| prepare(&detail(raw), Some(raw), gpg);
+        let checked = |prepared: &Prepared| {
+            matches!(
+                prepared.signature,
+                Some(Signature::Checked(pgp::Verdict::Checked { .. }))
+            )
+        };
+        let names = |prepared: &Prepared| -> Vec<String> {
+            let names = prepared.attachments.iter();
+            names.filter_map(|card| card.name.clone()).collect()
+        };
+        let whole = shown(&message("", &[]), Some(&gpg));
+        let added = [&[TEXT][..], &[HTML], &[FILE], &[TEXT, HTML, FILE]]
+            .map(|more| shown(&message("", more), Some(&gpg)));
+        let without = shown(&message("", &[HTML, FILE]), None);
+        // A second boundary in the middle of a line, where the parser also takes one.
+        let before = format!("x --s\r\n{HTML}\r\nx --s\r\n{signature}\r\n");
+        let moved = shown(&message(&before, &[]), Some(&gpg));
+        let _ = std::process::Command::new("gpgconf")
+            .env("GNUPGHOME", &home)
+            .args(["--kill", "all"])
+            .status();
+        let _ = std::fs::remove_dir_all(&home);
+
+        assert!(checked(&whole), "{:?}", whole.signature);
+        assert_eq!(whole.left_out, None);
+        assert!(added.iter().all(checked));
+        for prepared in added.iter().chain([&without]) {
+            assert_eq!(prepared.left_out, Some(LeftOut::Unsigned));
+        }
+        for prepared in added.iter().chain([&whole, &without]) {
+            assert!(
+                matches!(&prepared.body, Body::Plain(text) if text.trim() == "The minutes."),
+                "{:?}",
+                prepared.body
+            );
+            assert_eq!(names(prepared), ["minutes.pdf"]);
+        }
+        assert!(!checked(&moved), "{:?} over {:?}", moved.signature, moved.body);
     }
 }

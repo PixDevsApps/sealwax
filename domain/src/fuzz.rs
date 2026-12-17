@@ -62,6 +62,7 @@ pub fn message(data: &[u8]) {
 
     let inspection = reading::inspect(data);
     let _ = crate::pgp::work(data);
+    let _ = crate::pgp::signed_parts(data);
     let _ = crate::pgp::status(data);
     let _ = crate::pgp::user_ids(&String::from_utf8_lossy(data));
     let _ = crate::pgp::keys(&String::from_utf8_lossy(data));

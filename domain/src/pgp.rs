@@ -6,10 +6,12 @@
 //!
 //! PGP/MIME (RFC 3156): `multipart/encrypted` anywhere in the message is decrypted; a
 //! `multipart/signed` is checked only at the root of the message (or of the decrypted content),
-//! since one further down covers only part of what is shown. Inline PGP: the first armoured
-//! block of the text body.
+//! since one further down covers only part of what is shown, and of such a message only the
+//! signed part is shown ([`signed_parts`]). Inline PGP: the first armoured block of the text
+//! body.
 
-use mail_parser::{MessageParser, MimeHeaders, PartType};
+use mail_parser::{Message, MessageParser, MessagePart, MimeHeaders, PartType};
+use std::ops::Range;
 
 /// The most bytes handed to GnuPG or taken back from it.
 pub const MAX_BYTES: usize = 64 * 1024 * 1024;
@@ -31,18 +33,6 @@ pub enum Work {
 /// The PGP/MIME work `raw` needs, if any.
 pub fn work(raw: &[u8]) -> Option<Work> {
     let message = MessageParser::default().parse(raw)?;
-    let kind = |part: &mail_parser::MessagePart<'_>| {
-        part.content_type()
-            .map(|content_type| {
-                format!(
-                    "{}/{}",
-                    content_type.ctype(),
-                    content_type.subtype().unwrap_or_default()
-                )
-                .to_ascii_lowercase()
-            })
-            .unwrap_or_default()
-    };
     for part in &message.parts {
         if let PartType::Multipart(children) = &part.body
             && kind(part) == "multipart/encrypted"
@@ -55,29 +45,19 @@ pub fn work(raw: &[u8]) -> Option<Work> {
                 .then(|| Work::Decrypt(ciphertext.to_vec()));
         }
     }
+    let children = signed_root(&message)?;
     let root = message.parts.first()?;
-    let PartType::Multipart(children) = &root.body else {
-        return None;
-    };
-    if kind(root) != "multipart/signed" {
-        return None;
-    }
-    let content_type = root.content_type()?;
-    let attribute = |name: &str| {
-        content_type.attributes().and_then(|attributes| {
-            attributes
-                .iter()
-                .find(|attribute| attribute.name.eq_ignore_ascii_case(name))
-                .map(|attribute| attribute.value.to_string())
-        })
-    };
-    if !attribute("protocol")?.eq_ignore_ascii_case("application/pgp-signature") {
-        return None;
-    }
-    let boundary = attribute("boundary")?;
+    let boundary = attribute(root, "boundary")?;
     let start = usize::try_from(root.offset_body).ok()?;
     let end = usize::try_from(root.offset_end).ok()?.min(raw.len());
-    let signed = first_part(raw.get(start..end)?, boundary.as_bytes())?;
+    let signed = first_part(raw, start..end, boundary.as_bytes())?;
+    // The part that is shown must be the one that is checked, byte for byte: the parser also
+    // takes a boundary in the middle of a line for one.
+    let shown = message.parts.get(*children.first()? as usize)?;
+    if (shown.offset_header as usize, shown.offset_end as usize) != (signed.start, signed.end) {
+        return None;
+    }
+    let signed = raw.get(signed)?;
     let signature = children
         .get(1)
         .and_then(|index| message.parts.get(*index as usize))?
@@ -89,9 +69,63 @@ pub fn work(raw: &[u8]) -> Option<Work> {
     })
 }
 
-/// The bytes of a multipart body's first part: after the first delimiter line, up to the line
-/// break before the next delimiter (RFC 2046 §5.1.1: that line break belongs to the delimiter).
-fn first_part<'a>(body: &'a [u8], boundary: &[u8]) -> Option<&'a [u8]> {
+/// The numbers of the parts a PGP/MIME signature at `raw`'s root is over: the root's first part
+/// and those in it, in order. `None` when the root isn't signed so. RFC 1847 has nothing but the signature
+/// beside the signed part; whatever else stands there isn't signed.
+pub fn signed_parts(raw: &[u8]) -> Option<Vec<u32>> {
+    let message = MessageParser::default().parse(raw)?;
+    let mut waiting = vec![*signed_root(&message)?.first()?];
+    let mut parts = Vec::new();
+    while let Some(index) = waiting.pop() {
+        if let Some(PartType::Multipart(children)) =
+            message.parts.get(index as usize).map(|part| &part.body)
+        {
+            waiting.extend(children);
+        }
+        parts.push(index);
+    }
+    parts.sort_unstable();
+    Some(parts)
+}
+
+/// The parts of a message whose root is a PGP/MIME signed multipart.
+fn signed_root<'a>(message: &'a Message<'_>) -> Option<&'a [u32]> {
+    let root = message.parts.first()?;
+    let PartType::Multipart(children) = &root.body else {
+        return None;
+    };
+    (kind(root) == "multipart/signed"
+        && attribute(root, "protocol")?.eq_ignore_ascii_case("application/pgp-signature"))
+    .then_some(children)
+}
+
+fn kind(part: &MessagePart<'_>) -> String {
+    part.content_type()
+        .map(|content_type| {
+            format!(
+                "{}/{}",
+                content_type.ctype(),
+                content_type.subtype().unwrap_or_default()
+            )
+            .to_ascii_lowercase()
+        })
+        .unwrap_or_default()
+}
+
+fn attribute(part: &MessagePart<'_>, name: &str) -> Option<String> {
+    part.content_type()?
+        .attributes()?
+        .iter()
+        .find(|attribute| attribute.name.eq_ignore_ascii_case(name))
+        .map(|attribute| attribute.value.to_string())
+}
+
+/// Where the first part of the multipart body at `body` in `raw` stands: after the first
+/// delimiter line, up to the line break before the next delimiter (RFC 2046 §5.1.1: that line
+/// break belongs to the delimiter).
+fn first_part(raw: &[u8], body: Range<usize>, boundary: &[u8]) -> Option<Range<usize>> {
+    let offset = body.start;
+    let body = raw.get(body)?;
     let mut delimiter = b"--".to_vec();
     delimiter.extend_from_slice(boundary);
     let mut starts = line_starts(body).filter(|&at| body[at..].starts_with(&delimiter));
@@ -102,7 +136,7 @@ fn first_part<'a>(body: &'a [u8], boundary: &[u8]) -> Option<&'a [u8]> {
     if end > content && body[end - 1] == b'\r' {
         end -= 1;
     }
-    body.get(content..end)
+    (content <= end).then(|| offset + content..offset + end)
 }
 
 fn line_starts(body: &[u8]) -> impl Iterator<Item = usize> + '_ {
@@ -703,6 +737,72 @@ mod tests {
             signed,
             b"Content-Type: text/plain; charset=utf-8\r\n\r\nHello Bob.\r\n".to_vec()
         );
+    }
+
+    /// A message signed with `parts` in its root, each with its own header.
+    fn signed_message(parts: &[&str]) -> String {
+        let mut raw = String::from(
+            "From: Ada <ada@example.com>\r\nMIME-Version: 1.0\r\n\
+             Content-Type: multipart/signed; protocol=\"application/pgp-signature\"; boundary=\"s\"\r\n\r\n",
+        );
+        for part in parts {
+            raw.push_str("--s\r\n");
+            raw.push_str(&part.replace('\n', "\r\n"));
+            raw.push_str("\r\n");
+        }
+        raw + "--s--\r\n"
+    }
+
+    const SIGNATURE: &str = "Content-Type: application/pgp-signature\n\nsig";
+
+    #[test]
+    fn every_kind_of_signed_part_is_handed_over_as_it_stands() {
+        for part in [
+            "Content-Type: text/plain\n\nHello\n\n",
+            "Content-Type: text/plain\n\nHello  ",
+            "\nNo header at all",
+            "Content-Type: text/plain\nContent-Transfer-Encoding: base64\n\nSGVsbG8K\n",
+            "Content-Type: text/plain\nContent-Transfer-Encoding: quoted-printable\n\nHei =C3=A5\n\n",
+            "Content-Type: multipart/mixed; boundary=\"m\"\n\n--m\n\nHello\n--m\n\
+             Content-Type: application/pdf\nContent-Transfer-Encoding: base64\n\nJVBERi0=\n--m--\n",
+            "Content-Type: multipart/mixed; boundary=\"m\"\n\n--m\n\
+             Content-Type: multipart/alternative; boundary=\"a\"\n\n--a\n\nHello\n--a\n\
+             Content-Type: text/html\n\n<p>Hello</p>\n--a--\n\n--m--\nafter the last part\n",
+            "Content-Type: message/rfc822\n\nFrom: b@example.com\nSubject: x\n\nForwarded\n",
+            "Content-Type: message/rfc822\n\nFrom: b@example.com\nMIME-Version: 1.0\n\
+             Content-Type: multipart/mixed; boundary=\"f\"\n\n--f\n\nForwarded\n--f--\n",
+        ] {
+            let raw = signed_message(&[part, SIGNATURE]);
+            for raw in [raw.replace("\r\n", "\n"), raw] {
+                let Some(Work::Verify { signed, .. }) = work(raw.as_bytes()) else {
+                    panic!("no verify work for {raw:?}");
+                };
+                assert_eq!(String::from_utf8_lossy(&signed), part.replace('\n', "\r\n"));
+            }
+        }
+    }
+
+    #[test]
+    fn only_the_first_part_and_those_in_it_are_signed() {
+        let part = "Content-Type: multipart/mixed; boundary=\"m\"\n\n--m\n\nHello\n--m\n\
+            Content-Type: application/pdf\n\n%PDF\n--m--\n";
+        let raw = signed_message(&[part, SIGNATURE, "Content-Type: text/html\n\n<p>More</p>"]);
+        assert_eq!(signed_parts(raw.as_bytes()), Some(vec![1, 2, 3]));
+        assert_eq!(signed_parts(b"From: a@example.com\r\n\r\nHello\r\n"), None);
+    }
+
+    /// The parser takes a boundary in the middle of a line for one, GnuPG's part starts at a
+    /// line: when the two differ nothing is checked.
+    #[test]
+    fn a_part_that_is_not_the_one_shown_is_not_checked() {
+        let between = "x --s\r\n\r\nOther text\r\n\
+            x --s\r\nContent-Type: application/pgp-signature\r\n\r\nsig\r\n";
+        let raw = signed_message(&["Content-Type: text/plain\n\nHello", SIGNATURE]).replacen(
+            "\r\n\r\n",
+            &format!("\r\n\r\n{between}"),
+            1,
+        );
+        assert_eq!(work(raw.as_bytes()), None);
     }
 
     #[test]

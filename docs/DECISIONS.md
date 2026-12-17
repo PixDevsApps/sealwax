@@ -2052,6 +2052,16 @@ GTK 4.24.2 (installed here 2026-11-26) still gets the patched daemon: its NEWS l
 
 **Alternatives:** `--sender <From>` (GnuPG's TRUST line would then speak for that address; reading the user ID's validity says the same without depending on the option); marking the unsigned text inside the body (a marker in the text can be imitated by the text around it; a line outside the body can't).
 
+### ADR-030 amendment — a PGP/MIME signature shows only its own part (2026-12-17)
+
+**Status:** Accepted by the owner (December 2026).
+
+**Decision:** of a message whose root is `multipart/signed` with a PGP signature, the reader shows the first part and those in it (`domain::pgp::signed_parts`); text, HTML and attachments beside it are left out, with GnuPG or without, and the line says "Content outside the signed part isn't shown" (it said "Text…", for clear-signed text only). `domain::pgp::work` hands a signature over for checking only when the parser's first part starts and ends where the signed bytes do; otherwise the line says "not checked".
+
+**Reason:** RFC 1847 has nothing but the signature beside the signed part, and what stands under the line must be what GnuPG checked.
+
+**Alternatives:** refusing to check a message with a further part (the signed part is still good, and its reader loses nothing); showing the message from the signed bytes as decrypted content is (the part numbers would no longer be the stored message's, which a large message's attachments are fetched by).
+
 **Consequences:** mail checked by 1.6.0 as "checked" through an added, uncertified user ID now says "key not verified". Mailing-list footers after a clear-signed text are no longer shown; Show Original has them.
 
 ## ADR-031 — Open With: the user's own commands from config.toml (2026-11-18)

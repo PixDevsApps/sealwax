@@ -1328,7 +1328,7 @@ protection-signed-error-tooltip = GnuPG couldn't check this signature
 protection-decrypted = Encrypted · decrypted with your key
 protection-decrypted-tooltip = The decrypted text stays in memory: it isn't saved, searched or quoted in replies
 # The line under a signed or decrypted text when text around it isn't shown, and its tooltip.
-protection-left-out-unsigned = Text outside the signed part isn't shown
+protection-left-out-unsigned = Content outside the signed part isn't shown
 protection-left-out-unencrypted = Text outside the encrypted part isn't shown
 protection-left-out-tooltip = Anyone can add words around a signed or encrypted text. Show Original shows the whole message
 # What a screen reader says for those lines. { $text } is the line and { $tooltip } its tooltip.
