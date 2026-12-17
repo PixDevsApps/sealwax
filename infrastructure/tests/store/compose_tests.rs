@@ -565,16 +565,17 @@ fn a_send_records_every_step_and_flags_its_source() {
             .unwrap();
         assert!(later.sent_copies.is_empty());
         assert_eq!(later.next, Some(NOW + 10_000));
-        // The user hears of it once it has failed for half an hour, or is put off for as long.
+        // The user hears of it once it has failed for half an hour, or is put off for as long;
+        // then until it is stored, also when it is to be tried again at once.
         let long = NOW + SENT_COPY_RETRY.as_millis() as i64 + 10_000;
         assert!(!entry().copy_delayed(NOW + 20_000));
         assert!(entry().copy_delayed(long));
-        for (retry_at, delayed) in [(long, true), (NOW + 10_000, false)] {
+        for retry_at in [long, NOW + 10_000] {
             store
                 .sent_copy_failed(id, retry_at)
                 .recv_blocking()
                 .unwrap();
-            assert_eq!(entry().copy_delayed(NOW + 20_000), delayed);
+            assert!(entry().copy_delayed(NOW + 20_000));
         }
         store
             .sent_copy_started(id, cx.sent, UIDVALIDITY, 6)
@@ -1655,10 +1656,25 @@ fn a_forward_keeps_its_files_when_its_message_is_gone() {
         let id = save(store, None, written, false);
         let stored = store.draft(id).recv_blocking().unwrap().unwrap().draft;
         assert_eq!(stored.source, None, "the message isn't in the store");
-        identity::is_styled_signature(&stored, &stored.parts[0])
+        let part = stored.parts[0].clone();
+        (
+            identity::is_styled_signature(&stored, &part),
+            part.mime_type,
+        )
     };
     const FIRST: &str = "application/x-sealwax-signature";
-    assert!(!read(ReplyKind::Forward, FIRST));
-    assert!(read(ReplyKind::Reply, FIRST));
-    assert!(read(ReplyKind::Forward, identity::STYLED_SIGNATURE_TYPE));
+    let untold = identity::UNTOLD_SIGNATURE_TYPE.to_owned();
+    assert_eq!(read(ReplyKind::Forward, FIRST), (false, untold));
+    assert_eq!(read(ReplyKind::Reply, FIRST), (true, FIRST.to_owned()));
+    const OTHER: &str = "application/octet-stream";
+    assert_eq!(
+        read(ReplyKind::Forward, OTHER),
+        (false, OTHER.to_owned()),
+        "a file of no known type is never asked about"
+    );
+    let signature = identity::STYLED_SIGNATURE_TYPE;
+    assert_eq!(
+        read(ReplyKind::Forward, signature),
+        (true, signature.to_owned())
+    );
 }

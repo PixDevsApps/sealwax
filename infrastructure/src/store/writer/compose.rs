@@ -980,7 +980,7 @@ impl Writer {
         let blobs = compose::blobs_of(&tx, id)?;
         let mut deletions = Deletions::default();
         deletions.all(&tx, &draft)?;
-        compose::forget_restored(&tx, id)?;
+        compose::forget_marks(&tx, id)?;
         tx.prepare_cached("DELETE FROM drafts WHERE id = ?1")?
             .execute([id.0])?;
         let orphaned_blobs = compose::unreferenced(&tx, blobs)?;
@@ -1025,7 +1025,7 @@ impl Writer {
         ])?;
         tx.prepare_cached("UPDATE drafts SET open = 0, failure = NULL WHERE id = ?1")?
             .execute([id.0])?;
-        compose::forget_restored(&tx, id)?;
+        compose::forget_marks(&tx, id)?;
         let version = self.state.commit_compose(
             tx,
             vec![change(&draft, Some(SendState::Queued), None)],
@@ -1342,7 +1342,7 @@ impl Writer {
             "UPDATE outbox SET state = ?2, sent = ?3, copy_not_before = 0 WHERE draft = ?1",
         )?
         .execute(params![id.0, SENT, now])?;
-        compose::forget_restored(&tx, id)?;
+        compose::forget_marks(&tx, id)?;
         let mut changes = Vec::new();
         let source: Option<(Option<i64>, Option<i64>)> = compose::read(&tx, id)?.map(|stored| {
             (
@@ -1485,7 +1485,7 @@ impl Writer {
         if draft.state != Some(SendState::Uncertain) {
             return Ok(not_applied(self.state.version, draft.state));
         }
-        compose::forget_restored(&tx, id)?;
+        compose::forget_marks(&tx, id)?;
         match resolution {
             Resolution::SendAgain { not_before } => {
                 tx.prepare_cached(
@@ -1570,6 +1570,7 @@ impl Writer {
         // Its server copies were queued for deletion when the send was recorded, and an upload
         // still under way is deleted when it is recorded.
         let blobs = compose::blobs_of(&tx, id)?;
+        compose::forget_marks(&tx, id)?;
         tx.prepare_cached("DELETE FROM drafts WHERE id = ?1")?
             .execute([id.0])?;
         let orphaned_blobs = compose::unreferenced(&tx, blobs)?;
@@ -1585,12 +1586,16 @@ impl Writer {
     }
 
     fn copy_failed(&mut self, id: DraftId, retry_at: i64) -> Result<SendRecorded, StoreError> {
-        let changed = self
+        let tx = self
             .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changed = tx
             .prepare_cached(
                 "UPDATE outbox SET copy_not_before = ?2 WHERE draft = ?1 AND state = ?3",
             )?
             .execute(params![id.0, retry_at, SENT])?;
+        compose::mark_put_off(&tx, id, retry_at)?;
+        tx.commit()?;
         if changed > 0 {
             self.state.after_commit();
         }

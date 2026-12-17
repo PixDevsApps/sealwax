@@ -69,6 +69,15 @@ wait-until assert-composer loaded true
 assert-composer attachments 1
 assert-composer eval "document.body.innerText.includes('In the file')" false
 composer-close
+composer-open new
+wait-until assert-composer loaded true
+composer-insert Hei
+composer-close
+composer-old-forward same-file
+composer-open draft last
+wait-until assert-composer loaded true
+assert-composer attachments 1
+composer-close
 
 # From the heading's menu it opens again with what was saved; Remove Signature takes the line
 # out of accounts.toml and leaves the files.

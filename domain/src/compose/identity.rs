@@ -88,6 +88,10 @@ pub const STYLED_SIGNATURE_TYPE: &str = "Sealwax signature";
 pub const FIRST_STYLED_SIGNATURE_TYPE: &str = "application/x-sealwax-signature";
 pub const STYLED_SIGNATURE_NAME: &str = "signature.html";
 
+/// What a part of the first type in a forward is read as: the hidden part, or a file of the
+/// forwarded message. Like the hidden part's type, no file has it.
+pub const UNTOLD_SIGNATURE_TYPE: &str = "Sealwax signature or a file";
+
 /// Whether `part` is the hidden part of `draft`'s designed signature. One of the first type in
 /// a forward may as well be the forwarded message's: that one is a file.
 pub fn is_styled_signature(draft: &Draft, part: &DraftPart) -> bool {
@@ -105,7 +109,7 @@ pub fn is_styled_signature(draft: &Draft, part: &DraftPart) -> bool {
 /// part's first type was Sealwax's own, so a file that names it has no known type.
 pub fn file_type(mime_type: &str) -> &str {
     let kind = mime_type.split(';').next().unwrap_or_default().trim();
-    if kind.eq_ignore_ascii_case(FIRST_STYLED_SIGNATURE_TYPE) {
+    if kind.eq_ignore_ascii_case(FIRST_STYLED_SIGNATURE_TYPE) || kind == UNTOLD_SIGNATURE_TYPE {
         "application/octet-stream"
     } else {
         mime_type

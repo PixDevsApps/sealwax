@@ -184,6 +184,8 @@ pub struct OutboxEntry {
     pub sent_copy: Option<BlobKey>,
     /// When its Sent copy is tried again (Unix ms), once storing it has failed.
     pub copy_retry: Option<i64>,
+    /// Its Sent copy was once put off for [`SENT_COPY_RETRY`] or longer.
+    pub copy_put_off: bool,
 }
 
 /// Between attempts at a Sent copy the server or the account doesn't take.
@@ -195,11 +197,9 @@ impl OutboxEntry {
     /// just sent, or that a lost connection held up for a moment, isn't.
     pub fn copy_delayed(&self, now: i64) -> bool {
         let long = SENT_COPY_RETRY.as_millis() as i64;
+        let late = |(retry, started): (i64, i64)| retry.max(now).saturating_sub(started) >= long;
         self.state == SendState::Sent
-            && self
-                .copy_retry
-                .zip(self.started)
-                .is_some_and(|(retry, started)| retry.max(now).saturating_sub(started) >= long)
+            && (self.copy_put_off || self.copy_retry.zip(self.started).is_some_and(late))
     }
 
     pub fn turn(&self) -> SendTurn {
@@ -223,6 +223,7 @@ impl std::fmt::Debug for OutboxEntry {
             .field("restored", &self.restored)
             .field("sent_copy", &self.sent_copy.is_some())
             .field("copy_retry", &self.copy_retry)
+            .field("copy_put_off", &self.copy_put_off)
             .finish_non_exhaustive()
     }
 }

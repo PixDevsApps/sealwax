@@ -2,7 +2,7 @@
 //! draft read back whole, and which blobs drafts and the outbox hold.
 
 use super::codec;
-use super::compose_api::{SendFailure, SendState, StoredDraft};
+use super::compose_api::{SENT_COPY_RETRY, SendFailure, SendState, StoredDraft};
 use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ValueRef};
 use rusqlite::{Connection, OptionalExtension, params};
 use sealwax_domain::compose::protect::Protection;
@@ -102,11 +102,31 @@ pub(crate) fn mark_restored(conn: &Connection, id: DraftId) -> rusqlite::Result<
     Ok(())
 }
 
-/// Forgets [`mark_restored`]: the draft is sent again, answered or gone, and its id may be
-/// another draft's later.
-pub(crate) fn forget_restored(conn: &Connection, id: DraftId) -> rusqlite::Result<()> {
-    conn.prepare_cached("DELETE FROM meta WHERE key = 'restored_send:' || ?1")?
-        .execute([id.0])?;
+/// Remembers that the Sent copy of a sent message was once put off for long, until `retry_at`:
+/// the user hears of it until it is stored, however soon it is tried again. A row of `meta` as
+/// [`mark_restored`]'s (`copy_put_off:<draft>`).
+pub(crate) fn mark_put_off(conn: &Connection, id: DraftId, retry_at: i64) -> rusqlite::Result<()> {
+    conn.prepare_cached(
+        "INSERT OR REPLACE INTO meta(key, value) \
+         SELECT 'copy_put_off:' || draft, 1 FROM outbox \
+         WHERE draft = ?1 AND state = ?2 AND ?3 - started >= ?4",
+    )?
+    .execute(params![
+        id.0,
+        SENT,
+        retry_at,
+        SENT_COPY_RETRY.as_millis() as i64
+    ])?;
+    Ok(())
+}
+
+/// Forgets [`mark_restored`] and [`mark_put_off`]: the draft is sent again, answered or gone,
+/// and its id may be another draft's later.
+pub(crate) fn forget_marks(conn: &Connection, id: DraftId) -> rusqlite::Result<()> {
+    conn.prepare_cached(
+        "DELETE FROM meta WHERE key IN ('restored_send:' || ?1, 'copy_put_off:' || ?1)",
+    )?
+    .execute([id.0])?;
     Ok(())
 }
 
@@ -170,7 +190,7 @@ pub(crate) fn read(conn: &Connection, id: DraftId) -> rusqlite::Result<Option<St
         return Ok(None);
     };
     // A forward stays one when the message it forwards is gone from the store, and then no
-    // longer says so: a part of the signature's first type is one of that message's files.
+    // longer says so: a part of the signature's first type may be one of that message's files.
     let forward: bool = conn
         .prepare_cached("SELECT source_kind IS ?2 FROM drafts WHERE id = ?1")?
         .query_row(params![id.0, kind_code(ReplyKind::Forward)], |row| {
@@ -186,8 +206,10 @@ pub(crate) fn read(conn: &Connection, id: DraftId) -> rusqlite::Result<Option<St
             let mime_type: String = row.get(1)?;
             Ok(DraftPart {
                 name: row.get(0)?,
-                mime_type: match forward {
-                    true => identity::file_type(&mime_type).to_owned(),
+                mime_type: match forward
+                    && mime_type.eq_ignore_ascii_case(identity::FIRST_STYLED_SIGNATURE_TYPE)
+                {
+                    true => identity::UNTOLD_SIGNATURE_TYPE.to_owned(),
                     false => mime_type,
                 },
                 size: row.get::<_, i64>(2)? as u64,

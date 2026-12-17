@@ -57,7 +57,7 @@
 //! | `composer-measure-attach PATH` | Attaches PATH and reports how long the GTK thread went without a turn |
 //! | `composer-typing N` | Types N characters as key presses and reports key → change (Broadway's; informational) |
 //! | `composer-screenshot PATH` | Renders the main window, the card in it, to PATH |
-//! | `composer-old-forward signature\|file` | The last draft closed becomes a forward as 1.8.1 saved one whose message is gone since: the styled signature's part has the type of then, and holds the signature or another file's text |
+//! | `composer-old-forward signature\|file\|same-file` | The last draft closed becomes a forward as 1.8.1 saved one whose message is gone since: the styled signature's part has the type of then, and holds the signature or another file's text; `same-file`: a file of no known type that holds what the signature does |
 //! | `assert-composer count N` | Open composers |
 //! | `assert-composer state open\|minimized\|expanded` | The card's state in the dock |
 //! | `assert-composer bounds X,Y,W,H` | The card's rectangle in the dock, in px |
@@ -475,7 +475,13 @@ pub(super) async fn step(harness: &Harness, command: &str, args: &[String]) -> S
         }
         "composer-leave-answer" => {
             let name = format!("composer-{}-dialog", arg(0));
-            let dialog = dialog(&composer()?, &name)?;
+            let dialog = harness
+                .window()?
+                .window()
+                .visible_dialog()
+                .and_downcast::<adw::AlertDialog>()
+                .filter(|dialog| dialog.widget_name() == name)
+                .ok_or_else(|| format!("{name} isn't open"))?;
             respond(&dialog, arg(1))?;
             settle(harness).await;
             Ok(())
@@ -1612,12 +1618,13 @@ async fn old_forward(harness: &Harness, holds: &str) -> StepResult {
     part.mime_type = "application/x-sealwax-signature".into();
     match holds {
         "signature" => {}
+        "same-file" => part.mime_type = "application/octet-stream".into(),
         "file" => {
             part.blob = blobs
                 .put(b"<b>In the file</b>")
                 .map_err(|error| error.to_string())?;
         }
-        other => return Err(format!("signature or file, not {other}")),
+        other => return Err(format!("signature, file or same-file, not {other}")),
     }
     draft.source = Some(sealwax_domain::compose::DraftSource {
         message: MessageId(987_654),

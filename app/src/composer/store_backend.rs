@@ -568,21 +568,31 @@ async fn open_stored(context: &Context, id: DraftId) -> Result<(Account, StoredD
 }
 
 /// A forward saved until 1.8.1 doesn't tell the hidden part of its designed signature from a
-/// file of the forwarded message: both are read as files of no known type. The part is the
-/// signature when it holds what the sender's signature file makes today and its images are the
-/// draft's; anything else stays a file.
+/// file of the forwarded message. The part is the signature when it holds what the sender's
+/// signature file makes today and its images are the draft's; anything else stays a file.
 async fn know_signature(context: &Context, account: &Account, mut draft: Draft) -> Draft {
-    let forward = draft
-        .source
-        .is_none_or(|source| source.kind == ReplyKind::Forward);
-    let known = |part: &DraftPart| identity::is_styled_signature(&draft, part);
-    if !forward || draft.parts.iter().any(known) {
-        return draft;
+    let signature = untold_signature(context, account, &draft).await;
+    for (at, part) in draft.parts.iter_mut().enumerate() {
+        if part.mime_type == identity::UNTOLD_SIGNATURE_TYPE {
+            part.mime_type = match signature == Some(at) {
+                true => identity::STYLED_SIGNATURE_TYPE.to_owned(),
+                false => identity::file_type(&part.mime_type).to_owned(),
+            };
+        }
+    }
+    draft
+}
+
+/// Which of the parts that may be `draft`'s hidden signature is it.
+async fn untold_signature(context: &Context, account: &Account, draft: &Draft) -> Option<usize> {
+    let known = |part: &DraftPart| identity::is_styled_signature(draft, part);
+    if draft.parts.iter().any(known) {
+        return None;
     }
     let candidate = |part: &DraftPart| {
         part.content_id.is_none()
             && part.name == identity::STYLED_SIGNATURE_NAME
-            && part.mime_type == identity::file_type(identity::FIRST_STYLED_SIGNATURE_TYPE)
+            && part.mime_type == identity::UNTOLD_SIGNATURE_TYPE
     };
     let candidates: Vec<(usize, BlobKey)> = draft
         .parts
@@ -592,7 +602,7 @@ async fn know_signature(context: &Context, account: &Account, mut draft: Draft) 
         .map(|(at, part)| (at, part.blob))
         .collect();
     if candidates.is_empty() {
-        return draft;
+        return None;
     }
     let images: Vec<String> = draft
         .parts
@@ -605,7 +615,7 @@ async fn know_signature(context: &Context, account: &Account, mut draft: Draft) 
         .find(|sender| sealwax_domain::address::same(&sender.address, &draft.from.email))
         .and_then(|sender| sender.signature_html);
     let (Some(path), Ok(state), Ok(blobs)) = (path, context.state(), context.blobs()) else {
-        return draft;
+        return None;
     };
     let dir = signatures::dir(&state.config().dirs.config);
     let found = gio::spawn_blocking(move || {
@@ -620,10 +630,7 @@ async fn know_signature(context: &Context, account: &Account, mut draft: Draft) 
                 })
         })
     });
-    if let Ok(Some((at, _))) = found.await {
-        draft.parts[at].mime_type = identity::STYLED_SIGNATURE_TYPE.to_owned();
-    }
-    draft
+    found.await.ok().flatten().map(|(at, _)| at)
 }
 
 /// A reply, reply all, forward or quick reply to `message`, `typed` above the quote, and the
