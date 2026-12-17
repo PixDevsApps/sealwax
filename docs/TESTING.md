@@ -84,6 +84,24 @@ Each milestone's exit criteria are the acceptance list. Results go here as dated
 
 ## Results
 
+### 1.9.1 — 2026-12-17
+
+This machine (GTK 4.24.2). The changes since 1.9.0: the window a start was asked for with background mode off ([issue #67](https://github.com/PixDevsApps/sealwax/issues/67)), and mail-parser vendored with one correction ([vendor/README.md](../vendor/README.md)).
+
+| Check | Result | Verdict |
+| --- | --- | --- |
+| `LC_ALL=C.UTF-8 SEALWAX_CI_DISPLAY=41 bash tools/ci.sh --ui --testbed` on `11182fe` (its own worktree and `target`) | Exit 0: 1,814 passed, 0 failed, 97 ignored; every self-test script passed, 11,758 of 11,758 steps; hostile `production_failures=[] cases=60 dns=production=0 control=11 glib_criticals=0` | Pass |
+| The testbed in that run | 16 suites, 83 passed, 0 failed | Pass |
+| An earlier run without the testbed, on `188d78f` | Stopped at `triage-range`, which failed about half of its runs alone too: its click could come after the three seconds a command waits for its rows. The test no longer depends on that: 12 of 12 | Fixed (the test) |
+| #67 with the released programs: started as from a terminal, on a private bus with the service file, an account and `[background] enabled = false`, headless, four times each | 1.9.0 quit without a window 4 of 4; 1.9.1 showed its window and kept running 4 of 4 | Pass |
+| mail-parser's own tests with the correction, all its features | 38 passed. `a_part_that_ends_in_a_soft_line_break_is_whole` fails without it | Pass |
+| The push range (`6a63537..11182fe`) scanned; `tools/advisories.py` (RustSec `79da0be`) | Four commits; no personal data, no co-author line; `Cargo.lock` 0 vulnerabilities | Pass |
+| `python3 tools/release.py build` on `v1.9.1` | Exit 0; `check()` 1,484 passed, 0 failed, 97 ignored; package `c20dad33…` | Pass |
+| The clean-container install test (`sealwax-selftest` from `11182fe`) | `install-smoke` 16 of 16 steps in a fresh `archlinux:base` container | Pass |
+| `python3 tools/flatpak.py build` and `site` | Metainfo and desktop file valid; `/app/bin/sealwax` 29,020,568 bytes; commit `8fcaa25b…` (parent `98eb31b5…`, 1.9.0) | Pass |
+| The release [v1.9.1](https://github.com/PixDevsApps/sealwax/releases/tag/v1.9.1) and the Flatpak repository (`sealwax-flatpak` `438eb00`), downloaded again | The latest release, six files, sums and `.flatpakref` the same; GitHub Pages serve the 1.9.1 `summary` byte for byte; the commit pulled from it has a good signature | Pass |
+| The released package and Flatpak in a live window; real mail accounts | Not run | Not verified |
+
 ### 1.9.0 — 2026-12-17
 
 This machine (GTK 4.24.2). The change since 1.8.1: the fixes of a full audit of the code ([CHANGELOG](../CHANGELOG.md)).
@@ -98,7 +116,7 @@ This machine (GTK 4.24.2). The change since 1.8.1: the fixes of a full audit of 
 | The clean-container install test (`sealwax-selftest` from `f82b594`) | `install-smoke` 16 of 16 steps in a fresh `archlinux:base` container | Pass |
 | `python3 tools/flatpak.py build` and `site` | Metainfo and desktop file valid; `/app/bin/sealwax` 29,017,368 bytes; commit `98eb31b5…` (parent `e0c24657…`, 1.8.1) | Pass |
 | The release [v1.9.0](https://github.com/PixDevsApps/sealwax/releases/tag/v1.9.0) and the Flatpak repository (`sealwax-flatpak` `61795d5`), downloaded again | The latest release, six files, sums and `.flatpakref` the same; GitHub Pages serve the 1.9.0 `summary` byte for byte; the commit pulled from it has a good signature | Pass |
-| Starting with `[background] enabled = false` ([issue #67](https://github.com/PixDevsApps/sealwax/issues/67), reported for 1.8.0): the released 1.7.0, 1.8.1 and 1.9.0 four times each, headless, with an empty profile | The window opened each time; the report's quit wasn't reproduced. The code it names is the same in 1.8.0 and 1.9.0 | Open |
+| Starting with `[background] enabled = false` ([issue #67](https://github.com/PixDevsApps/sealwax/issues/67), reported for 1.8.0): the released 1.7.0, 1.8.1 and 1.9.0 four times each, headless, with an empty profile | The window opened each time: the bus had no service file, which the fault needs (1.9.1, above) | Fixed in 1.9.1 |
 | The released package and Flatpak in a live window; real mail accounts | Not run | Not verified |
 
 ### 1.8.1 — 2026-12-16
