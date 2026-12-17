@@ -114,3 +114,19 @@ wait-until assert-composer problem "couldn't be downloaded"
 assert-composer open-drafts 0
 composer-close
 wait-until assert-composer count 0
+
+# Text far inside many quotes, as in a very long thread, is saved with the rest, also where the
+# draft has no room for another level.
+composer-open new
+composer-wait
+composer-nest 70 "<b>deep words</b>"
+composer-nest 300 "<div>line one</div><div>line two</div>"
+composer-focus body
+composer-insert "my answer"
+wait-until assert-composer db current html "my answer"
+assert-composer db current html "<b>deep words</b>"
+assert-composer db current html "line one"
+assert-composer db current html "<br>line two"
+assert-composer db current html "after it"
+composer-close
+wait-until assert-composer count 0

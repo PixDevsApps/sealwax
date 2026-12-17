@@ -16,6 +16,7 @@
 //! | `composer-wait` | Waits until the newest composer's body is loaded |
 //! | `composer-pick N` | Later commands act on composer N (0 the oldest); the newest by default |
 //! | `composer-insert TEXT` | Types TEXT at the caret through the helper (`insertText`) |
+//! | `composer-nest N HTML` | HTML at the end of the body, inside N quotes of one `div` each, with "after it" below |
 //! | `composer-type TEXT` | Types TEXT as key presses, a character at a time |
 //! | `composer-key KEY [COUNT]` | Presses KEY (a GTK accelerator) COUNT times |
 //! | `composer-focus body\|to\|cc\|bcc\|subject` | Puts the keyboard focus there (the body: until its page has the focus and has drawn two frames) |
@@ -131,6 +132,7 @@ pub(super) const COMMANDS: &[(&str, usize, usize)] = &[
     ("composer-wait", 0, 0),
     ("composer-pick", 1, 1),
     ("composer-insert", 1, 1),
+    ("composer-nest", 2, 2),
     ("composer-type", 1, 1),
     ("composer-key", 1, 2),
     ("composer-focus", 1, 1),
@@ -290,6 +292,23 @@ pub(super) async fn step(harness: &Harness, command: &str, args: &[String]) -> S
         "composer-pick" => {
             let index = number(arg(0))?;
             PICKED.with(|picked| picked.set(Some(index)));
+            Ok(())
+        }
+        "composer-nest" => {
+            let depth = number(arg(0))?;
+            let html = format!(
+                "{}{}{}<div>after it</div>",
+                "<blockquote><div>".repeat(depth),
+                arg(1),
+                "</div></blockquote>".repeat(depth)
+            );
+            composer()?
+                .editor()
+                .eval(&format!(
+                    "document.body.insertAdjacentHTML('beforeend', {})",
+                    literal(&html)
+                ))
+                .await?;
             Ok(())
         }
         "composer-insert" => {

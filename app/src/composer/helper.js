@@ -49,6 +49,10 @@
     'ADDRESS', 'DETAILS', 'SUMMARY', 'CENTER', 'DL', 'DT', 'DD', 'HGROUP',
   ]);
   const VOID = new Set(['BR', 'HR', 'IMG']);
+  const LINES = new Set([
+    'P', 'DIV', 'UL', 'OL', 'LI', 'BLOCKQUOTE', 'PRE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'TABLE',
+    'TR', 'TD', 'TH',
+  ]);
   const SEMANTIC = { B: 'B', STRONG: 'B', I: 'I', EM: 'I', U: 'U', S: 'S', STRIKE: 'S', DEL: 'S' };
   const IMAGE_SOURCE = /^data:image\/(png|jpeg|gif|webp);base64,[a-z0-9+/=\s]*$/i;
   const CID_SOURCE = /^cid:[^\s"'<>\\]{1,250}$/i;
@@ -59,6 +63,8 @@
   const QUOTE_STYLE = 'margin:0 0 0 0.8ex;border-left:2px solid #8a8a8a;padding-left:1ex';
   const MAX_IMAGE = 10 * 1024 * 1024;
   const TOKEN = /^[a-z2-7]{26}$/;
+  // Below the Rust cleaner's 512 (domain/src/html_depth.rs), which counts html and body too.
+  const MAX_DEPTH = 500;
 
   const emptyStats = () => ({
     dropped: {}, handlers: 0, styles: 0, attributes: 0, remote: 0, images: 0, links: 0,
@@ -174,11 +180,16 @@
     return copy;
   };
 
-  const cleanInto = (source, target, doc, stats, depth, own) => {
-    if (depth > 64) {
-      stats.deep += 1;
-      return;
+  // A block deeper than MAX_DEPTH gives up its element, not its content or its line.
+  const breakLine = (target, doc) => {
+    if (target.lastChild && target.lastChild.nodeName !== 'BR') {
+      target.appendChild(doc.createElement('BR'));
     }
+  };
+
+  // `depth`: how deep `target` is in what is made. `source` comes from WebKit's parser, which
+  // nests no deeper than 512, so this ends there.
+  const cleanInto = (source, target, doc, stats, depth, own) => {
     for (const node of Array.from(source.childNodes)) {
       if (node.nodeType === Node.TEXT_NODE) {
         target.appendChild(doc.createTextNode(node.data));
@@ -198,32 +209,45 @@
         continue;
       }
       let parent = target;
+      let level = depth;
       for (const wrapper of emphasis(node)) {
-        if (wrapper !== SEMANTIC[tag]) {
+        if (wrapper !== SEMANTIC[tag] && level < MAX_DEPTH) {
           const element = doc.createElement(wrapper);
           parent.appendChild(element);
           parent = element;
+          level += 1;
         }
       }
-      if ((tag === 'B' || tag === 'STRONG') && normalWeight(node)) {
+      if (level >= MAX_DEPTH && !VOID.has(tag)) {
+        stats.deep += 1;
+        countAttributes(node, stats);
+        const lines = BLOCKS.has(tag) || LINES.has(tag);
+        if (lines) {
+          breakLine(parent, doc);
+        }
+        cleanInto(node, parent, doc, stats, level, own);
+        if (lines) {
+          breakLine(parent, doc);
+        }
+      } else if ((tag === 'B' || tag === 'STRONG') && normalWeight(node)) {
         stats.unwrapped += 1;
         countAttributes(node, stats);
-        cleanInto(node, parent, doc, stats, depth + 1, own);
+        cleanInto(node, parent, doc, stats, level, own);
       } else if (BLOCKS.has(tag)) {
         const block = doc.createElement('DIV');
         countAttributes(node, stats);
         parent.appendChild(block);
-        cleanInto(node, block, doc, stats, depth + 1, own);
+        cleanInto(node, block, doc, stats, level + 1, own);
       } else if (!KEEP.has(tag)) {
         stats.unwrapped += 1;
         countAttributes(node, stats);
-        cleanInto(node, parent, doc, stats, depth + 1, own);
+        cleanInto(node, parent, doc, stats, level, own);
       } else {
         const copy = copyElement(node, tag, doc, stats, own);
         if (copy) {
           parent.appendChild(copy);
           if (!VOID.has(tag)) {
-            cleanInto(node, copy, doc, stats, depth + 1, own);
+            cleanInto(node, copy, doc, stats, level + 1, own);
           }
         }
       }
