@@ -320,7 +320,7 @@ fn write(draft: &Draft, date: i64, parts: &[&[u8]], copy: Copy) -> Result<Vec<u8
     if !references.is_empty() {
         builder = builder.references(MessageId::from(references));
     }
-    let (html, kept, bytes) = with_styled_signature(&draft.html, &draft.parts, parts);
+    let (html, kept, bytes) = with_styled_signature(draft, parts);
     let html = crlf(&html_document(&html));
     let text = crlf(&plain_text(&html));
     let body = body(&html, &text, &kept, &bytes)?;
@@ -330,17 +330,15 @@ fn write(draft: &Draft, date: i64, parts: &[&[u8]], copy: Copy) -> Result<Vec<u8
         .map_err(|_| BuildError::Parts)
 }
 
-/// `html` with its signature's `div` holding the designed signature of the draft's hidden part
-/// ([`identity::STYLED_SIGNATURE_TYPE`]), and the parts and their bytes without that part, which
+/// The draft's HTML with its signature's `div` holding the designed signature of the hidden part
+/// ([`identity::is_styled_signature`]), and the parts and their bytes without that part, which
 /// is never sent.
 fn with_styled_signature<'a>(
-    html: &str,
-    parts: &'a [DraftPart],
+    draft: &Draft,
     bytes: &[&'a [u8]],
 ) -> (String, Vec<DraftPart>, Vec<&'a [u8]>) {
-    let hidden = |part: &DraftPart| {
-        part.content_id.is_none() && part.mime_type == identity::STYLED_SIGNATURE_TYPE
-    };
+    let (html, parts) = (&draft.html, &draft.parts);
+    let hidden = |part: &DraftPart| identity::is_styled_signature(draft, part);
     let styled = parts
         .iter()
         .zip(bytes)
@@ -348,7 +346,7 @@ fn with_styled_signature<'a>(
         .and_then(|(_, data)| std::str::from_utf8(data).ok());
     let html = match styled.and_then(|styled| replace_signature(html, styled)) {
         Some(html) => html,
-        None => html.to_owned(),
+        None => html.clone(),
     };
     let (kept, bytes) = parts
         .iter()
@@ -432,7 +430,7 @@ fn body<'a>(
                     disposition = disposition.attribute("filename", part.name.as_str());
                 }
                 inline.push(
-                    MimePart::new(mime_type, *data)
+                    file_part(ContentType::new(mime_type), data)?
                         .cid(id.as_str())
                         .header("Content-Disposition", disposition),
                 );
@@ -455,15 +453,8 @@ fn body<'a>(
                 let attachment = if as_is {
                     MimePart::new(content_type, *data)
                         .header("Content-Transfer-Encoding", Text::new("7bit"))
-                } else if text && !has_text_lines(data) {
-                    let encoded = Base64Encoder::new()
-                        .wrap_lines()
-                        .encode(data)
-                        .map_err(|_| BuildError::Parts)?;
-                    MimePart::new(content_type, encoded)
-                        .header("Content-Transfer-Encoding", Text::new("base64"))
                 } else {
-                    MimePart::new(content_type, *data)
+                    file_part(content_type, data)?
                 };
                 attachments.push(attachment.attachment(part.name.as_str()));
             }
@@ -490,6 +481,22 @@ fn body<'a>(
     let mut children = vec![alternative];
     children.extend(attachments);
     Ok(MimePart::new("multipart/mixed", children))
+}
+
+/// A file's part: `data` in base64 when mail-builder would write it as text and may not.
+fn file_part<'a>(
+    content_type: ContentType<'a>,
+    data: &'a [u8],
+) -> Result<MimePart<'a>, BuildError> {
+    if !content_type.c_type.starts_with("text/") || has_text_lines(data) {
+        return Ok(MimePart::new(content_type, data));
+    }
+    let encoded = Base64Encoder::new()
+        .wrap_lines()
+        .encode(data)
+        .map_err(|_| BuildError::Parts)?;
+    Ok(MimePart::new(content_type, encoded)
+        .header("Content-Transfer-Encoding", Text::new("base64")))
 }
 
 /// Whether mail-builder may write `data` as text: it leaves a NUL, and a CR without its LF, as

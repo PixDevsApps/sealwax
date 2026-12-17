@@ -171,22 +171,16 @@ pub fn parse(raw: &[u8]) -> Option<StoredDraft> {
     let parts = parsed
         .attachments
         .iter()
-        // A designed signature's hidden part is Sealwax's own; one from a server is never
-        // trusted (issue #6).
-        .filter(|attachment| {
-            !attachment
-                .mime_type
-                .eq_ignore_ascii_case(super::identity::STYLED_SIGNATURE_TYPE)
-        })
         .filter_map(|attachment| {
             let part = message.parts.get(attachment.part as usize)?;
             let content_id = attachment
                 .content_id
                 .clone()
                 .filter(|id| shown.contains(id));
+            let mime_type = super::identity::message_part_type(&attachment.mime_type);
             Some(StoredPart {
-                name: safe_file_name(attachment.name.as_deref(), &attachment.mime_type),
-                mime_type: attachment.mime_type.clone(),
+                name: safe_file_name(attachment.name.as_deref(), mime_type),
+                mime_type: mime_type.to_owned(),
                 content_id,
                 data: message::file(raw, part).into_owned(),
             })

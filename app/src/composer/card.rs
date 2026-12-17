@@ -32,7 +32,7 @@ use libadwaita as adw;
 use libadwaita::prelude::*;
 use sealwax_ui_model::actions::{ActionId, Scope};
 use sealwax_domain::compose::protect::{Problem, Protection};
-use sealwax_domain::compose::{Draft, DraftPart, mime};
+use sealwax_domain::compose::{Draft, DraftPart, identity, mime};
 use sealwax_ui_model::keymap::Keymap;
 use sealwax_domain::model::{AccountId, DraftId, MessageId};
 use std::cell::{Cell, RefCell};
@@ -1594,12 +1594,17 @@ impl Inner {
         }
         self.widgets.subject.set_text(&draft.subject);
         self.show_title();
-        let (styled, parts): (Vec<DraftPart>, Vec<DraftPart>) =
-            draft.parts.iter().cloned().partition(|part| {
-                part.content_id.is_none()
-                    && part.mime_type == sealwax_domain::compose::identity::STYLED_SIGNATURE_TYPE
-            });
-        self.styled_signature.replace(styled.into_iter().next());
+        let (styled, parts): (Vec<DraftPart>, Vec<DraftPart>) = draft
+            .parts
+            .iter()
+            .cloned()
+            .partition(|part| identity::is_styled_signature(&draft, part));
+        // One of an earlier version's type is saved as this version's.
+        let styled = styled.into_iter().next().map(|part| DraftPart {
+            mime_type: identity::STYLED_SIGNATURE_TYPE.to_owned(),
+            ..part
+        });
+        self.styled_signature.replace(styled);
         let (inline, attached): (Vec<DraftPart>, Vec<DraftPart>) = parts
             .into_iter()
             .partition(|part| part.content_id.is_some());

@@ -1033,3 +1033,107 @@ proptest! {
         check(&built.sent_copy, Which::Sent, &draft, &[]);
     }
 }
+
+/// A forward an earlier version made may hold the forwarded message's file under the hidden
+/// part's first type; any other draft's is the sender's own signature.
+#[test]
+fn an_earlier_versions_hidden_part_is_the_signature_except_in_a_forward() {
+    let own = "<div>Hei</div><div class=\"sw-signature\"><div>--&nbsp;</div>Kari</div>";
+    let data = b"<b>In the part</b>".to_vec();
+    let sent = |kind: Option<ReplyKind>| {
+        let draft = Draft {
+            parts: vec![part(
+                "signature.html",
+                "application/x-sealwax-signature",
+                &data,
+                None,
+            )],
+            source: kind.map(|kind| DraftSource {
+                message: StoredId(1),
+                kind,
+            }),
+            ..draft("x", own)
+        };
+        build(&draft, DATE, &[&data]).unwrap().transmitted
+    };
+    for kind in [None, Some(ReplyKind::Reply)] {
+        let sent = sent(kind);
+        let message = MessageParser::default().parse(&sent).unwrap();
+        assert!(message.body_html(0).unwrap().contains("In the part"));
+        assert_eq!(message.attachments().count(), 0);
+    }
+    let sent = sent(Some(ReplyKind::Forward));
+    let message = MessageParser::default().parse(&sent).unwrap();
+    let html = message.body_html(0).unwrap();
+    assert!(html.contains("Kari") && !html.contains("In the part"));
+    assert_eq!(message.attachment(0).unwrap().contents(), data);
+}
+
+/// What is stored of a draft from the server replaces the message there: every file is in it,
+/// an empty one and one that names the hidden part's type included.
+#[test]
+fn a_stored_draft_keeps_every_file() {
+    let raw = "From: Ada <ada@example.com>\r\nMessage-ID: <d1@example.com>\r\n\
+               MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"m\"\r\n\r\n\
+               --m\r\nContent-Type: text/html\r\n\r\n<p>Hei</p>\r\n\
+               --m\r\nContent-Type: text/plain; name=\"empty.txt\"\r\n\
+               Content-Disposition: attachment; filename=\"empty.txt\"\r\n\
+               Content-Transfer-Encoding: base64\r\n\r\n\r\n\
+               --m\r\nContent-Type: application/x-sealwax-signature; name=\"terms.bin\"\r\n\
+               Content-Disposition: attachment; filename=\"terms.bin\"\r\n\r\n\
+               <b>In the file</b>\r\n--m--\r\n";
+    let stored = stored::parse(raw.as_bytes()).unwrap();
+    let found: Vec<(&str, &str, &[u8])> = stored
+        .parts
+        .iter()
+        .map(|part| (&*part.name, &*part.mime_type, &*part.data))
+        .collect();
+    let wanted: [(&str, &str, &[u8]); 2] = [
+        ("empty.txt", "text/plain", b""),
+        (
+            "terms.bin",
+            "application/octet-stream",
+            b"<b>In the file</b>",
+        ),
+    ];
+    assert_eq!(found, wanted);
+    let parts = stored
+        .parts
+        .iter()
+        .map(|part| part.draft_part(BlobKey([0; 32])))
+        .collect();
+    let data: Vec<Vec<u8>> = stored.parts.iter().map(|part| part.data.clone()).collect();
+    let from = stored.from.clone().unwrap();
+    let draft = stored.draft(AccountId(1), from, "d1@example.com".into(), parts);
+    let copy = drafts_copy(&draft, DATE, &slices(&data)).unwrap();
+    assert_eq!(stored::parse(&copy).unwrap().parts, stored.parts);
+}
+
+/// A text file shown in the body is a file too: its bytes arrive as they are, in lines any
+/// server takes.
+#[test]
+fn an_inline_text_file_arrives_byte_for_byte() {
+    let files: [&[u8]; 4] = [
+        b"\xff\xfeh\0e\0i\0\r\0\n\0",
+        b"one\rtwo\r",
+        b"a\0b\0",
+        b"plain\r\n",
+    ];
+    for data in files {
+        let draft = Draft {
+            parts: vec![part("a.txt", "text/plain", data, Some("a@example.com"))],
+            ..draft("x", "<div><img src=\"cid:a@example.com\"></div>")
+        };
+        let built = build(&draft, DATE, &[data]).unwrap();
+        assert!(!built.transmitted.contains(&0));
+        let bare = built
+            .transmitted
+            .iter()
+            .zip(built.transmitted.iter().skip(1))
+            .any(|(&byte, &next)| byte == b'\r' && next != b'\n');
+        assert!(!bare);
+        let stored = stored::parse(&built.transmitted).unwrap();
+        assert_eq!(stored.parts[0].data, data);
+        assert_eq!(stored.parts[0].content_id.as_deref(), Some("a@example.com"));
+    }
+}

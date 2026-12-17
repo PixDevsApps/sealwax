@@ -309,14 +309,7 @@ impl Reply {
 /// signature's hidden part is Sealwax's own: a message's part that names it is a file of no
 /// known type.
 pub fn draft_part(part: &Attachment, blob: BlobKey) -> DraftPart {
-    let own_type = part
-        .mime_type
-        .eq_ignore_ascii_case(identity::STYLED_SIGNATURE_TYPE);
-    let mime_type = if own_type {
-        "application/octet-stream"
-    } else {
-        &part.mime_type
-    };
+    let mime_type = identity::message_part_type(&part.mime_type);
     DraftPart {
         name: safe_file_name(part.name.as_deref(), mime_type),
         mime_type: mime_type.to_owned(),

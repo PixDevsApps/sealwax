@@ -3,7 +3,7 @@
 //! inside a `div` of class [`SIGNATURE_CLASS`] so it can swap them when the sender changes.
 
 use super::clean::SIGNATURE_CLASS;
-use super::text;
+use super::{Draft, DraftPart, ReplyKind, text};
 use crate::account::{AccountSettings, Identity};
 use crate::model::{Address, Headers};
 use std::fmt;
@@ -79,8 +79,34 @@ impl fmt::Debug for SignatureBlock {
 /// The media type of a draft's hidden part that holds a designed signature's styled HTML
 /// (issue #6): Sealwax's own, made from the Signature… form's fields. The composer shows the
 /// signature from it and the MIME builder puts it in place of the signature's `div` when the
-/// message is built; it is never sent as a part, and one read back from a server is dropped.
-pub const STYLED_SIGNATURE_TYPE: &str = "application/x-sealwax-signature";
+/// message is built; it is never sent as a part. The parameter keeps it apart from any type a
+/// message's part can have: those are stored without theirs.
+pub const STYLED_SIGNATURE_TYPE: &str = "application/x-sealwax-signature;v=2";
+
+/// The same part's type in drafts saved until 1.8.1.
+const FIRST_STYLED_SIGNATURE_TYPE: &str = "application/x-sealwax-signature";
+
+/// Whether `part` is the hidden part of `draft`'s designed signature. One of the first type in
+/// a forward may as well be the forwarded message's: that one is a file.
+pub fn is_styled_signature(draft: &Draft, part: &DraftPart) -> bool {
+    let forward = draft
+        .source
+        .is_some_and(|source| source.kind == ReplyKind::Forward);
+    part.content_id.is_none()
+        && (part.mime_type == STYLED_SIGNATURE_TYPE
+            || part.mime_type == FIRST_STYLED_SIGNATURE_TYPE && !forward)
+}
+
+/// The type a part of a message keeps in a draft: a hidden part's is Sealwax's own, so one that
+/// names it is a file of no known type.
+pub(super) fn message_part_type(mime_type: &str) -> &str {
+    let kind = mime_type.split(';').next().unwrap_or_default().trim();
+    if kind.eq_ignore_ascii_case(FIRST_STYLED_SIGNATURE_TYPE) {
+        "application/octet-stream"
+    } else {
+        mime_type
+    }
+}
 
 /// The separator line in a signature's HTML: `--` and a no-break space, which survives HTML's
 /// whitespace rules; the plain-text part turns the line back into `-- ` (RFC 3676 4.3).

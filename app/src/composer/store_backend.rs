@@ -701,20 +701,21 @@ async fn server_draft(
     let raw = context.original(message, Want::Exact).await?;
     let blobs = context.blobs()?;
     let parsed = gio::spawn_blocking(move || {
-        let stored = stored::parse(&raw)?;
+        let Some(stored) = stored::parse(&raw) else {
+            return Err(tr!("composer-error-not-a-draft"));
+        };
+        // Every one of them, empty files too: the draft made here replaces the message.
         let parts: Vec<DraftPart> = stored
             .parts
             .iter()
-            .filter(|part| !part.data.is_empty())
             .map(|part| blobs.put(&part.data).map(|blob| part.draft_part(blob)))
             .collect::<std::io::Result<_>>()
-            .ok()?;
-        Some((stored, parts))
+            .map_err(|_| tr!("composer-error-draft-unreadable"))?;
+        Ok((stored, parts))
     })
     .await
     .map_err(|_| tr!("composer-error-draft-unreadable"))?;
-    let (stored, parts) =
-        parsed.ok_or_else(|| tr!("composer-error-not-a-draft"))?;
+    let (stored, parts) = parsed?;
     let senders = context.senders(account);
     let from = stored
         .from
