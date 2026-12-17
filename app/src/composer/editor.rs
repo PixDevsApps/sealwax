@@ -592,13 +592,14 @@ impl Editor {
             .evaluate_javascript(script, Some(WORLD), None, None::<&gio::Cancellable>, |_| {});
     }
 
-    pub async fn set_content(&self, html: &str) {
-        let _ = self
-            .eval(&format!(
+    /// Shows `html`; `false` when the page didn't take it.
+    pub async fn set_content(&self, html: &str) -> bool {
+        self.eval(&format!(
                 "sealwaxComposer.setContent({})",
                 js::literal(html)
             ))
-            .await;
+            .await
+            .is_ok()
     }
 
     pub(crate) async fn insert_text(&self, text: &str) {

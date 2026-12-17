@@ -1,0 +1,72 @@
+# Send, Discard and Close end a composer card one at a time, with what it holds then: two Sends
+# in a row queue one message, so Undo send brings it back for good; a field changed while Send
+# reads the page is sent as it is then; a Close that can't save the last words keeps the card; and a save
+# that Quit stopped waiting for doesn't hold up the next. The store backend, with an account
+# that has a server only by name. Every name, address and text is fictional.
+# Run: tools/headless.sh 43 target/debug/sealwax-selftest --self-test tests/selftest/composer-ending.sealwax-test
+
+desktop tiling
+resize 1440 900
+triage-account Work work
+composer-backend store
+triage-undo-window 8000
+
+# Send twice while the page is slow: one message in the outbox, and none after Undo.
+composer-open new
+composer-wait
+composer-type "ola@example.org,"
+composer-focus body
+composer-insert "Once is enough."
+wait-until assert-composer saved true
+composer-hold-read 1500
+composer-action send
+composer-action send
+wait-until assert-composer outbox 1
+wait-until assert-toast "Message queued"
+toast-click Undo
+wait-until assert-composer outbox 0
+sleep 2500
+assert-composer outbox 0
+wait-until assert-composer count 1
+composer-wait
+assert-composer html-has "Once is enough."
+
+# The subject changed while Send reads the page: it is sent as it is then.
+composer-hold-read 2000
+composer-action send
+composer-focus subject
+composer-type "Changed"
+wait-until assert-composer outbox 1
+wait-until assert-composer count 0
+wait-until assert-toast "Message queued"
+toast-click Undo
+wait-until assert-composer count 1
+composer-wait
+assert-composer subject Changed
+
+# Close, when the page doesn't give the last words: the card stays, and they are saved later.
+composer-hold-read fail
+composer-focus body
+composer-insert " The last words."
+composer-close
+wait-until assert-composer toast "Draft not saved"
+assert-composer count 1
+composer-hold-read off
+wait-until assert-composer db current html "The last words."
+composer-close
+wait-until assert-composer count 0
+assert-composer db last html "The last words."
+
+# Quit waits three seconds for a save; the page answering later, the next save works.
+composer-open draft last
+composer-wait
+composer-hold-read 3600
+composer-focus body
+composer-insert-behind " Later."
+composer-save-all
+assert-composer count 1
+sleep 1500
+composer-hold-read off
+composer-save-all
+assert-composer count 0
+wait-until assert-composer db last open false

@@ -211,6 +211,19 @@ enum Body {
     Lost,
 }
 
+/// What ends the card, or may: Send, Discard or Close has it until this is dropped.
+struct Claim(Rc<Inner>);
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        self.0.claimed.set(false);
+        self.0.waiting.take();
+        if self.0.ending.get() == Ending::Open {
+            self.0.schedule();
+        }
+    }
+}
+
 struct Inner {
     app: glib::WeakRef<SealwaxApplication>,
     root: gtk::Box,
@@ -261,8 +274,13 @@ struct Inner {
     /// When each edit happened, kept only while a self-test records (`test_hooks`).
     edits: Log<Instant>,
     saving: Cell<bool>,
-    /// Who waits for the running save: dropped when it is done.
-    saved: RefCell<Vec<async_channel::Sender<()>>>,
+    /// Send, Discard or the closing of the card is under way: one at a time, and no save by
+    /// the timer meanwhile.
+    claimed: Cell<bool>,
+    /// Who waits for the running save, or for the claim: dropped when it is done.
+    waiting: RefCell<Vec<async_channel::Sender<()>>>,
+    /// Counts the edits, so that what was read is known to be what the card holds.
+    edited: Cell<u64>,
     timer: RefCell<Option<glib::SourceId>>,
     ending: Cell<Ending>,
     closing: Cell<bool>,
@@ -360,7 +378,9 @@ impl Composer {
             last_edit: Cell::new(None),
             edits: Log::new(),
             saving: Cell::new(false),
-            saved: RefCell::new(Vec::new()),
+            claimed: Cell::new(false),
+            waiting: RefCell::new(Vec::new()),
+            edited: Cell::new(0),
             timer: RefCell::new(None),
             ending: Cell::new(Ending::Open),
             closing: Cell::new(false),
@@ -598,6 +618,10 @@ impl Composer {
     /// Saves the draft now and lets the card go: for Quit, and for its window closing.
     pub(crate) async fn save_and_release(&self) {
         let inner = &self.inner;
+        if inner.ending.get() != Ending::Open {
+            return;
+        }
+        let _claim = inner.claim_next().await;
         if inner.ending.get() != Ending::Open {
             return;
         }
@@ -2041,7 +2065,10 @@ impl Inner {
             .as_ref()
             .map(|draft| draft.html.clone())
             .unwrap_or_default();
-        self.editor.set_content(&html).await;
+        if !self.editor.set_content(&html).await {
+            tracing::warn!("composer: the page didn't take the draft's body");
+            return;
+        }
         self.widgets.body.set_visible_child_name("editor");
         self.loaded.set(true);
         for id in EDITING {
@@ -2199,6 +2226,7 @@ impl Inner {
         if !self.loaded.get() || self.ending.get() != Ending::Open {
             return;
         }
+        self.edited.set(self.edited.get() + 1);
         let now = Instant::now();
         self.edits.push(now);
         self.last_edit.set(Some(now));
@@ -2210,7 +2238,7 @@ impl Inner {
     }
 
     fn schedule(self: &Rc<Self>) {
-        if self.saving.get() || !self.dirty.get() {
+        if self.saving.get() || self.claimed.get() || !self.dirty.get() {
             return;
         }
         let (Some(first), Some(last)) = (self.first_dirty.get(), self.last_edit.get()) else {
@@ -2224,7 +2252,9 @@ impl Inner {
             if let Some(inner) = weak.upgrade() {
                 inner.timer.replace(None);
                 glib::spawn_future_local(async move {
-                    inner.save().await;
+                    if !inner.claimed.get() {
+                        inner.save().await;
+                    }
                 });
             }
         });
@@ -2237,7 +2267,8 @@ impl Inner {
         }
     }
 
-    /// Saves the draft as it is now; returns whether the backend kept it.
+    /// Saves the draft as it is now; returns whether the backend kept it. The save runs to its
+    /// end whether or not the caller goes on waiting for it.
     async fn save(self: &Rc<Self>) -> bool {
         let Some(id) = self.id.get() else {
             return false;
@@ -2245,6 +2276,12 @@ impl Inner {
         if self.saving.replace(true) {
             return false;
         }
+        let inner = self.clone();
+        let saved = glib::spawn_future_local(async move { inner.save_now(id).await });
+        saved.await.unwrap_or(false)
+    }
+
+    async fn save_now(self: &Rc<Self>, id: DraftId) -> bool {
         self.dirty.set(false);
         self.first_dirty.set(None);
         let saved = match self.collect().await {
@@ -2263,7 +2300,7 @@ impl Inner {
             None => Err("nothing to save".to_owned()),
         };
         self.saving.set(false);
-        self.saved.take();
+        self.waiting.take();
         match &saved {
             Ok(()) => {
                 let time = glib::DateTime::now_local()
@@ -2287,22 +2324,44 @@ impl Inner {
         saved.is_ok()
     }
 
-    /// Waits for the save that runs, if one does.
-    async fn save_done(&self) {
-        while self.saving.get() {
+    async fn wait_while(&self, busy: &Cell<bool>) {
+        while busy.get() {
             let (sender, done) = async_channel::bounded(1);
-            self.saved.borrow_mut().push(sender);
-            // Nothing is sent: the save drops the sender when it is done.
+            self.waiting.borrow_mut().push(sender);
+            // Nothing is sent: the sender is dropped when what runs is done.
             let _ = done.recv().await;
         }
     }
 
-    /// The last save, before the card goes: what was typed while an earlier save ran is in it.
-    async fn save_last(self: &Rc<Self>) -> bool {
-        self.save_done().await;
-        let saved = self.save().await;
+    /// The claim, unless Send, Discard or Close has it.
+    fn claim(self: &Rc<Self>) -> Option<Claim> {
+        if self.claimed.replace(true) {
+            return None;
+        }
         self.cancel_timer();
-        saved
+        Some(Claim(self.clone()))
+    }
+
+    /// The claim once nothing else has it; the card may have ended by then.
+    async fn claim_next(self: &Rc<Self>) -> Claim {
+        loop {
+            self.wait_while(&self.claimed).await;
+            if let Some(claim) = self.claim() {
+                return claim;
+            }
+        }
+    }
+
+    /// The last save, before the card goes, with what was typed while an earlier one ran.
+    async fn save_last(self: &Rc<Self>) -> bool {
+        self.wait_while(&self.saving).await;
+        loop {
+            let before = self.edited.get();
+            let saved = self.save().await;
+            if !saved || self.edited.get() == before {
+                return saved;
+            }
+        }
     }
 
     /// The draft as the window holds it now, and where its body comes from.
@@ -2592,78 +2651,17 @@ impl Inner {
         let Some(id) = self.id.get() else {
             return;
         };
-        if self.ending.get() != Ending::Open {
-            return;
-        }
-        let fields = [&self.widgets.to, &self.widgets.cc, &self.widgets.bcc];
-        for field in fields {
-            field.commit();
-        }
-        if fields.iter().any(|field| field.invalid() > 0) {
-            self.toast(&tr!("composer-fix-address"));
-            return;
-        }
-        if fields.iter().all(|field| field.addresses().is_empty()) {
-            self.toast(&tr!("composer-add-recipient"));
-            self.widgets.to.entry().grab_focus();
-            return;
-        }
-        if self.widgets.tray.busy() > 0 {
-            self.toast(&tr!("composer-wait-attachments"));
-            return;
-        }
-        self.save_done().await;
         if self.ending.get() != Ending::Open || self.closing.get() {
             return;
         }
-        let Some((draft, body)) = self.collect().await else {
+        // One Send at a time: a second could queue again what Undo has just taken back.
+        let Some(_claim) = self.claim() else {
             return;
         };
-        match body {
-            Body::Read => {}
-            Body::Lost => {
-                // The end of the text may be missing.
-                self.toast(&tr!("composer-not-sent-stopped"));
-                return;
-            }
-            Body::Kept | Body::Opening => {
-                self.toast(&tr!("composer-not-sent-not-ready"));
-                return;
-            }
-        }
-        if !sealwax_domain::address::is_sendable(&draft.from.email) {
-            self.toast(&tr!("composer-from-unsendable"));
+        self.wait_while(&self.saving).await;
+        let Some(draft) = self.to_send().await else {
             return;
-        }
-        let size = mime::estimate(&draft);
-        if let Some(limit) = self.limit.get().filter(|limit| size > *limit) {
-            self.update_size();
-            self.toast(&tr!(
-                "composer-not-sent-too-large",
-                size = glib::format_size(size).to_string(),
-                limit = glib::format_size(limit).to_string()
-            ));
-            return;
-        }
-        let draft = if draft.protection.any() {
-            match crate::pgp::plan(draft.clone(), self.configured_key()).await {
-                Ok(_) => draft,
-                Err(Problem::Choose(choices)) => {
-                    if self.pick_keys(choices).await {
-                        // Again with the picks, which may leave another problem.
-                        Box::pin(self.clone().send()).await;
-                    }
-                    return;
-                }
-                Err(problem) => {
-                    self.toast(&crate::pgp::problem_text(&problem, &draft.from.email));
-                    return;
-                }
-            }
-        } else {
-            draft
         };
-        self.cancel_timer();
         match self.backend.send(id, draft).await {
             Ok(()) => {
                 self.ending.set(Ending::Sent);
@@ -2673,11 +2671,100 @@ impl Inner {
         }
     }
 
+    /// The draft Send queues: checked, and as the card still holds it when the checks are done.
+    /// `None` when something is in the way; a toast has said what.
+    async fn to_send(self: &Rc<Self>) -> Option<Draft> {
+        loop {
+            let edited = self.edited.get();
+            let draft = self.checked().await?;
+            if self.edited.get() == edited {
+                return Some(draft);
+            }
+        }
+    }
+
+    async fn checked(self: &Rc<Self>) -> Option<Draft> {
+        let fields = [&self.widgets.to, &self.widgets.cc, &self.widgets.bcc];
+        for field in fields {
+            field.commit();
+        }
+        if fields.iter().any(|field| field.invalid() > 0) {
+            self.toast(&tr!("composer-fix-address"));
+            return None;
+        }
+        if fields.iter().all(|field| field.addresses().is_empty()) {
+            self.toast(&tr!("composer-add-recipient"));
+            self.widgets.to.entry().grab_focus();
+            return None;
+        }
+        if self.widgets.tray.busy() > 0 {
+            self.toast(&tr!("composer-wait-attachments"));
+            return None;
+        }
+        let (draft, body) = self.collect().await?;
+        match body {
+            Body::Read => {}
+            Body::Lost => {
+                // The end of the text may be missing.
+                self.toast(&tr!("composer-not-sent-stopped"));
+                return None;
+            }
+            Body::Kept | Body::Opening => {
+                self.toast(&tr!("composer-not-sent-not-ready"));
+                return None;
+            }
+        }
+        if !sealwax_domain::address::is_sendable(&draft.from.email) {
+            self.toast(&tr!("composer-from-unsendable"));
+            return None;
+        }
+        let size = mime::estimate(&draft);
+        if let Some(limit) = self.limit.get().filter(|limit| size > *limit) {
+            self.update_size();
+            self.toast(&tr!(
+                "composer-not-sent-too-large",
+                size = glib::format_size(size).to_string(),
+                limit = glib::format_size(limit).to_string()
+            ));
+            return None;
+        }
+        let draft = if draft.protection.any() {
+            match crate::pgp::plan(draft.clone(), self.configured_key()).await {
+                Ok(_) => draft,
+                Err(Problem::Choose(choices)) => {
+                    if !self.pick_keys(choices).await {
+                        return None;
+                    }
+                    // An edit: checked again with the picks, which may leave another problem.
+                    draft
+                }
+                Err(problem) => {
+                    self.toast(&crate::pgp::problem_text(&problem, &draft.from.email));
+                    return None;
+                }
+            }
+        } else {
+            draft
+        };
+        if self.stopped.get() {
+            self.toast(&tr!("composer-not-sent-stopped"));
+            return None;
+        }
+        Some(draft)
+    }
+
     async fn discard(self: Rc<Self>) {
         let Some(id) = self.id.get() else {
             self.finish();
             return;
         };
+        if self.ending.get() != Ending::Open || self.closing.get() {
+            return;
+        }
+        let Some(_claim) = self.claim() else {
+            return;
+        };
+        self.wait_while(&self.saving).await;
         let empty = self.editor.is_empty().await
             && [&self.widgets.to, &self.widgets.cc, &self.widgets.bcc]
                 .iter()
@@ -2700,7 +2787,6 @@ impl Inner {
                 return;
             }
         }
-        self.cancel_timer();
         if let Err(problem) = self.backend.discard(id).await {
             tracing::warn!("composer: the draft could not be discarded: {problem}");
             self.toast(&tr!("composer-discard-failed"));
@@ -2820,12 +2906,16 @@ impl Inner {
         if self.ending.get() != Ending::Open || self.closing.replace(true) {
             return;
         }
-        self.cancel_timer();
         self.give_back_focus();
         self.root.set_visible(false);
         let hold = self.app.upgrade().map(|app| app.hold());
         let inner = self.clone();
         glib::spawn_future_local(async move {
+            let _claim = inner.claim_next().await;
+            if inner.ending.get() != Ending::Open {
+                // A Send or Discard that was under way ended the card.
+                return;
+            }
             let untouched = inner.fresh.get() && inner.last_edit.get().is_none();
             match inner.id.get() {
                 Some(id) if untouched => {
@@ -2834,8 +2924,12 @@ impl Inner {
                     }
                 }
                 Some(id) => {
-                    if inner.base.borrow().is_some() {
-                        inner.save_last().await;
+                    if inner.base.borrow().is_some() && !inner.save_last().await {
+                        // The words are only here: the card comes back with them.
+                        inner.closing.set(false);
+                        inner.root.set_visible(true);
+                        inner.toast(&tr!("composer-draft-not-saved"));
+                        return;
                     }
                     inner.backend.close(id);
                 }
