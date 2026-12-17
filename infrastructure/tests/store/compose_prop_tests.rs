@@ -284,7 +284,7 @@ impl World {
                 // The actor builds the message, recording that first.
                 let building = self
                     .store()
-                    .send_building(id, self.now)
+                    .send_building(send.turn, self.now)
                     .recv_blocking()
                     .unwrap();
                 assert!(building);
@@ -292,7 +292,7 @@ impl World {
                     self.reopen(Some(slot));
                     return;
                 }
-                self.store().send_built(id).recv_blocking().unwrap();
+                self.store().send_built(send.turn).recv_blocking().unwrap();
             }
             match outcome {
                 0 | 10 => {
@@ -303,7 +303,7 @@ impl World {
                     let retry_at = self.now + 1_000;
                     let failed = self
                         .store()
-                        .send_failed(id, SendFailed::Transient { retry_at })
+                        .send_failed(send.turn, SendFailed::Transient { retry_at })
                         .recv_blocking()
                         .unwrap();
                     assert!(failed.applied);
@@ -315,7 +315,10 @@ impl World {
                 2 => {
                     let failed = self
                         .store()
-                        .send_failed(id, SendFailed::Permanent(SendFailure::RecipientsRefused))
+                        .send_failed(
+                            send.turn,
+                            SendFailed::Permanent(SendFailure::RecipientsRefused),
+                        )
                         .recv_blocking()
                         .unwrap();
                     assert!(failed.applied);
@@ -331,7 +334,7 @@ impl World {
             };
             let started = self
                 .store()
-                .send_started(id, prepared, self.now)
+                .send_started(send.turn, prepared, self.now)
                 .recv_blocking()
                 .unwrap();
             assert_eq!(started, SendStarted::Started);
@@ -351,7 +354,7 @@ impl World {
                     self.transmit(slot, false);
                     let retry_at = self.now + 500;
                     self.store()
-                        .send_failed(id, SendFailed::Transient { retry_at })
+                        .send_failed(send.turn, SendFailed::Transient { retry_at })
                         .recv_blocking()
                         .unwrap();
                     self.expected[slot] = Expected::Queued {
@@ -361,7 +364,7 @@ impl World {
                 5 => {
                     self.transmit(slot, false);
                     self.store()
-                        .send_failed(id, SendFailed::Permanent(SendFailure::Refused))
+                        .send_failed(send.turn, SendFailed::Permanent(SendFailure::Refused))
                         .recv_blocking()
                         .unwrap();
                     self.expected[slot] = Expected::Editable;

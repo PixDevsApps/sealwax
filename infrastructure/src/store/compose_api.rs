@@ -168,6 +168,7 @@ pub struct OutboxEntry {
     pub draft: DraftId,
     pub account: AccountId,
     pub state: SendState,
+    pub revision: u64,
     /// When it goes, or is tried again.
     pub not_before: i64,
     pub attempts: u32,
@@ -180,6 +181,16 @@ pub struct OutboxEntry {
     pub restored: bool,
     /// The message as it is kept for the Sent folder, once its send has started.
     pub sent_copy: Option<BlobKey>,
+}
+
+impl OutboxEntry {
+    pub fn turn(&self) -> SendTurn {
+        SendTurn {
+            draft: self.draft,
+            revision: self.revision,
+            not_before: self.not_before,
+        }
+    }
 }
 
 impl std::fmt::Debug for OutboxEntry {
@@ -223,12 +234,22 @@ pub struct Prepared {
     pub envelope_to: Vec<String>,
 }
 
+/// One turn of a draft in the outbox. Undo and Send again, with or without an edit between, is
+/// another turn: what was begun for the earlier one changes nothing any more.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SendTurn {
+    pub draft: DraftId,
+    pub revision: u64,
+    /// When it goes, or is tried again.
+    pub not_before: i64,
+}
+
 /// A send that is due.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DueSend {
     pub draft: DraftId,
     pub account: AccountId,
-    pub revision: u64,
+    pub turn: SendTurn,
     /// What to build the message from, when `prepared` is `None`.
     pub message: Draft,
     /// Starts so far.
@@ -279,7 +300,7 @@ pub struct DueSends {
 pub enum SendStarted {
     /// Recorded: send DATA now.
     Started,
-    /// Not queued any more (undone, or another state): **don't send**.
+    /// Not queued any more (undone, or another state), or queued again since: **don't send**.
     NotQueued(Option<SendState>),
     /// An earlier start recorded other bytes: send the recorded ones (`DueSend::prepared`).
     Mismatch,
@@ -554,16 +575,16 @@ impl Store {
     }
 
     /// Records, before a queued send's message is built, that it is being built; `false` when it
-    /// isn't queued any more (build nothing). [`Store::send_built`] clears it once the build
+    /// isn't queued any more, or was queued again since (build nothing). [`Store::send_built`] clears it once the build
     /// returns, whatever it returned; a start that finds it set fails the send instead of
     /// building it again ([`Store::recover_sends`]).
-    pub fn send_building(&self, draft: DraftId, now: i64) -> Reply<bool> {
-        self.write(|reply| WriteJob::Compose(ComposeJob::Building { draft, now, reply }))
+    pub fn send_building(&self, turn: SendTurn, now: i64) -> Reply<bool> {
+        self.write(|reply| WriteJob::Compose(ComposeJob::Building { turn, now, reply }))
     }
 
     /// The message's build returned.
-    pub fn send_built(&self, draft: DraftId) -> Reply<()> {
-        self.write(|reply| WriteJob::Compose(ComposeJob::Built { draft, reply }))
+    pub fn send_built(&self, turn: SendTurn) -> Reply<()> {
+        self.write(|reply| WriteJob::Compose(ComposeJob::Built { turn, reply }))
     }
 
     /// Records, before a draft's Drafts-folder copy is built, that `revision`'s is being built;
@@ -595,32 +616,32 @@ impl Store {
     }
 
     /// Records a send's start, just before SMTP DATA (after MAIL FROM and RCPT TO), with the
-    /// built message (already durable in the blob store) and its envelope. Only a queued entry
-    /// starts: send DATA only on [`SendStarted::Started`].
-    pub fn send_started(&self, draft: DraftId, prepared: Prepared, now: i64) -> Reply<SendStarted> {
-        self.start(draft, prepared, false, now)
+    /// built message (already durable in the blob store) and its envelope. Only an entry still
+    /// queued as `turn` says starts: send DATA only on [`SendStarted::Started`].
+    pub fn send_started(&self, turn: SendTurn, prepared: Prepared, now: i64) -> Reply<SendStarted> {
+        self.start(turn, prepared, false, now)
     }
 
     /// [`Self::send_started`] for a server that puts a copy in the Sent folder itself.
     pub fn send_started_saved(
         &self,
-        draft: DraftId,
+        turn: SendTurn,
         prepared: Prepared,
         now: i64,
     ) -> Reply<SendStarted> {
-        self.start(draft, prepared, true, now)
+        self.start(turn, prepared, true, now)
     }
 
     fn start(
         &self,
-        draft: DraftId,
+        turn: SendTurn,
         prepared: Prepared,
         server_saves: bool,
         now: i64,
     ) -> Reply<SendStarted> {
         self.write(|reply| {
             WriteJob::Compose(ComposeJob::Started {
-                draft,
+                turn,
                 prepared: Box::new(prepared),
                 server_saves,
                 now,
@@ -639,11 +660,12 @@ impl Store {
 
     /// The server didn't take it: a transient failure (nothing delivered: before DATA, or a 4xx
     /// reply to the data) stays queued until `retry_at` with the recorded bytes; a permanent
-    /// one goes back to an editable draft with the reason.
-    pub fn send_failed(&self, draft: DraftId, failure: SendFailed) -> Reply<SendRecorded> {
+    /// one goes back to an editable draft with the reason. Nothing changes when the entry isn't
+    /// the one `turn` names any more.
+    pub fn send_failed(&self, turn: SendTurn, failure: SendFailed) -> Reply<SendRecorded> {
         self.write(|reply| {
             WriteJob::Compose(ComposeJob::Failed {
-                draft,
+                turn,
                 failure,
                 reply,
             })

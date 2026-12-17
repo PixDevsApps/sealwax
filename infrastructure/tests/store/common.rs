@@ -18,6 +18,20 @@ pub fn scratch() -> tempfile::TempDir {
         .unwrap()
 }
 
+/// The turn in the outbox `id` has now; one nothing has when it isn't there.
+pub fn turn(store: &Store, id: sealwax_domain::model::DraftId) -> SendTurn {
+    let entries = store.outbox(None).recv_blocking().unwrap();
+    entries
+        .iter()
+        .find(|entry| entry.draft == id)
+        .map(OutboxEntry::turn)
+        .unwrap_or(SendTurn {
+            draft: id,
+            revision: 0,
+            not_before: 0,
+        })
+}
+
 fn mode(path: &Path) -> u32 {
     fs::metadata(path).unwrap().permissions().mode() & 0o777
 }

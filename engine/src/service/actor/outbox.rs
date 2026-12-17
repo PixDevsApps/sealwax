@@ -461,7 +461,7 @@ impl Submission {
         match self
             .shared
             .store
-            .send_building(send.draft, unix_ms())
+            .send_building(send.turn, unix_ms())
             .recv()
             .await
         {
@@ -587,7 +587,7 @@ impl Submission {
             return Ok(Next::Continue);
         }
         let built = self.message(send).await;
-        if building && let Err(error) = self.shared.store.send_built(send.draft).recv().await {
+        if building && let Err(error) = self.shared.store.send_built(send.turn).recv().await {
             tracing::warn!(account = self.account.0, %error, "a built message couldn't be recorded");
         }
         let built = match built {
@@ -660,9 +660,9 @@ impl Submission {
         let prepared_copy = built.prepared.clone();
         let store = &self.shared.store;
         let start = if server_saves_sent(&self.settings) {
-            store.send_started_saved(send.draft, prepared_copy, unix_ms())
+            store.send_started_saved(send.turn, prepared_copy, unix_ms())
         } else {
-            store.send_started(send.draft, prepared_copy, unix_ms())
+            store.send_started(send.turn, prepared_copy, unix_ms())
         };
         let recorded = start.recv().await;
         match recorded {
@@ -753,7 +753,7 @@ impl Submission {
         match self
             .shared
             .store
-            .send_failed(send.draft, SendFailed::Permanent(reason))
+            .send_failed(send.turn, SendFailed::Permanent(reason))
             .recv()
             .await
         {
@@ -796,7 +796,7 @@ impl Submission {
                 let recorded = self
                     .shared
                     .store
-                    .send_failed(send.draft, SendFailed::Transient { retry_at })
+                    .send_failed(send.turn, SendFailed::Transient { retry_at })
                     .recv()
                     .await;
                 if let Err(error) = recorded {

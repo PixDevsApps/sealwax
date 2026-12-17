@@ -3,7 +3,7 @@
 //! uncertain sends after a restart, the source message's flag, uploads that replace their copy
 //! and hide stale ones, contacts ranked for suggestions, and the v9 migration with mail.
 
-use crate::common::{scratch, whole};
+use crate::common::{scratch, turn, whole};
 use crate::ops_tests::{NOW, UIDVALIDITY, arrive, held_ids, message, ready};
 use crate::prelude::*;
 use rusqlite::Connection;
@@ -256,7 +256,7 @@ fn blobs_of_drafts_and_the_outbox_are_never_evicted_or_orphaned() {
     ));
     assert_eq!(
         store
-            .send_started(sending, prepared(1), NOW)
+            .send_started(turn(store, sending), prepared(1), NOW)
             .recv_blocking()
             .unwrap(),
         SendStarted::Started
@@ -365,7 +365,7 @@ fn undo_send_inside_the_window_takes_it_back_and_nothing_starts() {
     store.undo_send(id).recv_blocking().unwrap();
     assert_eq!(
         store
-            .send_started(id, prepared(1), NOW)
+            .send_started(turn(store, id), prepared(1), NOW)
             .recv_blocking()
             .unwrap(),
         SendStarted::NotQueued(None)
@@ -373,7 +373,7 @@ fn undo_send_inside_the_window_takes_it_back_and_nothing_starts() {
     store.queue_send(id, NOW).recv_blocking().unwrap();
     assert_eq!(
         store
-            .send_started(id, prepared(1), NOW)
+            .send_started(turn(store, id), prepared(1), NOW)
             .recv_blocking()
             .unwrap(),
         SendStarted::Started
@@ -386,6 +386,79 @@ fn undo_send_inside_the_window_takes_it_back_and_nothing_starts() {
         store.discard_draft(id).recv_blocking().unwrap().refused,
         Some(SendState::Sending)
     );
+}
+
+#[test]
+fn an_earlier_turn_changes_nothing_once_it_is_queued_again() {
+    for edited in [true, false] {
+        let cx = server();
+        let store = &cx.store;
+        let id = save(store, None, draft(cx.account, 1), true);
+        store.queue_send(id, NOW).recv_blocking().unwrap();
+        // A round has read the message, and may be building it or waiting for the server.
+        let earlier = store.due_sends(cx.account, NOW).recv_blocking().unwrap();
+        let earlier = earlier.sends[0].clone();
+        assert!(
+            store
+                .send_building(earlier.turn, NOW)
+                .recv_blocking()
+                .unwrap()
+        );
+        store.undo_send(id).recv_blocking().unwrap();
+        if edited {
+            save(store, Some(id), draft(cx.account, 2), true);
+        }
+        store.queue_send(id, NOW + 7_000).recv_blocking().unwrap();
+        let queued = turn(store, id);
+        assert_ne!(queued, earlier.turn);
+        assert!(
+            store
+                .send_building(queued, NOW + 7_000)
+                .recv_blocking()
+                .unwrap()
+        );
+
+        store.send_built(earlier.turn).recv_blocking().unwrap();
+        assert!(
+            !store
+                .send_building(earlier.turn, NOW)
+                .recv_blocking()
+                .unwrap()
+        );
+        for failure in [
+            SendFailed::Permanent(SendFailure::Refused),
+            SendFailed::Transient { retry_at: NOW },
+        ] {
+            let recorded = store.send_failed(earlier.turn, failure);
+            assert!(!recorded.recv_blocking().unwrap().applied, "{failure:?}");
+        }
+        assert_eq!(
+            store
+                .send_started(earlier.turn, prepared(1), NOW)
+                .recv_blocking()
+                .unwrap(),
+            SendStarted::NotQueued(Some(SendState::Queued))
+        );
+
+        // It waits its own time, and goes as it is now.
+        assert_eq!(turn(store, id), queued);
+        assert!(due(store, cx.account, NOW + 6_999).is_empty());
+        let now_due = store
+            .due_sends(cx.account, NOW + 7_000)
+            .recv_blocking()
+            .unwrap();
+        assert_eq!(
+            now_due.sends[0].message.subject,
+            if edited { "Draft 2" } else { "Draft 1" }
+        );
+        assert_eq!(
+            store
+                .send_started(queued, prepared(2), NOW + 7_000)
+                .recv_blocking()
+                .unwrap(),
+            SendStarted::Started
+        );
+    }
 }
 
 #[test]
@@ -439,7 +512,7 @@ fn a_send_records_every_step_and_flags_its_source() {
         assert_eq!(due_now.sends[0].message.subject, "Draft 1");
         assert_eq!(
             store
-                .send_started(id, prepared(1), NOW)
+                .send_started(turn(store, id), prepared(1), NOW)
                 .recv_blocking()
                 .unwrap(),
             SendStarted::Started
@@ -532,7 +605,7 @@ fn transient_failures_retry_the_same_bytes_and_permanent_ones_come_back() {
     // Before DATA: nothing recorded, tried again later.
     let failed = store
         .send_failed(
-            id,
+            turn(store, id),
             SendFailed::Transient {
                 retry_at: NOW + 30_000,
             },
@@ -548,12 +621,12 @@ fn transient_failures_retry_the_same_bytes_and_permanent_ones_come_back() {
     assert_eq!(retry.sends[0].prepared, None);
     // A 4xx reply to the data: the retry must send the recorded bytes.
     store
-        .send_started(id, prepared(1), NOW + 30_000)
+        .send_started(turn(store, id), prepared(1), NOW + 30_000)
         .recv_blocking()
         .unwrap();
     store
         .send_failed(
-            id,
+            turn(store, id),
             SendFailed::Transient {
                 retry_at: NOW + 60_000,
             },
@@ -568,21 +641,24 @@ fn transient_failures_retry_the_same_bytes_and_permanent_ones_come_back() {
     assert_eq!(retry.sends[0].attempts, 1);
     assert_eq!(
         store
-            .send_started(id, prepared(2), NOW + 60_000)
+            .send_started(turn(store, id), prepared(2), NOW + 60_000)
             .recv_blocking()
             .unwrap(),
         SendStarted::Mismatch
     );
     assert_eq!(
         store
-            .send_started(id, prepared(1), NOW + 60_000)
+            .send_started(turn(store, id), prepared(1), NOW + 60_000)
             .recv_blocking()
             .unwrap(),
         SendStarted::Started
     );
     // Refused for good: an editable draft again, with the reason.
     let refused = store
-        .send_failed(id, SendFailed::Permanent(SendFailure::RecipientsRefused))
+        .send_failed(
+            turn(store, id),
+            SendFailed::Permanent(SendFailure::RecipientsRefused),
+        )
         .recv_blocking()
         .unwrap();
     assert!(refused.applied && refused.state.is_none());
@@ -617,9 +693,13 @@ fn the_server_that_took_the_message_says_who_keeps_its_copy() {
     for id in &ids {
         cx.store.queue_send(*id, NOW).recv_blocking().unwrap();
     }
-    let saved = cx.store.send_started_saved(ids[0], prepared(1), NOW);
+    let saved = cx
+        .store
+        .send_started_saved(turn(&cx.store, ids[0]), prepared(1), NOW);
     saved.recv_blocking().unwrap();
-    let own = cx.store.send_started(ids[1], prepared(2), NOW);
+    let own = cx
+        .store
+        .send_started(turn(&cx.store, ids[1]), prepared(2), NOW);
     own.recv_blocking().unwrap();
     let account = cx.account;
     drop(cx.store);
@@ -648,7 +728,7 @@ fn a_send_left_sending_is_uncertain_after_a_restart_and_waits_for_the_user() {
     for (n, id) in ids.iter().enumerate() {
         cx.store.queue_send(*id, NOW).recv_blocking().unwrap();
         cx.store
-            .send_started(*id, prepared(n as u8), NOW)
+            .send_started(turn(&cx.store, *id), prepared(n as u8), NOW)
             .recv_blocking()
             .unwrap();
     }
@@ -680,7 +760,10 @@ fn a_send_left_sending_is_uncertain_after_a_restart_and_waits_for_the_user() {
     );
     assert!(
         !store
-            .send_failed(ids[0], SendFailed::Transient { retry_at: NOW })
+            .send_failed(
+                turn(&store, ids[0]),
+                SendFailed::Transient { retry_at: NOW }
+            )
             .recv_blocking()
             .unwrap()
             .applied
@@ -724,10 +807,18 @@ fn a_send_left_being_built_fails_at_the_next_start_and_keeps_its_draft() {
         cx.store.queue_send(*id, NOW).recv_blocking().unwrap();
     }
     for id in &ids[..2] {
-        assert!(cx.store.send_building(*id, NOW).recv_blocking().unwrap());
+        assert!(
+            cx.store
+                .send_building(turn(&cx.store, *id), NOW)
+                .recv_blocking()
+                .unwrap()
+        );
     }
     // The second's build returned (a refusal or a transient failure would follow).
-    cx.store.send_built(ids[1]).recv_blocking().unwrap();
+    cx.store
+        .send_built(turn(&cx.store, ids[1]))
+        .recv_blocking()
+        .unwrap();
     // Sealwax died while the first's was being built.
     drop(cx.store);
     let store = Store::open(&path, StoreOptions::default()).unwrap();
@@ -764,7 +855,12 @@ fn a_send_left_being_built_fails_at_the_next_start_and_keeps_its_draft() {
     );
     // Undone meanwhile: nothing to build.
     store.undo_send(ids[2]).recv_blocking().unwrap();
-    assert!(!store.send_building(ids[2], NOW).recv_blocking().unwrap());
+    assert!(
+        !store
+            .send_building(turn(&store, ids[2]), NOW)
+            .recv_blocking()
+            .unwrap()
+    );
     assert!(store.check().recv_blocking().unwrap().is_empty());
 }
 
@@ -820,7 +916,12 @@ fn v12_migrates_a_v11_store_with_a_queued_send() {
     let store = Store::open(&path, StoreOptions::default()).unwrap();
     assert!(store.recover_sends().recv_blocking().unwrap().is_empty());
     assert_eq!(due(&store, cx.account, NOW), [id]);
-    assert!(store.send_building(id, NOW).recv_blocking().unwrap());
+    assert!(
+        store
+            .send_building(turn(&store, id), NOW)
+            .recv_blocking()
+            .unwrap()
+    );
     assert!(store.check().recv_blocking().unwrap().is_empty());
     store.close().unwrap();
     let conn = Connection::open(&path).unwrap();
@@ -1057,7 +1158,7 @@ fn discarded_and_sent_drafts_delete_every_copy() {
         "a queued draft isn't uploaded"
     );
     store
-        .send_started(sent, prepared(2), NOW)
+        .send_started(turn(store, sent), prepared(2), NOW)
         .recv_blocking()
         .unwrap();
     let recorded = store.send_done(sent, NOW).recv_blocking().unwrap();

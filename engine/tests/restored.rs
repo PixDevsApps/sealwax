@@ -270,8 +270,10 @@ impl Profile {
             envelope_from: "kari@example.test".into(),
             envelope_to: vec!["ola@example.test".into()],
         };
+        let queued = self.store.outbox(None).recv().await.unwrap();
+        let queued = queued.iter().find(|entry| entry.draft == id).unwrap();
         self.store
-            .send_started(id, prepared, now_ms())
+            .send_started(queued.turn(), prepared, now_ms())
             .recv()
             .await
             .unwrap();

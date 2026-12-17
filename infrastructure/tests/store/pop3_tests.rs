@@ -4,7 +4,7 @@
 //! disk cap, removal and the v11 migration.
 
 use crate::body_tests::{raw, upgrade};
-use crate::common::scratch;
+use crate::common::{scratch, turn};
 use crate::compose_tests::{draft, prepared, save};
 use crate::ops_tests::{NOW, WINDOW, counts, held_ids, message};
 use crate::prelude::*;
@@ -603,7 +603,7 @@ fn a_pop3_account_sends_and_files_its_sent_copy_locally() {
     assert_eq!(due.sends.len(), 1);
     assert_eq!(
         store
-            .send_started(id, prepared(1), NOW + 7_100)
+            .send_started(turn(store, id), prepared(1), NOW + 7_100)
             .recv_blocking()
             .unwrap(),
         SendStarted::Started
@@ -726,7 +726,7 @@ fn a_pop3_drafts_copies_are_rows_of_its_local_drafts_folder() {
     // Sent: its copy goes at once, and its bytes are handed out for deletion.
     store.queue_send(id, NOW).recv_blocking().unwrap();
     store
-        .send_started(id, prepared(3), NOW + 100)
+        .send_started(turn(store, id), prepared(3), NOW + 100)
         .recv_blocking()
         .unwrap();
     let done = store.send_done(id, NOW + 200).recv_blocking().unwrap();

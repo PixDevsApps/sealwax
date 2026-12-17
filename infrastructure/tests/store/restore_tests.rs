@@ -3,7 +3,7 @@
 //! whose file isn't in the backup; older schema versions; and databases nobody's Sealwax made.
 
 use crate::body_tests::{raw, upgrade};
-use crate::common::scratch;
+use crate::common::{scratch, turn};
 use crate::compose_tests::{self, draft, key, prepared, save};
 use crate::ops_tests::{self, NOW, UIDVALIDITY, arrive, clean, counts, message, shown};
 use crate::pop3_tests::{download, pop, stored, uidls};
@@ -58,7 +58,7 @@ fn queue(store: &Store, id: DraftId) {
 fn begin(store: &Store, id: DraftId, n: u8) {
     queue(store, id);
     store
-        .send_started(id, prepared(n), NOW)
+        .send_started(turn(store, id), prepared(n), NOW)
         .recv_blocking()
         .unwrap();
 }
@@ -98,7 +98,10 @@ fn no_mail_leaves_by_itself_after_a_restore() {
     queue(store, queued);
     begin(store, built, 2);
     let retry = SendFailed::Transient { retry_at: NOW + 1 };
-    store.send_failed(built, retry).recv_blocking().unwrap();
+    store
+        .send_failed(turn(store, built), retry)
+        .recv_blocking()
+        .unwrap();
     begin(store, sending, 3);
     begin(store, uncertain, 4);
     store.send_uncertain(uncertain).recv_blocking().unwrap();
@@ -114,11 +117,17 @@ fn no_mail_leaves_by_itself_after_a_restore() {
         .unwrap();
     begin(store, failed, 7);
     store
-        .send_failed(failed, SendFailed::Permanent(SendFailure::TooLarge))
+        .send_failed(
+            turn(store, failed),
+            SendFailed::Permanent(SendFailure::TooLarge),
+        )
         .recv_blocking()
         .unwrap();
     queue(store, building);
-    store.send_building(building, NOW).recv_blocking().unwrap();
+    store
+        .send_building(turn(store, building), NOW)
+        .recv_blocking()
+        .unwrap();
 
     let restore = restore(&cx.path(), &[]);
     assert_eq!(

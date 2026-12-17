@@ -32,6 +32,7 @@ use sealwax_infrastructure::store::{
 use sealwax_infrastructure::xdg::SealwaxDirs;
 use std::sync::MutexGuard;
 use tokio::net::TcpListener;
+use tokio::sync::oneshot;
 
 const WAIT: Duration = Duration::from_secs(15);
 
@@ -1017,7 +1018,8 @@ async fn a_sent_message_that_cant_be_filed_is_kept() {
         envelope_from: "pop@example.test".into(),
         envelope_to: vec!["kari@example.test".into()],
     };
-    let started = store.send_started(id, prepared, unix_ms());
+    let queued = store.outbox(None).recv().await.unwrap()[0].turn();
+    let started = store.send_started(queued, prepared, unix_ms());
     started.recv().await.unwrap();
     store.send_done(id, unix_ms()).recv().await.unwrap();
     // Its file can't be read just now.
@@ -1045,12 +1047,19 @@ async fn a_sent_message_that_cant_be_filed_is_kept() {
     stop(actor).await;
 }
 
+/// Where the scripted submission server waits with its first answer to RCPT TO.
+struct Hold {
+    reached: oneshot::Sender<()>,
+    go: oneshot::Receiver<()>,
+}
+
 /// A scripted submission server over TLS: accepts the login and every message, once per
 /// connection, and keeps the messages' data.
 async fn smtp(
     listener: TcpListener,
     config: Arc<rustls::ServerConfig>,
     data: Arc<Mutex<Vec<String>>>,
+    mut hold: Option<Hold>,
 ) {
     loop {
         let mut peer = Peer::accept_tls(&listener, config.clone()).await;
@@ -1061,6 +1070,12 @@ async fn smtp(
                 .next()
                 .unwrap_or("")
                 .to_ascii_uppercase();
+            if verb == "RCPT"
+                && let Some(hold) = hold.take()
+            {
+                let _ = hold.reached.send(());
+                let _ = hold.go.await;
+            }
             let reply = match verb.as_str() {
                 "EHLO" => "250-test\r\n250-AUTH PLAIN\r\n250 8BITMIME\r\n",
                 "AUTH" => "235 2.7.0 accepted\r\n",
@@ -1094,7 +1109,7 @@ async fn a_send_goes_out_beside_a_long_download_and_its_sent_copy_is_filed_local
     let ca = test_ca();
     let (listener, port) = bind().await;
     let data = Arc::new(Mutex::new(Vec::new()));
-    tokio::spawn(smtp(listener, ca.server.clone(), data.clone()));
+    tokio::spawn(smtp(listener, ca.server.clone(), data.clone(), None));
     // A first download of 20 messages, 100 ms each.
     let fake = Fake::with(1..=20);
     fake.lock().slow = Some(Duration::from_millis(100));
@@ -1171,6 +1186,68 @@ async fn a_send_goes_out_beside_a_long_download_and_its_sent_copy_is_filed_local
     let inbox = h.folder(FolderRole::Inbox).await;
     assert_eq!(h.subjects(inbox).await.len(), 20);
     assert_eq!(data.lock().unwrap().len(), 1);
+    stop(actor).await;
+}
+
+/// Undo, an edit and Send again while an earlier round still talks to the server: that round's
+/// message doesn't go, and the one queued last does, once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_send_undone_and_queued_again_goes_out_as_it_is_now() {
+    let ca = test_ca();
+    let (listener, port) = bind().await;
+    let data = Arc::new(Mutex::new(Vec::new()));
+    let (reached, waiting) = oneshot::channel();
+    let (go, held) = oneshot::channel();
+    let hold = Hold { reached, go: held };
+    tokio::spawn(smtp(listener, ca.server.clone(), data.clone(), Some(hold)));
+    let mut h = harness(
+        Pop3Policy::default(),
+        quick(),
+        Some((port, ca.trust.clone())),
+        Fake::default(),
+    )
+    .await;
+    let store = h.shared.store.clone();
+    let account = h.account;
+    let save = async |id, subject: &str| {
+        let draft = Draft {
+            account,
+            from: Address::new("Pop", "pop@example.test"),
+            to: vec![Address::new("Kari", "kari@example.test")],
+            subject: subject.into(),
+            html: "<p>Hei</p>".into(),
+            message_id: "pop3-again@example.test".into(),
+            ..Draft::default()
+        };
+        let saved = store.save_draft(SaveDraft {
+            id,
+            draft,
+            open: false,
+            now: unix_ms(),
+        });
+        match saved.recv().await.unwrap() {
+            sealwax_infrastructure::store::DraftSaved::Saved { id, .. } => id,
+            other => panic!("not saved: {other:?}"),
+        }
+    };
+    let id = save(None, "First words").await;
+    store.queue_send(id, unix_ms()).recv().await.unwrap();
+    let actor = h.start();
+    waiting.await.unwrap();
+    store.undo_send(id).recv().await.unwrap();
+    save(Some(id), "Second thoughts").await;
+    store.queue_send(id, unix_ms() + 300).recv().await.unwrap();
+    actor.control.send(Control::Outbox).await.unwrap();
+    go.send(()).unwrap();
+    h.until(|event| match event {
+        Event::Sent { draft, .. } if *draft == id => Some(()),
+        Event::SendFailed { .. } => panic!("the earlier round failed it"),
+        _ => None,
+    })
+    .await;
+    let sent = data.lock().unwrap().clone();
+    assert_eq!(sent.len(), 1, "sent once");
+    assert!(sent[0].contains("Subject: Second thoughts"), "{}", sent[0]);
     stop(actor).await;
 }
 
@@ -1260,7 +1337,7 @@ async fn replies_quoting_deeply_nested_html_are_filed_and_sent() {
     let ca = test_ca();
     let (listener, port) = bind().await;
     let data = Arc::new(Mutex::new(Vec::new()));
-    tokio::spawn(smtp(listener, ca.server.clone(), data.clone()));
+    tokio::spawn(smtp(listener, ca.server.clone(), data.clone(), None));
     let mut h = harness(
         Pop3Policy::default(),
         quick(),

@@ -155,9 +155,10 @@ fn a_send_left_being_built_fails_at_the_engines_start() {
         .queue_send(id, 1_791_360_000_000)
         .recv_blocking()
         .unwrap();
+    let queued = store.outbox(None).recv_blocking().unwrap()[0].turn();
     assert!(
         store
-            .send_building(id, 1_791_360_007_000)
+            .send_building(queued, 1_791_360_007_000)
             .recv_blocking()
             .unwrap()
     );

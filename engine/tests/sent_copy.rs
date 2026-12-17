@@ -167,7 +167,9 @@ impl Profile {
             envelope_from: "kari@example.test".into(),
             envelope_to: vec!["ola@example.test".into()],
         };
-        let started = self.store.send_started(id, prepared, now_ms());
+        let queued = self.store.outbox(None).recv().await.unwrap();
+        let queued = queued.iter().find(|entry| entry.draft == id).unwrap();
+        let started = self.store.send_started(queued.turn(), prepared, now_ms());
         started.recv().await.unwrap();
         let done = self.store.send_done(id, now_ms()).recv().await.unwrap();
         assert!(done.applied);

@@ -36,7 +36,8 @@ use sealwax_domain::compose::{Draft, DraftSource, ReplyKind};
 use sealwax_domain::model::{Address, DraftId};
 use sealwax_engine::api::{Event, SendError, SentCopyProblem, UncertainReason};
 use sealwax_infrastructure::store::{
-    DraftSaved, Prepared, SaveDraft, SendFailed, SendFailure, SendQueued, SendState,
+    DraftSaved, OutboxEntry, Prepared, SaveDraft, SendFailed, SendFailure, SendQueued, SendState,
+    SendTurn, Store,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -231,6 +232,17 @@ fn send_error(name: &str) -> Result<(SendError, SendFailure), String> {
     })
 }
 
+/// The draft's turn in the outbox.
+async fn turn(store: &Store, id: DraftId) -> Result<SendTurn, String> {
+    let entries = store.outbox(None).recv().await;
+    entries
+        .map_err(|error| error.to_string())?
+        .iter()
+        .find(|entry| entry.draft == id)
+        .map(OutboxEntry::turn)
+        .ok_or_else(|| "it isn't in the outbox".to_owned())
+}
+
 /// The engine's part, played on the store and through the fake engine's events.
 async fn engine(harness: &Harness, args: &[String]) -> StepResult {
     let (id, account) = draft(&args[1])?;
@@ -281,7 +293,7 @@ async fn engine(harness: &Harness, args: &[String]) -> StepResult {
                 }
             };
             let started = store
-                .send_started(id, prepared, now_ms())
+                .send_started(turn(store.as_ref(), id).await?, prepared, now_ms())
                 .recv()
                 .await
                 .map_err(|error| error.to_string())?;
@@ -330,7 +342,10 @@ async fn engine(harness: &Harness, args: &[String]) -> StepResult {
             let (error, failure) = send_error(name)?;
             applied(
                 store
-                    .send_failed(id, SendFailed::Permanent(failure))
+                    .send_failed(
+                        turn(store.as_ref(), id).await?,
+                        SendFailed::Permanent(failure),
+                    )
                     .recv()
                     .await,
             )?;

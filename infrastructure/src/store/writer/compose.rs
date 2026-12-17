@@ -15,8 +15,8 @@ use crate::store::compose_api::{
     CLOSED_DRAFT_QUIET_MS, CopyFolder, DRAFT_QUIET_MS, DeletionId, DeletionTarget, Discarded,
     DraftDeletion, DraftSaved, DraftUpload, DueDrafts, DueSend, DueSends, DueSentCopy,
     OutboxChange, Prepared, Resolution, SaveDraft, SendFailed, SendFailure, SendQueued,
-    SendRecorded, SendStarted, SendState, SendUndone, SentCopyDone, ServerCopy, StoredDraft,
-    UploadRecorded,
+    SendRecorded, SendStarted, SendState, SendTurn, SendUndone, SentCopyDone, ServerCopy,
+    StoredDraft, UploadRecorded,
 };
 use crate::store::ops_api::Failure;
 use crate::store::overlay::{BATCH_COMPOSE, Change, EXPUNGE};
@@ -61,12 +61,12 @@ pub(crate) enum ComposeJob {
         reply: Sender<Vec<OutboxChange>>,
     },
     Building {
-        draft: DraftId,
+        turn: SendTurn,
         now: i64,
         reply: Sender<bool>,
     },
     Built {
-        draft: DraftId,
+        turn: SendTurn,
         reply: Sender<()>,
     },
     DraftBuilding {
@@ -84,7 +84,7 @@ pub(crate) enum ComposeJob {
         reply: Sender<DueSends>,
     },
     Started {
-        draft: DraftId,
+        turn: SendTurn,
         prepared: Box<Prepared>,
         server_saves: bool,
         now: i64,
@@ -96,7 +96,7 @@ pub(crate) enum ComposeJob {
         reply: Sender<SendRecorded>,
     },
     Failed {
-        draft: DraftId,
+        turn: SendTurn,
         failure: SendFailed,
         reply: Sender<SendRecorded>,
     },
@@ -584,6 +584,18 @@ pub(crate) fn leave_outbox(
     compose::unreferenced(tx, blobs)
 }
 
+/// Whether the outbox still holds `turn`'s draft as it was queued then.
+fn is_turn(tx: &Connection, turn: SendTurn) -> rusqlite::Result<bool> {
+    tx.prepare_cached(
+        "SELECT EXISTS(SELECT 1 FROM outbox WHERE draft = ?1 AND revision = ?2 \
+           AND not_before = ?3)",
+    )?
+    .query_row(
+        params![turn.draft.0, turn.revision as i64, turn.not_before],
+        |row| row.get(0),
+    )
+}
+
 fn not_applied(version: u64, state: Option<SendState>) -> SendRecorded {
     SendRecorded {
         version: StoreVersion(version),
@@ -644,11 +656,11 @@ impl Writer {
             ComposeJob::Recover { reply } => {
                 let _ = reply.try_send(self.recover_sends());
             }
-            ComposeJob::Building { draft, now, reply } => {
-                let _ = reply.try_send(self.send_building(draft, now));
+            ComposeJob::Building { turn, now, reply } => {
+                let _ = reply.try_send(self.send_building(turn, now));
             }
-            ComposeJob::Built { draft, reply } => {
-                let _ = reply.try_send(self.send_built(draft));
+            ComposeJob::Built { turn, reply } => {
+                let _ = reply.try_send(self.send_built(turn));
             }
             ComposeJob::DraftBuilding {
                 draft,
@@ -668,14 +680,14 @@ impl Writer {
                 let _ = reply.try_send(self.due_sends(account, now));
             }
             ComposeJob::Started {
-                draft,
+                turn,
                 prepared,
                 server_saves,
                 now,
                 reply,
             } => {
                 let _ = reply.try_send(
-                    self.synced(|writer| writer.send_started(draft, &prepared, server_saves, now)),
+                    self.synced(|writer| writer.send_started(turn, &prepared, server_saves, now)),
                 );
             }
             ComposeJob::Done { draft, now, reply } => {
@@ -686,11 +698,11 @@ impl Writer {
                 ));
             }
             ComposeJob::Failed {
-                draft,
+                turn,
                 failure,
                 reply,
             } => {
-                let _ = reply.try_send(self.send_failed(draft, failure));
+                let _ = reply.try_send(self.send_failed(turn, failure));
             }
             ComposeJob::Uncertain { draft, reply } => {
                 let _ = reply.try_send(self.send_uncertain(draft));
@@ -1112,24 +1124,34 @@ impl Writer {
         Ok(changes)
     }
 
-    fn send_building(&mut self, id: DraftId, now: i64) -> Result<bool, StoreError> {
+    fn send_building(&mut self, turn: SendTurn, now: i64) -> Result<bool, StoreError> {
         let changed = self
             .conn
-            .prepare_cached("UPDATE outbox SET building = ?2 WHERE draft = ?1 AND state = ?3")?
-            .execute(params![id.0, now, QUEUED])?;
+            .prepare_cached(
+                "UPDATE outbox SET building = ?2 WHERE draft = ?1 AND state = ?3 \
+                   AND revision = ?4 AND not_before = ?5",
+            )?
+            .execute(params![
+                turn.draft.0,
+                now,
+                QUEUED,
+                turn.revision as i64,
+                turn.not_before
+            ])?;
         if changed > 0 {
             self.state.after_commit();
         }
         Ok(changed > 0)
     }
 
-    fn send_built(&mut self, id: DraftId) -> Result<(), StoreError> {
+    fn send_built(&mut self, turn: SendTurn) -> Result<(), StoreError> {
         let changed = self
             .conn
             .prepare_cached(
-                "UPDATE outbox SET building = NULL WHERE draft = ?1 AND building IS NOT NULL",
+                "UPDATE outbox SET building = NULL WHERE draft = ?1 AND building IS NOT NULL \
+                   AND revision = ?2 AND not_before = ?3",
             )?
-            .execute([id.0])?;
+            .execute(params![turn.draft.0, turn.revision as i64, turn.not_before])?;
         if changed > 0 {
             self.state.after_commit();
         }
@@ -1168,25 +1190,33 @@ impl Writer {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Deferred)?;
-        let due: Vec<(DraftId, i64, u32)> = tx
+        let due: Vec<(SendTurn, u32)> = tx
             .prepare_cached(
-                "SELECT draft, revision, attempts FROM outbox \
+                "SELECT draft, revision, not_before, attempts FROM outbox \
                  WHERE account_id = ?1 AND state = ?2 AND not_before <= ?3 \
                  ORDER BY not_before, draft",
             )?
             .query_map(params![account.0, QUEUED, now], |row| {
-                Ok((DraftId(row.get(0)?), row.get(1)?, row.get(2)?))
+                Ok((
+                    SendTurn {
+                        draft: DraftId(row.get(0)?),
+                        revision: row.get::<_, i64>(1)? as u64,
+                        not_before: row.get(2)?,
+                    },
+                    row.get(3)?,
+                ))
             })?
             .collect::<rusqlite::Result<_>>()?;
         let mut sends = Vec::with_capacity(due.len());
-        for (draft, revision, attempts) in due {
+        for (turn, attempts) in due {
+            let draft = turn.draft;
             let Some(stored) = compose::read(&tx, draft)? else {
                 continue;
             };
             sends.push(DueSend {
                 draft,
                 account,
-                revision: revision as u64,
+                turn,
                 message: stored.draft,
                 attempts,
                 prepared: read_prepared(&tx, draft)?,
@@ -1242,18 +1272,19 @@ impl Writer {
     /// send look unstarted after its data went out.
     fn send_started(
         &mut self,
-        id: DraftId,
+        turn: SendTurn,
         prepared: &Prepared,
         server_saves: bool,
         now: i64,
     ) -> Result<SendStarted, StoreError> {
+        let id = turn.draft;
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let Some(draft) = draft_row(&tx, id)? else {
             return Ok(SendStarted::NotQueued(None));
         };
-        if draft.state != Some(SendState::Queued) {
+        if draft.state != Some(SendState::Queued) || !is_turn(&tx, turn)? {
             return Ok(SendStarted::NotQueued(draft.state));
         }
         if let Some(recorded) = read_prepared(&tx, id)?
@@ -1363,16 +1394,19 @@ impl Writer {
 
     fn send_failed(
         &mut self,
-        id: DraftId,
+        turn: SendTurn,
         failure: SendFailed,
     ) -> Result<SendRecorded, StoreError> {
+        let id = turn.draft;
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let Some(draft) = draft_row(&tx, id)? else {
             return Ok(not_applied(self.state.version, None));
         };
-        if !matches!(draft.state, Some(SendState::Queued | SendState::Sending)) {
+        if !matches!(draft.state, Some(SendState::Queued | SendState::Sending))
+            || !is_turn(&tx, turn)?
+        {
             return Ok(not_applied(self.state.version, draft.state));
         }
         match failure {

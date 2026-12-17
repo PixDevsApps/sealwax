@@ -127,7 +127,7 @@ impl Reader {
                 "SELECT o.draft, o.account_id, o.state, o.not_before, o.attempts, d.subject, \
                         o.started, EXISTS(SELECT 1 FROM meta \
                           WHERE key = 'restored_send:' || o.draft), \
-                        coalesce(o.sent_copy_blob, o.message_blob) \
+                        coalesce(o.sent_copy_blob, o.message_blob), o.revision \
                  FROM outbox o JOIN drafts d ON d.id = o.draft \
                  WHERE ?1 IS NULL OR o.account_id = ?1 ORDER BY o.queued, o.draft",
             )?
@@ -136,6 +136,7 @@ impl Reader {
                     draft: DraftId(row.get(0)?),
                     account: AccountId(row.get(1)?),
                     state: row.get(2)?,
+                    revision: row.get::<_, i64>(9)? as u64,
                     not_before: row.get(3)?,
                     attempts: row.get(4)?,
                     subject: row.get(5)?,
