@@ -8,6 +8,7 @@
 use crate::accessibility;
 use crate::application::{AppState, ICON_NAME, SealwaxApplication};
 use crate::mailbox;
+use crate::notify;
 use crate::search::thousands;
 use gtk4 as gtk;
 use gtk4::prelude::*;
@@ -811,6 +812,14 @@ fn failure(error: &ExportError, name: &str) -> String {
         ExportError::Settings { file, .. } => {
             tr!("backup-why-settings", file = file.to_string())
         }
+        ExportError::Folder { name, .. } => tr!("backup-why-folder", folder = *name),
+        ExportError::Accounts(errors) => {
+            let mistake = errors.first().map(ToString::to_string).unwrap_or_default();
+            tr!(
+                "backup-why-accounts",
+                mistake = notify::clean(&mistake, 200)
+            )
+        }
         ExportError::Store(_) => tr!("backup-why-store"),
         ExportError::InTheWay => tr!("backup-why-in-the-way", name = name),
         ExportError::Target(error) if error.kind() == io::ErrorKind::PermissionDenied => {
@@ -855,6 +864,7 @@ pub(crate) mod hooks {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sealwax_domain::config::FileError;
 
     #[test]
     fn a_passphrase_is_long_and_typed_twice() {
@@ -907,5 +917,20 @@ mod tests {
         assert!(why(ExportError::Target(denied)).contains("isn't allowed"));
         assert!(why(ExportError::InTheWay).contains("“mail.tar.age.part”"));
         assert!(why(ExportError::TooLargeForDisk).contains("FAT32"));
+        let error = io::Error::from(io::ErrorKind::NotFound);
+        assert!(
+            why(ExportError::Folder {
+                name: "rules",
+                error
+            })
+            .contains("“rules”")
+        );
+        let mistake = FileError::at("[[account]]\nkye = 1\n", 12, "unknown key\nkye");
+        let text = why(ExportError::Accounts(vec![mistake]));
+        assert!(
+            text.contains("(line 2, column 1: unknown key kye)"),
+            "{text}"
+        );
+        assert!(text.ends_with("Fix accounts.toml and try again."), "{text}");
     }
 }

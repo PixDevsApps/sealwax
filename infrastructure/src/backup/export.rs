@@ -9,15 +9,16 @@
 
 use super::archive::ArchiveWriter;
 use super::seal::{self, Passphrase, Sealed};
-use super::settings::{self, Files};
+use super::settings::{self, Files, GatherError};
 use super::staging::{Staging, StagingError, free_space, is_full, or_here, store_is_full};
 use crate::blobs::BlobStore;
 use crate::cancel::Cancel;
 use crate::store::copy::{Copied, copy_store};
 use crate::store::{SCHEMA_VERSION, StoreError};
 use crate::xdg::SealwaxDirs;
-use sealwax_domain::accounts_file;
-use sealwax_domain::backup::{EntryPath, FORMAT, Manifest, ManifestAccount, SettingsFile};
+use sealwax_domain::account::AccountSettings;
+use sealwax_domain::backup::{EntryPath, FORMAT, Manifest, ManifestAccount};
+use sealwax_domain::config::FileError;
 use sealwax_domain::model::BlobKey;
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
@@ -86,6 +87,15 @@ pub enum ExportError {
     TooLargeForDisk,
     #[error("a settings file can't be read: {error}")]
     Settings { file: EntryPath, error: io::Error },
+    /// The rules or the signatures folder.
+    #[error("the {name} folder can't be read: {error}")]
+    Folder {
+        name: &'static str,
+        error: io::Error,
+    },
+    /// No restore would take the backup. The mistakes may quote the file: not for the log.
+    #[error("accounts.toml has a mistake")]
+    Accounts(Vec<FileError>),
     #[error("the store can't be copied: {0}")]
     Store(StoreError),
     /// The name the unfinished file would have is taken by a file that isn't a backup's.
@@ -192,8 +202,15 @@ fn export(
     let copy = staging.dir.join("store.sqlite");
     let copied =
         copy_store(&dirs.store_file(), &copy, cancel).map_err(|error| copy_error(error, dirs))?;
-    let Files { files, skipped } =
-        settings::gather(dirs).map_err(|(file, error)| ExportError::Settings { file, error })?;
+    let Files {
+        files,
+        accounts: listed,
+        skipped,
+    } = settings::gather(dirs).map_err(|error| match error {
+        GatherError::File(file, error) => ExportError::Settings { file, error },
+        GatherError::Folder(name, error) => ExportError::Folder { name, error },
+        GatherError::Accounts(errors) => ExportError::Accounts(errors),
+    })?;
 
     let sizes: Vec<(BlobKey, Option<u64>)> = copied
         .blobs
@@ -217,7 +234,7 @@ fn export(
         created: SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |since| since.as_secs()),
-        accounts: accounts(&files, &copied),
+        accounts: accounts(listed.as_deref(), &copied),
         messages: copied.messages,
         blobs: present().count() as u64,
         bytes: total,
@@ -307,14 +324,7 @@ fn size(path: &Path) -> Option<u64> {
 }
 
 /// The accounts as `accounts.toml` has them, else as the store does.
-fn accounts(
-    files: &std::collections::BTreeMap<EntryPath, Vec<u8>>,
-    copied: &Copied,
-) -> Vec<ManifestAccount> {
-    let listed = files
-        .get(&EntryPath::Settings(SettingsFile::Accounts))
-        .and_then(|bytes| std::str::from_utf8(bytes).ok())
-        .and_then(|text| accounts_file::parse(text).ok());
+fn accounts(listed: Option<&[AccountSettings]>, copied: &Copied) -> Vec<ManifestAccount> {
     match listed {
         Some(listed) => listed
             .iter()

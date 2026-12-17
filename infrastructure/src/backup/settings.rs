@@ -1,7 +1,8 @@
 //! The files a backup takes from Sealwax's configuration and state folders: the settings as
-//! they are on disk, the rules and the signatures. A setting that can't be read ends the export,
-//! because a backup without it would look whole; a signature file no signature could use is
-//! counted and left out.
+//! they are on disk, the rules and the signatures. A setting or a folder that can't be read ends
+//! the export, because a backup without it would look whole, and so does an `accounts.toml` with
+//! a mistake, which no restore would take; a signature file no signature could use is counted
+//! and left out.
 //!
 //! Coming back ([`check`]) they are another computer's, or anyone's: each is read as Sealwax
 //! will read it, and what would run a program is switched off.
@@ -26,14 +27,26 @@ use std::path::Path;
 const MAX_SIGNATURES: usize = 10_000;
 
 /// The small files of a backup, in its order.
+#[derive(Debug)]
 pub(super) struct Files {
     pub files: BTreeMap<EntryPath, Vec<u8>>,
+    /// What `accounts.toml` lists; `None` without the file.
+    pub accounts: Option<Vec<AccountSettings>>,
     /// Files in the signatures folder that were left out.
     pub skipped: u64,
 }
 
-/// Reads every file there is. The error names the one that couldn't be read.
-pub(super) fn gather(dirs: &SealwaxDirs) -> Result<Files, (EntryPath, io::Error)> {
+#[derive(Debug)]
+pub(super) enum GatherError {
+    File(EntryPath, io::Error),
+    /// The rules or the signatures folder, by its name.
+    Folder(&'static str, io::Error),
+    /// `accounts.toml` has mistakes.
+    Accounts(Vec<FileError>),
+}
+
+/// Reads every file there is.
+pub(super) fn gather(dirs: &SealwaxDirs) -> Result<Files, GatherError> {
     let mut files = BTreeMap::new();
     for file in SettingsFile::ALL {
         let path = match file {
@@ -44,45 +57,72 @@ pub(super) fn gather(dirs: &SealwaxDirs) -> Result<Files, (EntryPath, io::Error)
         };
         take(&mut files, EntryPath::Settings(file), &path)?;
     }
-    for key in rule_keys(&dirs.rules_dir()) {
+    let accounts = files
+        .get(&EntryPath::Settings(SettingsFile::Accounts))
+        .map(|bytes| account_list(bytes))
+        .transpose()
+        .map_err(GatherError::Accounts)?;
+    let keys = rule_keys(&dirs.rules_dir())
+        .map_err(|error| GatherError::Folder(rules::RULES_DIR, error))?;
+    for key in keys {
         if let Some(path) = rules::path(&dirs.rules_dir(), &key) {
             take(&mut files, EntryPath::Rules(key), &path)?;
         }
     }
-    let skipped = match fs::canonicalize(signatures::dir(&dirs.config)) {
-        Ok(root) => {
-            let mut walk = Walk {
-                root: &root,
-                files: &mut files,
-                taken: 0,
-                skipped: 0,
-            };
-            walk.folder(&root, "");
-            walk.skipped
-        }
-        Err(_) => 0,
-    };
-    Ok(Files { files, skipped })
+    let skipped = signature_files(&signatures::dir(&dirs.config), &mut files)
+        .map_err(|error| GatherError::Folder(signatures::SIGNATURES_DIR, error))?;
+    Ok(Files {
+        files,
+        accounts,
+        skipped,
+    })
 }
 
-/// Reads the file at `path`, through a symbolic link as the app does. None there is fine; a
-/// link to nowhere is not, because the settings it stands for would be missed.
+/// Takes the files of the signatures folder; replies with how many were left out.
+fn signature_files(dir: &Path, files: &mut BTreeMap<EntryPath, Vec<u8>>) -> io::Result<u64> {
+    let root = match fs::canonicalize(dir) {
+        Err(error) if is_absent(dir, &error) => return Ok(0),
+        root => root?,
+    };
+    let mut walk = Walk {
+        root: &root,
+        files,
+        taken: 0,
+        skipped: 0,
+    };
+    walk.folder(&root, "")?;
+    Ok(walk.skipped)
+}
+
+/// The accounts in an `accounts.toml`, read alike when a backup is made and restored.
+fn account_list(bytes: &[u8]) -> Result<Vec<AccountSettings>, Vec<FileError>> {
+    let text = std::str::from_utf8(bytes).map_err(|error| {
+        let before = String::from_utf8_lossy(&bytes[..error.valid_up_to()]);
+        vec![FileError::at(&before, before.len(), "not UTF-8 text")]
+    })?;
+    accounts_file::parse(text)
+}
+
+/// Whether reading `path` failed with `error` because nothing is there. A link to nowhere is
+/// something: the settings it stands for would be missed.
+fn is_absent(path: &Path, error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::NotFound
+        && fs::symlink_metadata(path).is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+}
+
+/// Reads the file at `path`, through a symbolic link as the app does. None there is fine.
 fn take(
     files: &mut BTreeMap<EntryPath, Vec<u8>>,
     entry: EntryPath,
     path: &Path,
-) -> Result<(), (EntryPath, io::Error)> {
+) -> Result<(), GatherError> {
     match read(path) {
         Ok(bytes) => {
             files.insert(entry, bytes);
             Ok(())
         }
-        Err(error)
-            if error.kind() == io::ErrorKind::NotFound && fs::symlink_metadata(path).is_err() =>
-        {
-            Ok(())
-        }
-        Err(error) => Err((entry, error)),
+        Err(error) if is_absent(path, &error) => Ok(()),
+        Err(error) => Err(GatherError::File(entry, error)),
     }
 }
 
@@ -105,21 +145,21 @@ fn read(path: &Path) -> io::Result<Vec<u8>> {
 }
 
 /// The accounts with a script in the rules folder.
-fn rule_keys(dir: &Path) -> Vec<AccountKey> {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return Vec::new();
+fn rule_keys(dir: &Path) -> io::Result<Vec<AccountKey>> {
+    let entries = match fs::read_dir(dir) {
+        Err(error) if is_absent(dir, &error) => return Ok(Vec::new()),
+        entries => entries?,
     };
-    entries
-        .flatten()
-        .filter_map(|entry| {
-            let name = entry.file_name();
-            let key = name
-                .to_str()?
-                .strip_suffix(rules::EXTENSION)?
-                .strip_suffix('.')?;
-            AccountKey::parse(key).ok()
-        })
-        .collect()
+    let mut keys = Vec::new();
+    for entry in entries {
+        let name = entry?.file_name();
+        let key = name
+            .to_str()
+            .and_then(|name| name.strip_suffix(rules::EXTENSION)?.strip_suffix('.'))
+            .and_then(|key| AccountKey::parse(key).ok());
+        keys.extend(key);
+    }
+    Ok(keys)
 }
 
 struct Walk<'a> {
@@ -132,12 +172,9 @@ struct Walk<'a> {
 impl Walk<'_> {
     /// Takes the files in `dir`, whose path from the root is `prefix` (empty, or ending in a
     /// slash). Hidden names are an editor's or Git's and not counted.
-    fn folder(&mut self, dir: &Path, prefix: &str) {
-        let Ok(entries) = fs::read_dir(dir) else {
-            self.skipped += 1;
-            return;
-        };
-        for entry in entries.flatten() {
+    fn folder(&mut self, dir: &Path, prefix: &str) -> io::Result<()> {
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
             let name = entry.file_name();
             if name.as_encoded_bytes().starts_with(b".") {
                 continue;
@@ -151,7 +188,7 @@ impl Walk<'_> {
             };
             if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
                 // The length of a path bounds the depth.
-                self.folder(&entry.path(), &format!("{}/", path.as_str()));
+                self.folder(&entry.path(), &format!("{}/", path.as_str()))?;
             } else if let Some(bytes) = self.file(&entry.path()) {
                 self.files.insert(EntryPath::Signature(path), bytes);
                 self.taken += 1;
@@ -159,6 +196,7 @@ impl Walk<'_> {
                 self.skipped += 1;
             }
         }
+        Ok(())
     }
 
     /// A file's bytes, when it is one a signature could use: inside the folder once symbolic
@@ -183,7 +221,7 @@ pub(super) struct Settings {
 }
 
 pub(super) enum CheckError {
-    /// `accounts.toml` has mistakes, or isn't text.
+    /// `accounts.toml` has mistakes.
     Accounts(Vec<FileError>),
     Io(io::Error),
 }
@@ -205,10 +243,7 @@ pub(super) fn check(dir: &Path) -> Result<Settings, CheckError> {
     let path = |file: SettingsFile| dir.join(file.name());
     let accounts = match unpacked(&path(SettingsFile::Accounts))? {
         None => Vec::new(),
-        Some(bytes) => {
-            let text = String::from_utf8(bytes).map_err(|_| CheckError::Accounts(Vec::new()))?;
-            accounts_file::parse(&text).map_err(CheckError::Accounts)?
-        }
+        Some(bytes) => account_list(&bytes).map_err(CheckError::Accounts)?,
     };
 
     let mut open_with = Vec::new();
@@ -291,10 +326,79 @@ fn unpacked(path: &Path) -> io::Result<Option<Vec<u8>>> {
 mod tests {
     use super::*;
     use crate::store::unit_tests::scratch;
-    use std::os::unix::fs::symlink;
+    use std::os::unix::fs::{PermissionsExt, symlink};
 
     fn names(files: &Files) -> Vec<String> {
         files.files.keys().map(EntryPath::to_string).collect()
+    }
+
+    fn unread(dirs: &SealwaxDirs) -> (EntryPath, io::Error) {
+        match gather(dirs) {
+            Err(GatherError::File(entry, error)) => (entry, error),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_rules_or_signatures_folder_is_read_whole_or_not_at_all() {
+        let dir = scratch();
+        let dirs = SealwaxDirs::under(dir.path());
+        fs::create_dir_all(&dirs.config).unwrap();
+        for folder in [dirs.rules_dir(), signatures::dir(&dirs.config)] {
+            let refused = |why: &str| {
+                let name = folder.file_name().unwrap().to_str().unwrap();
+                match gather(&dirs) {
+                    Err(GatherError::Folder(named, _)) => assert_eq!(named, name, "{why}"),
+                    other => panic!("{why}: {other:?}"),
+                }
+            };
+            symlink(dir.path().join("not mounted"), &folder).unwrap();
+            refused("a link to nowhere");
+            fs::remove_file(&folder).unwrap();
+            fs::write(&folder, "").unwrap();
+            refused("a file");
+            fs::remove_file(&folder).unwrap();
+            fs::create_dir(&folder).unwrap();
+            for closed in [folder.clone(), folder.join("work")] {
+                fs::create_dir_all(&closed).unwrap();
+                fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).unwrap();
+                // Root reads it all the same, and a folder among the rules isn't one.
+                if fs::read_dir(&closed).is_err()
+                    && (closed == folder || folder != dirs.rules_dir())
+                {
+                    refused("a folder that can't be listed");
+                }
+                fs::set_permissions(&closed, fs::Permissions::from_mode(0o700)).unwrap();
+            }
+            assert!(names(&gather(&dirs).unwrap()).is_empty());
+        }
+    }
+
+    #[test]
+    fn an_accounts_file_no_restore_would_take_ends_the_backup() {
+        let dir = scratch();
+        let dirs = SealwaxDirs::under(dir.path());
+        fs::create_dir_all(&dirs.config).unwrap();
+        assert!(gather(&dirs).unwrap().accounts.is_none());
+        for (bytes, line, column) in [
+            (&b"\n[[account]\n"[..], 2, 11),
+            (b"# a\n# \xff\n", 2, 3),
+            (b"[[account]]\nkind = \"nothing\"\n", 1, 1),
+        ] {
+            fs::write(dirs.accounts_file(), bytes).unwrap();
+            let made = match gather(&dirs) {
+                Err(GatherError::Accounts(errors)) => errors,
+                other => panic!("{other:?}"),
+            };
+            assert_eq!((made[0].line, made[0].column), (line, column), "{made:?}");
+            // What the restore would have said.
+            match check(&dirs.config) {
+                Err(CheckError::Accounts(restored)) => assert_eq!(restored, made),
+                _ => panic!("the restore takes {bytes:?}"),
+            }
+        }
+        fs::write(dirs.accounts_file(), "").unwrap();
+        assert!(gather(&dirs).unwrap().accounts.unwrap().is_empty());
     }
 
     #[test]
@@ -323,14 +427,14 @@ mod tests {
         assert_eq!(files.files[&config], b"[mail]\n");
 
         fs::remove_file(&dotfiles).unwrap();
-        assert_eq!(gather(&dirs).err().unwrap().0, config);
+        assert_eq!(unread(&dirs).0, config);
         fs::write(&dotfiles, vec![b'#'; MAX_BYTES as usize + 1]).unwrap();
-        let (entry, error) = gather(&dirs).err().unwrap();
+        let (entry, error) = unread(&dirs);
         assert_eq!(entry, config);
         assert_eq!(error.kind(), io::ErrorKind::FileTooLarge);
         fs::write(&dotfiles, "").unwrap();
         fs::create_dir(dirs.accounts_file()).unwrap();
-        let (entry, _) = gather(&dirs).err().unwrap();
+        let (entry, _) = unread(&dirs);
         assert_eq!(entry, EntryPath::Settings(SettingsFile::Accounts));
     }
 

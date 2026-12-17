@@ -768,7 +768,7 @@ Sealwax can put everything it has on this computer into one encrypted file. Keep
 2. Type a passphrase twice. It needs at least 12 characters; a few unrelated words work well. **Nobody can open the backup without it, and Sealwax can't recover it**, so keep it somewhere safe.
 3. **Choose Where…** and save the file, for example on a USB disk. A disk with FAT32, as many USB sticks have, can't hold a file over 4 GB.
 
-You can close the dialog and go on using Sealwax while it works; **Export Backup…** shows it again. Saving over an older backup keeps the older one until the new one is whole.
+You can close the dialog and go on using Sealwax while it works; **Export Backup…** shows it again. Saving over an older backup keeps the older one until the new one is whole. If a settings file, or the rules or signatures folder, can't be read, or `accounts.toml` has a mistake, there is no backup, and the dialog says which file to look at.
 
 | In the backup | Not in the backup |
 | --- | --- |

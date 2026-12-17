@@ -2691,6 +2691,10 @@ backup-why-no-space-here = There isn't enough free space on the disk where Sealw
 backup-why-too-large = That disk can't hold a file this large. FAT32, which many USB sticks use, ends at 4 GB; choose another disk.
 # { $file } is a settings file's name, such as accounts.toml or rules/work.sieve.
 backup-why-settings = { $file } can't be read, so the backup would be incomplete. Check the file and try again.
+# { $folder } is rules or signatures, a folder beside Sealwax's settings files.
+backup-why-folder = Sealwax's “{ $folder }” folder can't be read, so the backup would be incomplete. Check the folder and try again.
+# { $mistake } says where and what, as Sealwax says it of a settings file: "line 3, column 1: unknown key".
+backup-why-accounts = There is a mistake in accounts.toml ({ $mistake }). A backup with it couldn't be restored. Fix accounts.toml and try again.
 backup-why-store = Sealwax's mail database couldn't be copied.
 # { $name } is the backup's file name; .part is added to it while it is being written.
 backup-why-in-the-way = A file called “{ $name }.part” is in the way there. Move it, or choose another name.

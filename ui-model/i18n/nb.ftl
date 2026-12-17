@@ -2286,6 +2286,10 @@ backup-why-no-space-here = Det er ikke nok ledig plass på disken der Sealwax ha
 backup-why-too-large = Den disken kan ikke ha en så stor fil. FAT32, som mange minnepinner bruker, stopper ved 4 GB; velg en annen disk.
 # { $file } is a settings file's name, such as accounts.toml or rules/work.sieve.
 backup-why-settings = { $file } kan ikke leses, så sikkerhetskopien ville blitt ufullstendig. Se på filen og prøv igjen.
+# { $folder } is rules or signatures, a folder beside Sealwax's settings files.
+backup-why-folder = Sealwax-mappen «{ $folder }» kan ikke leses, så sikkerhetskopien ville blitt ufullstendig. Se på mappen og prøv igjen.
+# { $mistake } says where and what, as Sealwax says it of a settings file: "line 3, column 1: unknown key".
+backup-why-accounts = Det er en feil i accounts.toml ({ $mistake }). En sikkerhetskopi med den kunne ikke blitt gjenopprettet. Rett accounts.toml og prøv igjen.
 backup-why-store = E-postdatabasen til Sealwax kunne ikke kopieres.
 # { $name } is the backup's file name; .part is added to it while it is being written.
 backup-why-in-the-way = En fil som heter «{ $name }.part», er i veien der. Flytt den, eller velg et annet navn.

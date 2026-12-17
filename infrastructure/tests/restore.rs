@@ -436,16 +436,13 @@ fn settings_with_mistakes_are_reported_and_only_the_accounts_stop_it() {
     }
 
     let accounts = settings(SettingsFile::Accounts);
-    for (bytes, errors) in [(&b"[[account]]\nadress = 1\n"[..], true), (b"\xFF", false)] {
+    for bytes in [&b"[[account]]\nadress = 1\n"[..], b"\xFF"] {
         forged.files.insert(accounts.clone(), bytes.to_vec());
         computers.forge(&forged);
         match computers.refused() {
-            RestoreError::Accounts {
-                sealwax,
-                errors: found,
-            } => {
+            RestoreError::Accounts { sealwax, errors } => {
                 assert!(!sealwax.is_empty());
-                assert_eq!(!found.is_empty(), errors);
+                assert!(!errors.is_empty());
             }
             other => panic!("{other}"),
         }

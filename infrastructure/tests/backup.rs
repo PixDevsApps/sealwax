@@ -446,6 +446,18 @@ fn one_backup_at_a_time_and_a_setting_that_cannot_be_read_ends_it() {
         if file.to_string() == "keys.toml"));
     profile.assert_no_leftovers();
     read(&profile.target).unwrap();
+
+    fs::remove_dir(profile.dirs.keys_file()).unwrap();
+    fs::write(
+        profile.dirs.accounts_file(),
+        "[[account]]\nkey = \"secret\n",
+    )
+    .unwrap();
+    let error = profile.export().unwrap_err();
+    assert!(matches!(&error, ExportError::Accounts(errors) if errors[0].line == 2));
+    assert!(!error.to_string().contains("secret"), "{error}");
+    profile.assert_no_leftovers();
+    read(&profile.target).unwrap();
 }
 
 /// With a file-size limit, which gives the error FAT32 does. The limit and its signal are the
