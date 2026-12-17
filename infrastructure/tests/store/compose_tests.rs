@@ -1402,7 +1402,7 @@ fn a_quick_reply_finds_its_closed_reply_draft_again() {
     // Closed replies: the newest; one in the outbox doesn't count.
     let older = save(store, None, reply(ReplyKind::Reply), false);
     assert_eq!(found(store), Some(older));
-    let newer = save(store, None, reply(ReplyKind::Reply), false);
+    let newer = save(store, None, reply(ReplyKind::ReplyAll), false);
     assert_eq!(found(store), Some(newer));
     store
         .queue_send(newer, NOW + 7_000)

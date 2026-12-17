@@ -102,13 +102,14 @@ impl Reader {
             .optional()?)
     }
 
-    /// The newest closed, editable draft that replies to `message` (the quick reply's).
+    /// The newest closed, editable draft that replies to `message`, to its sender or to everyone
+    /// (the quick reply's).
     fn reply_draft(&self, message: MessageId) -> Result<Option<StoredDraft>, StoreError> {
         let id: Option<i64> = self
             .conn
             .prepare_cached(
                 "SELECT d.id FROM drafts d INDEXED BY drafts_source \
-                 WHERE d.source_message = ?1 AND d.source_kind = 0 AND d.open = 0 \
+                 WHERE d.source_message = ?1 AND d.source_kind IN (0, 1) AND d.open = 0 \
                    AND NOT EXISTS (SELECT 1 FROM outbox WHERE draft = d.id) \
                  ORDER BY d.saved DESC, d.id DESC LIMIT 1",
             )?
