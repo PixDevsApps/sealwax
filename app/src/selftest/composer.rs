@@ -39,6 +39,7 @@
 //! | `composer-remove-attachment N` | Clicks attachment card N's × |
 //! | `composer-suggestion N` | Clicks suggestion N |
 //! | `composer-limit BYTES\|none` | The stand-in's submission limit |
+//! | `composer-slow-prepare MS` | The stand-in takes MS to prepare a draft |
 //! | `composer-identity LABEL NAME ADDRESS` | An identity every account can send from |
 //! | `composer-from N` | Picks sender N on the From chip |
 //! | `composer-close` | Closes the card as its Close button does |
@@ -152,6 +153,7 @@ pub(super) const COMMANDS: &[(&str, usize, usize)] = &[
     ("composer-suggestion", 1, 1),
     ("composer-limit", 1, 1),
     ("composer-identity", 3, 3),
+    ("composer-slow-prepare", 1, 1),
     ("composer-from", 1, 1),
     ("composer-close", 0, 0),
     ("composer-hold-read", 1, 1),
@@ -525,6 +527,11 @@ pub(super) async fn step(harness: &Harness, command: &str, args: &[String]) -> S
                 .ok_or("no such suggestion")?;
             row.emit_activate();
             settle(harness).await;
+            Ok(())
+        }
+        "composer-slow-prepare" => {
+            let takes = Duration::from_millis(number(arg(0))? as u64);
+            setup_stand_in()?.set_prepare_takes(takes);
             Ok(())
         }
         "composer-limit" => {

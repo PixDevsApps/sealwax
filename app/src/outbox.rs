@@ -431,11 +431,11 @@ fn reopen(state: &Rc<AppState>, draft: DraftId) -> String {
             .is_some_and(|reader| reader.restore_quick_reply(*message, text))
     });
     match restored {
-        Some((message, _)) => {
+        Some((message, text)) => {
             let weak = Rc::downgrade(state);
             glib::spawn_future_local(async move {
                 // The undone draft (with the quote) goes once the quick reply's own is saved.
-                if compose_actions::quick_text_kept(message).await
+                if compose_actions::quick_text_kept(message, &text).await
                     && let Some(state) = weak.upgrade()
                 {
                     discard(&state, draft).await;

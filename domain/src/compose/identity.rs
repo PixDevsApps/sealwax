@@ -85,7 +85,7 @@ impl fmt::Debug for SignatureBlock {
 pub const STYLED_SIGNATURE_TYPE: &str = "Sealwax signature";
 
 /// The same part's type in drafts saved until 1.8.1, and its name.
-const FIRST_STYLED_SIGNATURE_TYPE: &str = "application/x-sealwax-signature";
+pub const FIRST_STYLED_SIGNATURE_TYPE: &str = "application/x-sealwax-signature";
 pub const STYLED_SIGNATURE_NAME: &str = "signature.html";
 
 /// Whether `part` is the hidden part of `draft`'s designed signature. One of the first type in

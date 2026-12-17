@@ -12,7 +12,7 @@ use sealwax_infrastructure::blobs::BlobStore;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// The stand-in limit while the engine answers none (phase A): 25 MiB.
 pub const STAND_IN_LIMIT: u64 = 25 * 1024 * 1024;
@@ -31,6 +31,8 @@ pub struct StandIn {
     sent: RefCell<Vec<(DraftId, Draft)>>,
     limit: Cell<Option<u64>>,
     identities: RefCell<Vec<Sender>>,
+    /// How long a draft takes to prepare.
+    prepare_takes: Cell<Duration>,
     contacts: RefCell<Vec<Suggestion>>,
 }
 
@@ -61,6 +63,7 @@ impl StandIn {
             sent: RefCell::new(Vec::new()),
             limit: Cell::new(Some(STAND_IN_LIMIT)),
             identities: RefCell::new(Vec::new()),
+            prepare_takes: Cell::new(Duration::ZERO),
             contacts: RefCell::new(contacts),
         })
     }
@@ -89,6 +92,11 @@ impl StandIn {
 
     pub fn set_limit(&self, limit: Option<u64>) {
         self.limit.set(limit);
+    }
+
+    /// Every draft takes `time` to prepare from now on.
+    pub fn set_prepare_takes(&self, time: Duration) {
+        self.prepare_takes.set(time);
     }
 
     /// An identity every account can send from (self-tests; `accounts.toml`'s come too).
@@ -206,8 +214,12 @@ impl Backend for StandIn {
         let me = Weak::clone(&self.state);
         let request = RefCell::new(Some(request));
         let stand_in = super::stand_in();
+        let takes = self.prepare_takes.get();
         Box::pin(async move {
             ready.await;
+            if !takes.is_zero() {
+                gtk4::glib::timeout_future(takes).await;
+            }
             let Some(state) = me.upgrade() else {
                 return Err(tr!("composer-error-quitting"));
             };

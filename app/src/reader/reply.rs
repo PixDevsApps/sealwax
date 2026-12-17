@@ -29,7 +29,7 @@ use sealwax_ui_model::keymap::Keymap;
 use sealwax_domain::model::{Address, FolderId, FolderRole, MessageId};
 use sealwax_infrastructure::store::ConversationMessage;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 #[cfg(any(test, feature = "test-hooks"))]
 use std::fmt;
 use std::rc::Rc;
@@ -222,6 +222,9 @@ type OwnAddresses = Box<dyn Fn(FolderId) -> Vec<String>>;
 pub(super) struct Quick {
     /// What each message's quick reply holds, while it holds anything.
     texts: RefCell<HashMap<MessageId, String>>,
+    /// The messages whose quick reply is on its way to the send seam: one at a time each, also
+    /// when the conversation was left and shows again meanwhile.
+    sending: RefCell<HashSet<MessageId>>,
     on_compose: RefCell<Vec<ComposeListener>>,
     on_unsubscribe: RefCell<Vec<MessageListener>>,
     send: RefCell<Option<QuickSend>>,
@@ -704,6 +707,7 @@ impl Inner {
         let keymap = self.keymap.borrow().clone();
         let (label, known) = self.quick_label(key, target, &message, &mine);
         let quick = QuickReply::new(target, &label, &text, &keymap);
+        quick.set_sending(self.quick.sending.borrow().contains(&target));
         if !known {
             self.label_quick_reply_later(&quick);
         }
@@ -758,22 +762,36 @@ impl Inner {
                 texts.get(&message).cloned().unwrap_or_default()
             }
         };
-        if !held.trim().is_empty() {
-            return held == text;
+        if !held.trim().is_empty() && held != text {
+            return false;
         }
         match shown {
-            Some(quick) => quick.set_text(text),
-            None => {
+            Some(quick) if held != text => quick.set_text(text),
+            _ => {
                 let mut texts = self.quick.texts.borrow_mut();
                 texts.insert(message, text.to_owned());
                 drop(texts);
-                let listeners = self.quick.on_text.borrow().clone();
-                for listener in listeners {
-                    listener(message, text);
-                }
+                self.quick_text_is(message, text);
             }
         }
         true
+    }
+
+    /// Tells the listeners what the quick reply to `message` holds.
+    fn quick_text_is(&self, message: MessageId, text: &str) {
+        let listeners = self.quick.on_text.borrow().clone();
+        for listener in listeners {
+            listener(message, text);
+        }
+    }
+
+    /// The quick replies that answer `message`, on the conversation shown and the one coming.
+    fn quicks_of(&self, message: MessageId) -> Vec<Rc<QuickReply>> {
+        [&self.shown, &self.pending]
+            .into_iter()
+            .filter_map(|page| page.borrow().as_ref().and_then(|page| page.quick.clone()))
+            .filter(|quick| quick.target() == message)
+            .collect()
     }
 
     fn wire_quick_reply(self: &Rc<Self>, key: u64, quick: &Rc<QuickReply>) {
@@ -850,10 +868,7 @@ impl Inner {
                 texts.insert(quick.target(), text.clone());
             }
         }
-        let listeners = self.quick.on_text.borrow().clone();
-        for listener in listeners {
-            listener(quick.target(), &text);
-        }
+        self.quick_text_is(quick.target(), &text);
         if self.is_shown(key) {
             self.quick_changed();
             if quick.is_focused()
@@ -1042,34 +1057,33 @@ impl Inner {
         };
         let (target, text) = (quick.target(), quick.text());
         quick.set_sending(true);
+        self.quick.sending.borrow_mut().insert(target);
         self.quick_changed();
         let taken = send(target, text.clone());
-        let weak = Rc::downgrade(&quick);
         let inner = Rc::downgrade(self);
         glib::spawn_future_local(async move {
             let taken = taken.await;
             let Some(inner) = inner.upgrade() else {
                 return;
             };
-            match weak.upgrade() {
-                Some(quick) => {
-                    quick.set_sending(false);
-                    if taken && quick.target() == target && quick.text() == text {
-                        quick.set_text("");
-                    }
+            inner.quick.sending.borrow_mut().remove(&target);
+            let quicks = inner.quicks_of(target);
+            for quick in &quicks {
+                quick.set_sending(false);
+                if taken && quick.text() == text {
+                    quick.set_text("");
                 }
-                None if taken => {
-                    let mut texts = inner.quick.texts.borrow_mut();
-                    if texts.get(&target) == Some(&text) {
-                        texts.remove(&target);
-                    }
-                    drop(texts);
-                    let listeners = inner.quick.on_text.borrow().clone();
-                    for listener in listeners {
-                        listener(target, "");
-                    }
+            }
+            if taken && quicks.is_empty() {
+                let mut texts = inner.quick.texts.borrow_mut();
+                let sent = texts.get(&target).is_none_or(|held| *held == text);
+                if sent {
+                    texts.remove(&target);
                 }
-                None => {}
+                drop(texts);
+                if sent {
+                    inner.quick_text_is(target, "");
+                }
             }
             inner.quick_changed();
         });

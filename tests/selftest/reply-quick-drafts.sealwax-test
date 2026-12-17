@@ -106,4 +106,22 @@ composer-close
 conversation-show trip-6
 wait-until assert-quick-reply text "Back in the box"
 assert-outbox quick-three draft
+
+# Sent, left and shown again while it is prepared: it goes once, the box empties, and the draft
+# it was kept in goes with it.
+wait-until assert-stand-in quick-draft trip-6 "Back in the box"
+composer-slow-prepare 1500
+action win.quick-reply
+key <Control>Return
+conversation-show letters-8
+conversation-show trip-6
+wait-until assert-quick-reply text "Back in the box"
+action win.quick-reply
+key <Control>Return
+wait-until assert-stand-in sent 2
+wait-until assert-quick-reply text ""
+wait-until assert-stand-in quick-draft trip-6 none
+sleep 1800
+assert-stand-in sent 2
+composer-slow-prepare 0
 assert-conversation criticals 0

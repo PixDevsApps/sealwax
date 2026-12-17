@@ -1,7 +1,7 @@
 # Send, Discard and Close end a composer card one at a time, with what it holds then: two Sends
-# in a row queue one message, so Undo send brings it back for good; a field changed while Send
-# reads the page is sent as it is then; a Close that can't save the last words keeps the card; and a save
-# that Quit stopped waiting for doesn't hold up the next. The store backend, with an account
+# in a row queue one message, so Undo send brings it back for good; what is typed after Send
+# is not in the message; a Close that can't save the last words keeps the card; and a save
+# that Quit stopped waiting for goes on. The store backend, with an account
 # that has a server only by name. Every name, address and text is fictional.
 # Run: tools/headless.sh 43 target/debug/sealwax-selftest --self-test tests/selftest/composer-ending.sealwax-test
 
@@ -31,18 +31,19 @@ wait-until assert-composer count 1
 composer-wait
 assert-composer html-has "Once is enough."
 
-# The subject changed while Send reads the page: it is sent as it is then.
+# Typed while Send reads the page: the message goes as it was when Send was pressed.
+composer-focus subject
+composer-type "As it was"
 composer-hold-read 2000
 composer-action send
-composer-focus subject
-composer-type "Changed"
+composer-type " changed"
 wait-until assert-composer outbox 1
 wait-until assert-composer count 0
 wait-until assert-toast "Message queued"
 toast-click Undo
 wait-until assert-composer count 1
 composer-wait
-assert-composer subject Changed
+assert-composer subject "As it was"
 
 # Close, when the page doesn't give the last words: the card stays, and they are saved later.
 composer-hold-read fail
@@ -57,7 +58,8 @@ composer-close
 wait-until assert-composer count 0
 assert-composer db last html "The last words."
 
-# Quit waits three seconds for a save; the page answering later, the next save works.
+# A closing window and Quit wait three seconds for the last save. One that takes longer goes on
+# and lets the card go: asked again, they wait for it rather than start another.
 composer-open draft last
 composer-wait
 composer-hold-read 3600
@@ -65,8 +67,7 @@ composer-focus body
 composer-insert-behind " Later."
 composer-save-all
 assert-composer count 1
-sleep 1500
-composer-hold-read off
 composer-save-all
-assert-composer count 0
+wait-until assert-composer count 0
+assert-composer db last html "Later."
 wait-until assert-composer db last open false

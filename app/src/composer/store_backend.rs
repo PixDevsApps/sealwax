@@ -22,7 +22,7 @@ use sealwax_domain::account::{AccountSettings, Identity, PgpSettings};
 use sealwax_domain::compose::protect::{self, Protection};
 use sealwax_domain::compose::reply::{self, Original};
 use sealwax_domain::compose::{self, Draft, DraftPart, ReplyKind, identity, ids, mime, stored};
-use sealwax_domain::model::{Account, AccountId, Address, DraftId, MessageId};
+use sealwax_domain::model::{Account, AccountId, Address, BlobKey, DraftId, MessageId};
 use sealwax_domain::reading::{self, Encryption, SignatureKind};
 use sealwax_engine::api::{Command, Event};
 use sealwax_infrastructure::blobs::BlobStore;
@@ -561,8 +561,9 @@ async fn open_stored(context: &Context, id: DraftId) -> Result<(Account, StoredD
 }
 
 /// A forward saved until 1.8.1 doesn't tell the hidden part of its designed signature from a
-/// file of the forwarded message. The part is the signature when it holds what the sender's
-/// signature file makes today; anything else stays a file.
+/// file of the forwarded message: both are read as files of no known type. The part is the
+/// signature when it holds what the sender's signature file makes today and its images are the
+/// draft's; anything else stays a file.
 async fn know_signature(context: &Context, account: &Account, mut draft: Draft) -> Draft {
     let forward = draft
         .source
@@ -572,28 +573,47 @@ async fn know_signature(context: &Context, account: &Account, mut draft: Draft) 
         return draft;
     }
     let candidate = |part: &DraftPart| {
-        part.content_id.is_none() && part.name == identity::STYLED_SIGNATURE_NAME
+        part.content_id.is_none()
+            && part.name == identity::STYLED_SIGNATURE_NAME
+            && part.mime_type == identity::file_type(identity::FIRST_STYLED_SIGNATURE_TYPE)
     };
+    let candidates: Vec<(usize, BlobKey)> = draft
+        .parts
+        .iter()
+        .enumerate()
+        .filter(|(_, part)| candidate(part))
+        .map(|(at, part)| (at, part.blob))
+        .collect();
+    if candidates.is_empty() {
+        return draft;
+    }
+    let images: Vec<String> = draft
+        .parts
+        .iter()
+        .filter_map(|part| part.content_id.clone())
+        .collect();
     let path = context
         .senders(account)
         .into_iter()
         .find(|sender| sealwax_domain::address::same(&sender.address, &draft.from.email))
         .and_then(|sender| sender.signature_html);
-    let (Some(at), Some(path), Ok(state), Ok(blobs)) = (
-        draft.parts.iter().position(candidate),
-        path,
-        context.state(),
-        context.blobs(),
-    ) else {
+    let (Some(path), Ok(state), Ok(blobs)) = (path, context.state(), context.blobs()) else {
         return draft;
     };
     let dir = signatures::dir(&state.config().dirs.config);
-    let key = draft.parts[at].blob;
-    let same = gio::spawn_blocking(move || {
-        let html = blobs.get(&key).ok().and_then(|data| String::from_utf8(data).ok());
-        html.is_some_and(|html| signatures::is_styled_html(&dir, &path, &html))
+    let found = gio::spawn_blocking(move || {
+        candidates.into_iter().find(|(_, key)| {
+            let html = blobs.get(key).ok();
+            html.and_then(|data| String::from_utf8(data).ok())
+                .is_some_and(|html| {
+                    signatures::content_ids(&html)
+                        .iter()
+                        .all(|id| images.iter().any(|image| image == id))
+                        && signatures::is_styled_html(&dir, &path, &html)
+                })
+        })
     });
-    if same.await.unwrap_or(false) {
+    if let Ok(Some((at, _))) = found.await {
         draft.parts[at].mime_type = identity::STYLED_SIGNATURE_TYPE.to_owned();
     }
     draft

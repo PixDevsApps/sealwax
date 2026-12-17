@@ -224,6 +224,25 @@ impl Drop for Claim {
     }
 }
 
+/// Send has the card: what goes out is what it held when Send was pressed, so nothing reaches
+/// its fields and its text until this is dropped (a refused send).
+struct Held(Rc<Inner>);
+
+impl Held {
+    fn new(inner: &Rc<Inner>) -> Self {
+        inner.held.set(true);
+        inner.root.set_can_target(false);
+        Self(inner.clone())
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.0.held.set(false);
+        self.0.root.set_can_target(true);
+    }
+}
+
 struct Inner {
     app: glib::WeakRef<SealwaxApplication>,
     root: gtk::Box,
@@ -284,6 +303,11 @@ struct Inner {
     timer: RefCell<Option<glib::SourceId>>,
     ending: Cell<Ending>,
     closing: Cell<bool>,
+    /// [`Held`] has the card.
+    held: Cell<bool>,
+    /// The card's last save for a closing window or Quit runs; it goes on when they stop
+    /// waiting for it.
+    leaving: Cell<bool>,
     ran: RefCell<Vec<ActionId>>,
     theme_listener: Cell<Option<ListenerId>>,
     /// Images taken from the clipboard or a drop, by the helper's token, not yet stored.
@@ -384,6 +408,8 @@ impl Composer {
             timer: RefCell::new(None),
             ending: Cell::new(Ending::Open),
             closing: Cell::new(false),
+            held: Cell::new(false),
+            leaving: Cell::new(false),
             ran: RefCell::new(Vec::new()),
             theme_listener: Cell::new(None),
             adopting: RefCell::new(HashSet::new()),
@@ -615,22 +641,22 @@ impl Composer {
         self.inner.destroyed();
     }
 
-    /// Saves the draft now and lets the card go: for Quit, and for its window closing.
+    /// Saves the draft now and lets the card go: for Quit, and for its window closing. Asked
+    /// again while it does, it waits for the same save: a slow one is still the last.
     pub(crate) async fn save_and_release(&self) {
         let inner = &self.inner;
         if inner.ending.get() != Ending::Open {
             return;
         }
-        let _claim = inner.claim_next().await;
-        if inner.ending.get() != Ending::Open {
-            return;
+        if !inner.leaving.replace(true) {
+            let inner = inner.clone();
+            glib::spawn_future_local(async move {
+                inner.leave().await;
+                inner.leaving.set(false);
+                inner.waiting.take();
+            });
         }
-        inner.save_last().await;
-        if let Some(id) = inner.id.get() {
-            inner.backend.close(id);
-        }
-        inner.ending.set(Ending::Closed);
-        inner.finish();
+        inner.wait_while(&inner.leaving).await;
     }
 }
 
@@ -1271,6 +1297,17 @@ impl Inner {
             }
         });
         self.root.add_controller(escape);
+        let hold = gtk::EventControllerKey::new();
+        hold.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let weak = Rc::downgrade(self);
+        hold.connect_key_pressed(move |_, _, _, _| {
+            let held = weak.upgrade().is_some_and(|inner| inner.held.get());
+            match held {
+                true => glib::Propagation::Stop,
+                false => glib::Propagation::Proceed,
+            }
+        });
+        self.root.add_controller(hold);
 
         let weak = Rc::downgrade(self);
         self.editor.set_handler(move |event| {
@@ -2352,6 +2389,19 @@ impl Inner {
         }
     }
 
+    async fn leave(self: &Rc<Self>) {
+        let _claim = self.claim_next().await;
+        if self.ending.get() != Ending::Open {
+            return;
+        }
+        self.save_last().await;
+        if let Some(id) = self.id.get() {
+            self.backend.close(id);
+        }
+        self.ending.set(Ending::Closed);
+        self.finish();
+    }
+
     /// The last save, before the card goes, with what was typed while an earlier one ran.
     async fn save_last(self: &Rc<Self>) -> bool {
         self.wait_while(&self.saving).await;
@@ -2658,6 +2708,7 @@ impl Inner {
         let Some(_claim) = self.claim() else {
             return;
         };
+        let _held = Held::new(&self);
         self.wait_while(&self.saving).await;
         let Some(draft) = self.to_send().await else {
             return;
@@ -2671,7 +2722,8 @@ impl Inner {
         }
     }
 
-    /// The draft Send queues: checked, and as the card still holds it when the checks are done.
+    /// The draft Send queues: checked, and checked again when the card changed meanwhile (the
+    /// keys picked for it, a signature that came late).
     /// `None` when something is in the way; a toast has said what.
     async fn to_send(self: &Rc<Self>) -> Option<Draft> {
         loop {

@@ -218,6 +218,14 @@ pub fn is_styled_html(dir: &Path, relative: &str, html: &str) -> bool {
         .is_some_and(|styled| without_content_ids(&styled) == without_content_ids(html))
 }
 
+/// The Content-IDs of the images `html`, a styled signature, shows.
+pub fn content_ids(html: &str) -> Vec<&str> {
+    html.split("src=\"cid:")
+        .skip(1)
+        .filter_map(|piece| piece.split('"').next())
+        .collect()
+}
+
 fn without_content_ids(html: &str) -> String {
     let mut pieces = html.split("src=\"cid:");
     let mut out = pieces.next().unwrap_or_default().to_owned();
@@ -932,6 +940,9 @@ mod tests {
         let again = load(&dir, &path, "example.org").unwrap().styled.unwrap();
         assert_ne!(again, styled, "new Content-IDs");
         assert!(is_styled_html(&dir, &path, &again));
+        for image in &loaded.images {
+            assert!(content_ids(styled).contains(&image.content_id.as_str()));
+        }
         assert!(!is_styled_html(
             &dir,
             &path,

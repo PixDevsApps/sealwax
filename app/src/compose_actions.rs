@@ -391,12 +391,12 @@ thread_local! {
     static KEEPER: RefCell<Option<Rc<QuickDrafts>>> = const { RefCell::new(None) };
 }
 
-/// Saves what the quick reply to `message` holds now rather than once the typing rests;
-/// `false` when it couldn't be saved.
-pub(crate) async fn quick_text_kept(message: MessageId) -> bool {
+/// Saves what the quick reply to `message` holds now rather than once the typing rests; whether
+/// `text` is what its draft holds then.
+pub(crate) async fn quick_text_kept(message: MessageId, text: &str) -> bool {
     let keeper = KEEPER.with(|keeper| keeper.borrow().clone());
     match keeper {
-        Some(keeper) => keeper.save_now(message).await,
+        Some(keeper) => keeper.save_now(message, text).await,
         None => false,
     }
 }
@@ -446,7 +446,7 @@ impl QuickDrafts {
         }));
     }
 
-    async fn save_now(self: &Rc<Self>, message: MessageId) -> bool {
+    async fn save_now(self: &Rc<Self>, message: MessageId, text: &str) -> bool {
         loop {
             let busy = {
                 let mut kept = self.kept.borrow_mut();
@@ -461,13 +461,19 @@ impl QuickDrafts {
                 entry.busy
             };
             if !busy {
-                return self.save(message).await;
+                let saved = self.save(message).await;
+                let kept = self.kept.borrow();
+                return saved && kept.get(&message).is_some_and(|entry| entry.saved == text);
             }
             glib::timeout_future(Duration::from_millis(50)).await;
         }
     }
 
     fn flush(self: &Rc<Self>, message: MessageId) {
+        // Now, not when the save runs: the timer that calls this is gone after it.
+        if let Some(entry) = self.kept.borrow_mut().get_mut(&message) {
+            entry.timer = None;
+        }
         let keeper = self.clone();
         glib::spawn_future_local(async move { keeper.save(message).await });
     }
@@ -479,7 +485,6 @@ impl QuickDrafts {
             let Some(entry) = kept.get_mut(&message) else {
                 return false;
             };
-            entry.timer = None;
             if entry.busy {
                 return false;
             }
