@@ -463,20 +463,25 @@ pub(crate) async fn ask_unsaved(parent: &impl IsA<gtk::Widget>, leave: Leave) ->
 pub(crate) async fn save_all() {
     hold_all();
     let saving = async {
-        // All at once: one that takes long doesn't keep the others from being saved.
-        let cards: Vec<_> = composers()
-            .into_iter()
-            .map(|composer| {
-                glib::spawn_future_local(async move { composer.save_and_release().await })
-            })
-            .collect();
-        crate::compose_actions::keep_quick_texts().await;
-        for card in cards {
-            let _ = card.await;
+        // Again while there is more: a card can be opened, and a quick reply written in, meanwhile.
+        loop {
+            hold_all();
+            // All at once: one that takes long doesn't keep the others from being saved.
+            let cards: Vec<_> = composers()
+                .into_iter()
+                .map(|composer| {
+                    glib::spawn_future_local(async move { composer.save_and_release().await })
+                })
+                .collect();
+            let kept = crate::compose_actions::keep_quick_texts().await;
+            for card in cards {
+                let _ = card.await;
+            }
+            let opened = composers().iter().any(|composer| !composer.is_closing());
+            if !opened && !(kept && crate::compose_actions::is_quick_unsaved()) {
+                break;
+            }
         }
-        while crate::compose_actions::is_quick_unsaved()
-            && crate::compose_actions::keep_quick_texts().await
-        {}
     };
     if crate::mailbox::with_timeout(saving, SAVE_ON_QUIT).await.is_none() {
         tracing::warn!("composer: stopped waiting for the drafts to be saved");

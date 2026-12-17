@@ -201,3 +201,19 @@ composer-type " late"
 assert-composer subject "Re: The quarterly figures late"
 composer-slow-prepare 0
 composer-close
+
+# A card opened while the others are being saved is saved too.
+composer-backend store
+composer-open new
+composer-wait
+composer-hold-files on
+composer-attach $TMP/report.bin
+composer-save-all behind
+composer-open new
+composer-wait
+composer-focus body
+composer-insert "Just in time"
+composer-remember
+composer-hold-files off
+wait-until assert-composer count 0
+assert-composer db last html "Just in time"

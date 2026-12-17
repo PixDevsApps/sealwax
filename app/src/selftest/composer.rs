@@ -52,7 +52,8 @@
 //! | `composer-quick-draft NAME` | The newest closed reply to NAME is the draft `last` |
 //! | `composer-crash` | Ends the page's web process, as a crash would |
 //! | `composer-store-copy` | Stores the newest composer's draft as a message in the first account's Drafts folder, as its upload would, under the name `copy` |
-//! | `composer-save-all` | Saves every open draft as Quit does |
+//! | `composer-save-all [behind]` | Saves every open draft as Quit does; with `behind` the script goes on meanwhile |
+//! | `composer-remember` | The newest composer's draft is the draft `last` |
 //! | `composer-edit-for MS EVERY` | Types a character through the helper every EVERY ms for MS ms |
 //! | `composer-measure-attach PATH` | Attaches PATH and reports how long the GTK thread went without a turn |
 //! | `composer-typing N` | Types N characters as key presses and reports key → change (Broadway's; informational) |
@@ -169,7 +170,8 @@ pub(super) const COMMANDS: &[(&str, usize, usize)] = &[
     ("composer-crash", 0, 0),
     ("composer-store-copy", 0, 0),
     ("composer-old-forward", 1, 1),
-    ("composer-save-all", 0, 0),
+    ("composer-save-all", 0, 1),
+    ("composer-remember", 0, 0),
     ("composer-edit-for", 2, 2),
     ("composer-measure-attach", 1, 1),
     ("composer-typing", 1, 1),
@@ -202,7 +204,7 @@ thread_local! {
     static STAND_IN_ACTIVE: Cell<bool> = const { Cell::new(false) };
     /// Messages `composer-store-message` stored, by name.
     static MESSAGES: RefCell<Vec<(String, MessageId)>> = const { RefCell::new(Vec::new()) };
-    /// The draft of the composer `composer-close` closed last.
+    /// The draft of the composer `composer-close` closed last, or `composer-remember` named.
     static LAST_ID: Cell<Option<DraftId>> = const { Cell::new(None) };
     /// While `composer-hold-files on` keeps files from being stored.
     static HELD_FILES: RefCell<Option<async_channel::Sender<()>>> = const { RefCell::new(None) };
@@ -700,8 +702,19 @@ pub(super) async fn step(harness: &Harness, command: &str, args: &[String]) -> S
         }
         "composer-old-forward" => old_forward(harness, arg(0)).await,
         "composer-save-all" => {
-            composer::save_all().await;
+            if args.first().is_some_and(|how| how == "behind") {
+                glib::spawn_future_local(async {
+                    composer::save_all().await;
+                });
+            } else {
+                composer::save_all().await;
+            }
             settle(harness).await;
+            Ok(())
+        }
+        "composer-remember" => {
+            let id = composer()?.id();
+            LAST_ID.with(|last| last.set(id));
             Ok(())
         }
         "composer-edit-for" => {
