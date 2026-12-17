@@ -125,7 +125,8 @@ fn is_mine(summary: &MessageSummary, mine: &[String]) -> bool {
 }
 
 /// "Reply to Tomas Berg" (the sender's name, else the address); just "Reply" for the user's own
-/// message, whose reply goes to its recipients.
+/// message, whose reply goes to its recipients or its Reply-To (`compose::reply::recipients`),
+/// which the summary doesn't hold.
 pub(super) fn reply_label(summary: &MessageSummary, mine: &[String]) -> String {
     if is_mine(summary, mine) {
         return tr!("reader-quick-reply");

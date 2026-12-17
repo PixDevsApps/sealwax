@@ -2,7 +2,9 @@
 //! threading headers, and the quote, planned from the message being answered.
 //!
 //! - **Reply** goes to Reply-To when the original has one, else to its From. Replying to a
-//!   message the user sent (its From is one of their addresses) goes to its original To.
+//!   message the user sent (its From is one of their addresses) goes to its original To, unless
+//!   its Reply-To names someone else: a website's form writes to its owner that way, as the
+//!   owner, with the visitor in Reply-To.
 //! - **Reply All** adds the original's To, and its Cc as Cc, leaving out every one of the
 //!   user's addresses; each address once, case-insensitively.
 //! - **Forward** has no recipients; it carries the original's attachments.
@@ -325,7 +327,8 @@ fn is_signature_part(mime_type: &str) -> bool {
 }
 
 /// Whom a reply of `kind` to a message with `headers` goes to (To, Cc), `senders` being the
-/// user's own addresses: the Reply-To or the sender (the recipients of the user's own message);
+/// user's own addresses: the Reply-To or the sender (the recipients of the user's own message,
+/// which is one without a Reply-To to anyone else);
 /// Reply All adds the To and Cc, each once and none of the user's.
 pub fn recipients(
     headers: &Headers,
@@ -339,11 +342,12 @@ pub fn recipients(
             .collect()
     };
     let own = |address: &Address| identity::is_own(senders, &address.email);
-    let sent_by_me = headers.from.iter().any(own);
+    let reply_to = valid(&headers.reply_to);
+    let sent_by_me = headers.from.iter().any(own) && reply_to.iter().all(own);
     let primary = if sent_by_me {
         valid(&headers.to)
-    } else if !valid(&headers.reply_to).is_empty() {
-        valid(&headers.reply_to)
+    } else if !reply_to.is_empty() {
+        reply_to
     } else {
         valid(&headers.from)
     };

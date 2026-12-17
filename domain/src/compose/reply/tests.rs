@@ -163,6 +163,52 @@ fn replying_to_own_mail_goes_to_its_recipients() {
 }
 
 #[test]
+fn own_mail_with_a_reply_to_elsewhere_is_answered_there() {
+    // A website's form: from and to the owner, the visitor in Reply-To.
+    let mut original = Original::parse(MESSAGE.as_bytes());
+    original.headers.from = vec![Address::new("Shop", "board@example.test")];
+    original.headers.to = vec![Address::new("", "Board@example.test")];
+    original.headers.cc.clear();
+    original.headers.reply_to = vec![Address::new("Visitor", "visitor@example.test")];
+    for kind in [ReplyKind::Reply, ReplyKind::ReplyAll] {
+        let reply = plan(&original, kind, &senders());
+        assert_eq!(emails(&reply.to), ["visitor@example.test"], "{kind:?}");
+        assert!(reply.cc.is_empty());
+        assert_eq!(reply.sender.address, "board@example.test");
+    }
+    let mine: Vec<String> = senders().into_iter().map(|own| own.address).collect();
+    assert_eq!(
+        emails(&everyone(&original.headers, &mine)),
+        ["visitor@example.test"]
+    );
+
+    original
+        .headers
+        .to
+        .push(Address::new("", "bob@example.test"));
+    original.headers.cc = vec![Address::new("", "carol@example.test")];
+    let reply = plan(&original, ReplyKind::Reply, &senders());
+    assert_eq!(emails(&reply.to), ["visitor@example.test"]);
+    let all = plan(&original, ReplyKind::ReplyAll, &senders());
+    assert_eq!(
+        emails(&all.to),
+        ["visitor@example.test", "bob@example.test"]
+    );
+    assert_eq!(emails(&all.cc), ["carol@example.test"]);
+
+    // One that only names the user, or no one a reply can reach, changes nothing.
+    for reply_to in ["ADA@example.test", "undisclosed"] {
+        original.headers.reply_to = vec![Address::new("", reply_to)];
+        let reply = plan(&original, ReplyKind::Reply, &senders());
+        assert_eq!(
+            emails(&reply.to),
+            ["Board@example.test", "bob@example.test"],
+            "{reply_to}"
+        );
+    }
+}
+
+#[test]
 fn the_quote_is_cleaned_and_keeps_its_inline_image() {
     let original = Original::parse(MESSAGE.as_bytes());
     let reply = plan(&original, ReplyKind::Reply, &senders());
