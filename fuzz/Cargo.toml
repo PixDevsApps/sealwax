@@ -17,10 +17,11 @@ sealwax-engine = { path = "../engine", features = ["fuzz"] }
 
 [workspace]
 
-# The same patched imap-proto and async-imap as the main workspace (vendor/README.md).
+# The same patched imap-proto, async-imap and mail-parser as the main workspace (vendor/README.md).
 [patch.crates-io]
 imap-proto = { path = "../vendor/imap-proto" }
 async-imap = { path = "../vendor/async-imap" }
+mail-parser = { path = "../vendor/mail-parser" }
 
 [profile.release]
 debug = "line-tables-only"

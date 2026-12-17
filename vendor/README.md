@@ -73,3 +73,31 @@ diff -r target/async-imap-check/async-imap-0.12.0 vendor/async-imap
 The only differences should be in `src/imap_stream.rs` (`ImapStream::decode` with `probe`, `parses_alone` and `parse`, the `framing` field, `parse_error`, `Frame`, `Framing` and `literal_len`, `Buffer::ensure_capacity`, `Buffer::split_to` and `Buffer::unsplit_front` in place of `take_block` and `return_block`, and the tests: `test_buffer_take_and_return_block` gone with those two, the end of `test_buffer_ensure_capacity`, a restart in `test_ensure_capacity_loop`, and the new `test_ensure_capacity_follows_the_data`, `test_buffer_split_to_and_unsplit_front`, `test_buffer_split_to_leaves_a_small_block`, `test_buffer_doubles_when_full`, `test_literal_len`, `test_framing_passes_over_literals`, `test_a_long_response_is_parsed_once`, `test_responses_in_pieces`, `test_random_pieces_read_as_whole`, `test_refused_bytes_fail_before_a_line_end` and `test_a_parse_error_holds_no_response`), `src/extensions/idle.rs` (the refusal in `Handle::init` with its comment) and `src/client.rs` (the new `idle_refused` test and the new text in `test_parsing_error`). `Cargo.toml` differs by the lint table at its end.
 
 To drop it once an async-imap release no longer allocates a literal's announced size ahead of its data, parses a response once, builds its parse errors without the response and no longer panics on a bare `BAD` to IDLE: remove both `[patch.crates-io]` entries and this folder, raise `async-imap` in the workspace's `Cargo.toml` (and `spikes/s1-imap/Cargo.toml`), update the lock files, and keep `a_literals_announced_size_isnt_allocated_before_its_data` (`engine/tests/literal_size.rs`), `a_literal_that_arrives_in_pieces_comes_whole` (`engine/src/imap/raw.rs`) `an_idle_the_server_refuses_ends_in_an_error_at_once` (`engine/tests/newmail.rs`) and `a_long_reply_without_literals_is_read_at_once` (`engine/tests/long_reply.rs`) passing. To move it to a newer async-imap, copy the new published crate here and make the same changes.
+
+## mail-parser 0.11.9, with a part that ends in a soft line break kept whole
+
+`vendor/mail-parser/` is [mail-parser](https://crates.io/crates/mail-parser) 0.11.9 as published on crates.io (MIT or Apache-2.0, `LICENSES/`), the MIME parser Sealwax reads every message with, without its `resources/` (5 MB of test messages), and with one change, marked "Sealwax's patch" (2026-12-17):
+
+- **A soft line break right before a MIME boundary takes nothing with it** (`src/decoders/quoted_printable.rs`, `decode_quoted_printable_mime`): the line break before a boundary belongs to the boundary, so the decoder took a line break's length off the decoded part's end, also when the part's last line ended in `=` and the line break had added nothing. The part's last one or two bytes were lost: `abcdef=` gave `abcd` with CRLF line ends. It now takes off what the last line break added. `decode_quoted_printable_mime`'s test has ten new cases.
+
+mail-parser fixed the same in 1.0.0 ("a soft line break right before a delimiter no longer deletes content"). Sealwax stays on 0.11.9 for now: 1.0 has another API and needs Rust 1.98, newer than the version Sealwax builds with at the least.
+
+The workspace's `Cargo.toml` and `fuzz/Cargo.toml` use it through `[patch.crates-io]`; it is excluded from the workspace, so `cargo fmt`, Clippy and the tests don't run on it. Its own tests pass with the change (38, with all its features; run outside the repository, where its dev-dependencies can be fetched and `resources/` is).
+
+To check it, fetch the published crate, whose SHA-256 is the checksum the lock file had before the patch (`4ec00bda90c6e645a54506c630c2820cd6b1890cfd2b0a169b50f74b2b8c7c86`):
+
+```bash
+mkdir -p target/mail-parser-check && curl -sSL https://static.crates.io/crates/mail-parser/mail-parser-0.11.9.crate -o target/mail-parser-check/mail-parser-0.11.9.crate
+```
+
+```bash
+sha256sum target/mail-parser-check/mail-parser-0.11.9.crate && tar -xzf target/mail-parser-check/mail-parser-0.11.9.crate -C target/mail-parser-check
+```
+
+```bash
+diff -r target/mail-parser-check/mail-parser-0.11.9 vendor/mail-parser
+```
+
+The only differences should be `resources/`, only in the published crate, and `src/decoders/quoted_printable.rs` (`break_len`, and the new cases in its test).
+
+To drop it, move to mail-parser 1.0: remove both `[patch.crates-io]` entries and this folder, and keep `a_part_that_ends_in_a_soft_line_break_is_whole` (`domain/src/message/tests.rs`) passing.

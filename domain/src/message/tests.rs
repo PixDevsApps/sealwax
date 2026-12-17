@@ -355,6 +355,54 @@ proptest! {
     }
 }
 
+/// A quoted-printable part may end in a soft line break: the `=` joins nothing and nothing is
+/// added, and what stands before it is all there (vendor/README.md, mail-parser).
+#[test]
+fn a_part_that_ends_in_a_soft_line_break_is_whole() {
+    for eol in ["\r\n", "\n"] {
+        for (body, want) in [
+            ("abcdef=", "abcdef"),
+            ("Hei =C3=A6=", "Hei æ"),
+            ("a=", "a"),
+            ("=", ""),
+        ] {
+            for mime_type in ["text/plain", "text/html", "application/pdf", "image/png"] {
+                let raw = [
+                    "From: kari@example.test",
+                    "MIME-Version: 1.0",
+                    "Content-Type: multipart/related; boundary=\"b\"",
+                    "",
+                    "--b",
+                    &format!("Content-Type: {mime_type}; charset=utf-8"),
+                    "Content-ID: <one@example.test>",
+                    "Content-Transfer-Encoding: quoted-printable",
+                    "",
+                    body,
+                    "--b",
+                    "Content-Type: text/plain",
+                    "",
+                    "after",
+                    "--b--",
+                    "",
+                ]
+                .join(eol);
+                let first = part(raw.as_bytes(), 1).unwrap();
+                let case = format!("{mime_type} {body:?} {eol:?}");
+                assert_eq!(String::from_utf8_lossy(&first.data), want, "{case}");
+                if mime_type.starts_with("text/") {
+                    assert_eq!(first.text.as_deref(), Some(want), "{case}");
+                }
+                assert_eq!(
+                    part_by_content_id(raw.as_bytes(), "one@example.test"),
+                    Some(first),
+                    "{case}"
+                );
+                assert_eq!(part(raw.as_bytes(), 2).unwrap().data, b"after", "{case}");
+            }
+        }
+    }
+}
+
 #[test]
 fn decodes_legacy_and_cjk_charsets() {
     let mut latin = b"From: Kari <kari@example.test>\r\nSubject: Hilsen\r\n\

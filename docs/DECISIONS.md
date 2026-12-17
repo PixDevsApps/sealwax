@@ -609,7 +609,7 @@ Built on the user's "Yes, fix the IDLE follow-up: reset the failure count after 
 - lettre 0.11 with `default-features = false` and `smtp-transport`, `tokio1-rustls`, `rustls-platform-verifier`, `ring` (`aws-lc-rs` since [ADR-034](#adr-034--tls-crypto-from-aws-lc-rs-with-post-quantum-key-exchange-2026-12-04)); `relay()` for port 465, `starttls_relay()` (Required) for 587; `hello_name` is the literal 127.0.0.1. On an XOAUTH2 failure, refresh the token and retry once (lettre doesn't answer the error challenge).
 - mail-builder 1.0 with `default-features = false` (no `gethostname`); the MIME tree is built by hand as `mixed{alternative{text, related{html, inline…}}, attachments}`, because its shortcut API puts inline parts in multipart/mixed.
 - Message-IDs are ours, using the sender's domain. **The transmitted copy never carries a Bcc header.**
-- mail-parser 0.11 with `full_encoding` (CJK charsets); format=flowed (RFC 3676) decoded by our own code in domain.
+- mail-parser 0.11 with `full_encoding` (CJK charsets), vendored since 1.9.1 with one correction that its 1.0 has too ([vendor/README.md](../vendor/README.md)); format=flowed (RFC 3676) decoded by our own code in domain.
 
 **Consequence:** no hostname in Message-ID, EHLO or Received headers. Certificate pinning for SMTP isn't possible with lettre (TlsParameters takes no custom rustls config), so pinned exceptions (Proton Bridge) wait for 1.x.
 

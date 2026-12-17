@@ -2914,19 +2914,6 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/mail-parser/mail-parser-0.11.9.crate",
-        "sha256": "4ec00bda90c6e645a54506c630c2820cd6b1890cfd2b0a169b50f74b2b8c7c86",
-        "dest": "cargo/vendor/mail-parser-0.11.9"
-    },
-    {
-        "type": "inline",
-        "contents": "{\"package\": \"4ec00bda90c6e645a54506c630c2820cd6b1890cfd2b0a169b50f74b2b8c7c86\", \"files\": {}}",
-        "dest": "cargo/vendor/mail-parser-0.11.9",
-        "dest-filename": ".cargo-checksum.json"
-    },
-    {
-        "type": "archive",
-        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/maplit/maplit-1.0.2.crate",
         "sha256": "3e2e65a1a2e43cfcb47a895c4c8b10d1f4a61097f9f254f183aee60cad9c651d",
         "dest": "cargo/vendor/maplit-1.0.2"
