@@ -158,6 +158,21 @@ pub struct World {
     pub subscribed: BTreeSet<String>,
     /// Messages, by mailbox and UID, whose header FETCH responses are garbled.
     pub garbled: BTreeMap<(String, u32), Garble>,
+    /// Messages, by mailbox and UID, whose header FETCH is answered NO.
+    pub unfetchable: BTreeMap<(String, u32), Unfetchable>,
+    /// What every command containing a needle gets: a reply after the tag, or a cut connection.
+    pub always: Vec<(String, Option<String>)>,
+}
+
+/// How a header FETCH that covers the message is refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unfetchable {
+    /// The other messages come, then NO.
+    Alone,
+    /// Nothing of the set comes, only NO.
+    WithTheSet,
+    /// As `Alone`, and only when BODYSTRUCTURE is asked for.
+    Structure,
 }
 
 /// What a message's header FETCH response gets wrong, so imap-proto can't parse it. A garbled
@@ -242,6 +257,8 @@ impl World {
             delimiter: '/',
             subscribed: BTreeSet::new(),
             garbled: BTreeMap::new(),
+            unfetchable: BTreeMap::new(),
+            always: Vec::new(),
         }
     }
 
@@ -314,6 +331,13 @@ impl World {
     }
 
     fn fault(&mut self, command: &str) -> Option<Fault> {
+        let always = self
+            .always
+            .iter()
+            .find(|(needle, _)| command.contains(needle.as_str()));
+        if let Some((_, reply)) = always {
+            return Some(reply.clone().map_or(Fault::CutBefore, Fault::Refuse));
+        }
         let at = self
             .faults
             .iter()
@@ -1378,6 +1402,8 @@ fn uid_command(
         }
     }
     let mut sent = 0;
+    let mut refused = false;
+    let untagged = out.len();
     let mut binary = Vec::new();
     for (uid, message) in &mailbox.messages {
         if star.is_none() || !in_set(&set, *uid) {
@@ -1418,6 +1444,16 @@ fn uid_command(
                 "* {seq} FETCH (UID {uid} BODY[HEADER] {{{}}}\r\n{head})\r\n",
                 head.len()
             ));
+        } else if headers
+            && let Some(how) = world.unfetchable.get(&(name.clone(), *uid))
+            && (with_structure || *how != Unfetchable::Structure)
+        {
+            refused = true;
+            if *how == Unfetchable::WithTheSet {
+                out.truncate(untagged);
+                break;
+            }
+            continue;
         } else if headers {
             let full = header(message);
             let head = header_fields(&full, &fields);
@@ -1480,7 +1516,11 @@ fn uid_command(
             return Reply::Cut(out);
         }
     }
-    out.push_str(&format!("{tag} OK fetched\r\n"));
+    out.push_str(&if refused {
+        format!("{tag} NO Some messages could not be FETCHed (Failure)\r\n")
+    } else {
+        format!("{tag} OK fetched\r\n")
+    });
     if !binary.is_empty() {
         binary.extend_from_slice(out.as_bytes());
         return Reply::Bytes {

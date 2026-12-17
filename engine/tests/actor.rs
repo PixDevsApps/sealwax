@@ -364,6 +364,91 @@ async fn a_message_that_cant_be_read_doesnt_stop_the_inbox() {
     );
 }
 
+/// The statuses `account` showed, oldest first.
+fn statuses(run: &Running, account: AccountId) -> Vec<SyncStatus> {
+    let statuses = run.seen.iter().filter_map(|event| match event {
+        Event::AccountStatus {
+            account: id,
+            status,
+        } if *id == account => Some(*status),
+        _ => None,
+    });
+    statuses.collect()
+}
+
+/// One folder the server can't serve, by a refusal or by breaking the connection: the account
+/// starts up, the other folders and INBOX's IDLE go on, and the account shows offline until that
+/// folder syncs again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_folder_that_keeps_failing_shows_and_the_others_sync() {
+    for reply in [Some("BAD internal error"), None] {
+        let fake = fake(Flavor::Qresync).await;
+        {
+            let mut world = fake.world();
+            world.create("Drafts", &["\\Drafts"]);
+            let always = ("EXAMINE \"Drafts\"".into(), reply.map(str::to_owned));
+            world.always.push(always);
+        }
+        let mut sync = config();
+        sync.account_pass = Duration::from_millis(200);
+        let mut run = running(&fake, sync);
+        let account = run.add(&fake, 1, "failing").await;
+        let inbox = run.folder(account, "INBOX").await;
+        assert_eq!(run.count(inbox).await, 20, "{reply:?}");
+        assert!(
+            within(WAIT, || async { fake.world().count("IDLE") >= 1 })
+                .await
+                .is_some(),
+            "{reply:?}: IDLE runs"
+        );
+        assert_eq!(
+            run.status(account).await,
+            SyncStatus::Offline(LoginFailure::Other),
+            "{reply:?}"
+        );
+        let sent = run.folder(account, "Sendt").await;
+        {
+            let mut world = fake.world();
+            world.append("Sendt", 0, &[]);
+            world.append("INBOX", 0, &[]);
+        }
+        assert!(
+            within(WAIT, || async {
+                run.count(sent).await == 1 && run.count(inbox).await == 21
+            })
+            .await
+            .is_some(),
+            "{reply:?}: new mail in the other folders"
+        );
+        fake.world().always.clear();
+        assert_eq!(
+            run.status(account).await,
+            SyncStatus::Synced,
+            "{reply:?}: {:?}",
+            statuses(&run, account)
+        );
+    }
+}
+
+/// Account passes that fail one after another on a connection that works show the account
+/// offline, and synced again once they get through.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn passes_that_keep_failing_show_the_account_offline() {
+    let fake = fake(Flavor::Qresync).await;
+    let mut sync = config();
+    sync.account_pass = Duration::from_millis(100);
+    let mut run = running(&fake, sync);
+    let account = run.add(&fake, 1, "list").await;
+    let refused = ("LIST ".into(), Some("NO [SERVERBUG] internal error".into()));
+    fake.world().always.push(refused);
+    assert_eq!(
+        run.status(account).await,
+        SyncStatus::Offline(LoginFailure::Other)
+    );
+    fake.world().always.clear();
+    assert_eq!(run.status(account).await, SyncStatus::Synced);
+}
+
 /// INBOX recreated (a new UIDVALIDITY) while idling, which ends the server's session: the IDLE
 /// connection's next pass syncs INBOX afresh, and the account shows synced again when that pass
 /// ends, not at the next account pass.

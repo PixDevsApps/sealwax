@@ -2,12 +2,12 @@
 //! CONDSTORE-only and IMAP4rev1 paths, UIDVALIDITY resets, the count check's UID diff, folders
 //! that disappear, other mail programs' housekeeping left out, the first-sync window and older
 //! mail, the folder policy, connections cut in the middle of a FETCH, replies async-imap can't
-//! read (issue #20), and a short randomized run per flavour.
+//! read (issue #20), header FETCHes the server refuses, folders whose passes fail, and a short randomized run per flavour.
 
 mod fake;
 mod snapshot;
 
-use fake::{Fake, Flavor, Garble, Mailbox, NOW};
+use fake::{Fake, Flavor, Garble, Mailbox, NOW, Unfetchable};
 use sealwax_domain::model::{AccountId, Flags, FolderId, FolderRole};
 use sealwax_domain::sync::{FirstSync, OlderTo, Window};
 use sealwax_engine::imap::{
@@ -1124,6 +1124,341 @@ fn a_first_sync_gets_past_a_message_that_cant_be_read() {
     });
 }
 
+/// A NO to a header FETCH keeps the messages that came, asks again for the rest, and leaves out
+/// only the one refused on its own, whatever the server sent with the NO.
+#[test]
+fn a_message_the_server_refuses_is_left_out_and_the_rest_arrives() {
+    runtime().block_on(async {
+        for flavor in Flavor::ALL {
+            for how in [
+                Unfetchable::Alone,
+                Unfetchable::WithTheSet,
+                Unfetchable::Structure,
+            ] {
+                let fake = Fake::start(flavor).await;
+                seed(&fake);
+                let (_dir, store, account) = store();
+                let options = options();
+                let mut conn = fake.connect().await;
+                account_pass(&mut conn, &store, account, &options).await;
+                let refused = {
+                    let mut world = fake.world();
+                    world.append("INBOX", 0, &[]);
+                    let uid = world.append("INBOX", 0, &[]);
+                    world.append("INBOX", 0, &["\\Seen"]);
+                    world.unfetchable.insert(("INBOX".into(), uid), how);
+                    uid
+                };
+                let inbox = folder(&store, account, "INBOX").await;
+                let (arrived, left_out) = match how {
+                    Unfetchable::Structure => (3, vec![]),
+                    _ => (2, vec![refused]),
+                };
+                let case = format!("{flavor:?} {how:?}");
+                let report = account_pass(&mut conn, &store, account, &options).await;
+                assert_eq!(report.stats.stored, arrived, "{case}: {:?}", report.stats);
+                assert_eq!(report.arrived.len(), 1, "{case}: announced as new mail");
+                assert_eq!(options.unreadable.skipped(inbox), left_out, "{case}");
+
+                fake.world().append("INBOX", 0, &[]);
+                let stats = account_pass(&mut conn, &store, account, &options)
+                    .await
+                    .stats;
+                assert_eq!(
+                    (stats.stored, stats.count_mismatches, stats.uid_diffs),
+                    (1, 0, 0),
+                    "{case}: {stats:?}"
+                );
+                assert!(!options.failing.lasting(), "{case}");
+
+                // Asked for again, here as after a restart, it arrives once the server serves it.
+                fake.world().unfetchable.clear();
+                account_pass(&mut conn, &store, account, &self::options()).await;
+                assert_eq!(
+                    diverged(&fake, &store, account).await,
+                    Vec::<String>::new(),
+                    "{case}"
+                );
+                assert_eq!(store.check().recv().await.unwrap(), Vec::<String>::new());
+                store.close().unwrap();
+            }
+        }
+    });
+}
+
+#[test]
+fn a_first_sync_gets_past_messages_the_server_refuses() {
+    runtime().block_on(async {
+        for how in [Unfetchable::Alone, Unfetchable::WithTheSet] {
+            let fake = Fake::start(Flavor::Qresync).await;
+            {
+                let mut world = fake.world();
+                world.create("INBOX", &[]);
+                world.append_many("INBOX", 450, |_| 1);
+                for uid in [100, 101, 440] {
+                    world.unfetchable.insert(("INBOX".into(), uid), how);
+                }
+            }
+            let (_dir, store, account) = store();
+            let options = options();
+            let mut conn = fake.connect().await;
+            account_pass(&mut conn, &store, account, &options).await;
+            let inbox = folder(&store, account, "INBOX").await;
+            let done = state(&store, inbox).await;
+            assert_eq!(done.messages, 447, "{how:?}");
+            assert_eq!(done.state, SyncState::Ready, "{how:?}");
+            assert_eq!(options.unreadable.skipped(inbox), [100, 101, 440]);
+            let fetches = fake.world().count("UID FETCH");
+            assert!(fetches < 60, "{how:?}: {fetches} FETCHes");
+            store.close().unwrap();
+        }
+    });
+}
+
+/// A refusal of the only new message may be a refusal of the moment, so it is asked for at
+/// three passes before it is left out. Meanwhile the other folders sync.
+#[test]
+fn the_only_new_message_is_left_out_at_the_third_refusal() {
+    runtime().block_on(async {
+        let fake = Fake::start(Flavor::Condstore).await;
+        seed(&fake);
+        let (_dir, store, account) = store();
+        let options = options();
+        let mut conn = fake.connect().await;
+        account_pass(&mut conn, &store, account, &options).await;
+        let inbox = folder(&store, account, "INBOX").await;
+        {
+            let mut world = fake.world();
+            let uid = world.append("INBOX", 0, &[]);
+            let refused = ("INBOX".into(), uid);
+            world.unfetchable.insert(refused, Unfetchable::Alone);
+            world.set_flags("INBOX", 5, &["\\Flagged"]);
+        }
+        for pass in 1..=3 {
+            fake.world().append("Sendt", 0, &[]);
+            let stats = account_pass(&mut conn, &store, account, &options)
+                .await
+                .stats;
+            let left_out = options.unreadable.skipped(inbox).len();
+            assert_eq!(
+                (stats.stored, stats.skipped_missing, left_out),
+                if pass < 3 { (1, 1, 0) } else { (1, 0, 1) },
+                "pass {pass}"
+            );
+        }
+        let rows = store.folder_messages(inbox).recv().await.unwrap();
+        let five = rows.iter().find(|row| row.uid == 5).unwrap();
+        assert!(five.flags.is_flagged(), "the folder's changes go on");
+        assert!(!options.failing.lasting());
+        store.close().unwrap();
+    });
+}
+
+/// A server that stops serving a folder in the middle of it: what came is kept, only a few of
+/// the rest are asked for one by one and left out for now, and nothing is missed for good.
+#[test]
+fn a_folder_refused_halfway_keeps_what_came() {
+    runtime().block_on(async {
+        let fake = Fake::start(Flavor::Qresync).await;
+        {
+            let mut world = fake.world();
+            world.create("INBOX", &[]);
+            world.append_many("INBOX", 150, |_| 1);
+            for uid in 51..=150 {
+                let message = ("INBOX".into(), uid);
+                world.unfetchable.insert(message, Unfetchable::Alone);
+            }
+        }
+        let (_dir, store, account) = store();
+        let options = options();
+        let mut conn = fake.connect().await;
+        account_pass(&mut conn, &store, account, &options).await;
+        let inbox = folder(&store, account, "INBOX").await;
+        assert_eq!(state(&store, inbox).await.messages, 50);
+        assert!(options.unreadable.skipped(inbox).len() < 20);
+        let fetches = fake.world().count("UID FETCH");
+        assert!(fetches < 80, "{fetches} FETCHes");
+        fake.world().unfetchable.clear();
+        account_pass(&mut conn, &store, account, &self::options()).await;
+        assert_eq!(diverged(&fake, &store, account).await, Vec::<String>::new());
+        store.close().unwrap();
+    });
+}
+
+/// Four folders, in LIST's order: Drafts, INBOX, Sent and Trash, with three messages each.
+async fn four_folders() -> Fake {
+    let fake = Fake::start(Flavor::Qresync).await;
+    {
+        let mut world = fake.world();
+        world.create("INBOX", &[]);
+        world.create("Drafts", &["\\Drafts"]);
+        world.create("Sent", &["\\Sent"]);
+        world.create("Trash", &["\\Trash"]);
+        for name in ["Drafts", "INBOX", "Sent", "Trash"] {
+            world.append_many(name, 3, |_| 1);
+        }
+    }
+    fake
+}
+
+/// The messages stored in [`four_folders`], in order.
+async fn held(store: &Store, account: AccountId) -> Vec<u32> {
+    let mut held = Vec::new();
+    for name in ["Drafts", "INBOX", "Sent", "Trash"] {
+        let id = folder(store, account, name).await;
+        held.push(state(store, id).await.messages);
+    }
+    held
+}
+
+#[test]
+fn a_folder_the_server_refuses_doesnt_stop_the_others() {
+    runtime().block_on(async {
+        for (needle, reply) in [
+            ("EXAMINE \"Drafts\"", "BAD internal error"),
+            ("EXAMINE \"Drafts\"", "NO [SERVERBUG] internal error"),
+        ] {
+            let fake = four_folders().await;
+            fake.world()
+                .always
+                .push((needle.into(), Some(reply.into())));
+            let (_dir, store, account) = store();
+            let options = options();
+            let mut conn = fake.connect().await;
+            for pass in 1..=3 {
+                account_pass(&mut conn, &store, account, &options).await;
+                assert_eq!(held(&store, account).await, [0, 3, 3, 3], "{reply}");
+                assert_eq!(options.failing.lasting(), pass >= 3, "{reply}: pass {pass}");
+            }
+            fake.world().always.clear();
+            account_pass(&mut conn, &store, account, &options).await;
+            assert_eq!(held(&store, account).await, [3, 3, 3, 3], "{reply}");
+            assert!(!options.failing.lasting(), "{reply}");
+            store.close().unwrap();
+        }
+    });
+}
+
+/// A folder the user may not read, and a folder gone, are no lasting failure.
+#[test]
+fn a_folder_without_permission_isnt_a_failing_one() {
+    runtime().block_on(async {
+        let fake = four_folders().await;
+        fake.world().always.push((
+            "EXAMINE \"Drafts\"".into(),
+            Some("NO [NOPERM] Permission denied".into()),
+        ));
+        let (_dir, store, account) = store();
+        let options = options();
+        let mut conn = fake.connect().await;
+        for _ in 0..4 {
+            let report = account_pass(&mut conn, &store, account, &options).await;
+            assert_eq!(report.stats.skipped_missing, 1);
+        }
+        assert!(!options.failing.lasting());
+        store.close().unwrap();
+    });
+}
+
+/// A server that answers NO to every FETCH in a folder has nothing left out there: the folder
+/// fails, and its mail comes when the server serves it again.
+#[test]
+fn a_folder_that_refuses_every_fetch_keeps_failing() {
+    runtime().block_on(async {
+        let fake = four_folders().await;
+        {
+            let mut world = fake.world();
+            world.append_many("Drafts", 300, |_| 1);
+            for uid in 1..=303 {
+                let message = ("Drafts".into(), uid);
+                world.unfetchable.insert(message, Unfetchable::WithTheSet);
+            }
+        }
+        let (_dir, store, account) = store();
+        let options = options();
+        let mut conn = fake.connect().await;
+        for _ in 0..4 {
+            account_pass(&mut conn, &store, account, &options).await;
+        }
+        let drafts = folder(&store, account, "Drafts").await;
+        assert_eq!(held(&store, account).await, [0, 3, 3, 3]);
+        assert!(options.unreadable.skipped(drafts).is_empty());
+        assert!(options.failing.lasting());
+        let fetches = fake.world().count("UID FETCH");
+        assert!(fetches < 150, "{fetches} FETCHes in four passes");
+        fake.world().unfetchable.clear();
+        account_pass(&mut conn, &store, account, &options).await;
+        assert_eq!(held(&store, account).await, [303, 3, 3, 3]);
+        store.close().unwrap();
+    });
+}
+
+/// A folder that breaks the connection twice in a row sits out the next pass, so the folders
+/// after it sync, and is tried again later.
+#[test]
+fn a_folder_that_breaks_the_connection_doesnt_stop_the_others() {
+    runtime().block_on(async {
+        let fake = four_folders().await;
+        fake.world()
+            .always
+            .push(("EXAMINE \"Drafts\"".into(), None));
+        let (_dir, store, account) = store();
+        let options = options();
+        let mut passes = Vec::new();
+        for _ in 0..8 {
+            let mut conn = fake.connect().await;
+            let locks = FolderLocks::default();
+            let passed = sync_account(&mut conn, &store, account, &options, &locks, |_, _| {});
+            passes.push(passed.await.is_ok());
+        }
+        assert_eq!(
+            passes,
+            [false, false, true, false, true, true, false, true],
+            "tried more and more rarely"
+        );
+        assert_eq!(held(&store, account).await, [0, 3, 3, 3]);
+        assert!(options.failing.lasting());
+
+        fake.world().always.clear();
+        options.failing.try_again();
+        let mut conn = fake.connect().await;
+        account_pass(&mut conn, &store, account, &options).await;
+        assert_eq!(held(&store, account).await, [3, 3, 3, 3]);
+        assert!(!options.failing.lasting());
+        store.close().unwrap();
+    });
+}
+
+/// A first sync cut again and again gets further each time, so its folder never sits out.
+#[test]
+fn a_folder_that_gets_further_at_every_cut_isnt_failing() {
+    runtime().block_on(async {
+        let fake = Fake::start(Flavor::Qresync).await;
+        {
+            let mut world = fake.world();
+            world.create("INBOX", &[]);
+            world.append_many("INBOX", 900, |_| 1);
+        }
+        let (_dir, store, account) = store();
+        let options = options();
+        for _ in 0..4 {
+            fake.world().cut("HEADER.FIELDS", 1, 10);
+            let mut conn = fake.connect().await;
+            let locks = FolderLocks::default();
+            sync_account(&mut conn, &store, account, &options, &locks, |_, _| {})
+                .await
+                .unwrap_err();
+            let inbox = folder(&store, account, "INBOX").await;
+            assert!(!options.failing.waiting(inbox));
+        }
+        assert!(!options.failing.lasting());
+        let mut conn = fake.connect().await;
+        account_pass(&mut conn, &store, account, &options).await;
+        assert_eq!(diverged(&fake, &store, account).await, Vec::<String>::new());
+        store.close().unwrap();
+    });
+}
+
 #[test]
 fn the_inbox_left_to_another_connection_gets_only_the_backstop() {
     runtime().block_on(async {
@@ -1375,6 +1710,32 @@ fn the_comparison_catches_a_corrupted_cache() {
         let found = diverged(&fake, &store, account).await;
         assert_eq!(found.len(), 2, "{found:?}");
         assert!(found[0].contains("uid 4 server") && found[1].contains("uid 8 missing"));
+        store.close().unwrap();
+    });
+}
+
+/// A message the server refuses doesn't hold up the folder's other changes when the pass also
+/// fills in List-Unsubscribe.
+#[test]
+fn a_refused_list_unsubscribe_fetch_ends_the_backfill() {
+    runtime().block_on(async {
+        let fake = Fake::start(Flavor::Qresync).await;
+        seed(&fake);
+        let (dir, store, account) = store();
+        let mut conn = fake.connect().await;
+        account_pass(&mut conn, &store, account, &options()).await;
+        let db = rusqlite::Connection::open(dir.path().join("store.sqlite")).unwrap();
+        db.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+        db.execute_batch("UPDATE folders SET unsubscribe_backfill = 1;")
+            .unwrap();
+        drop(db);
+        let refused = ("INBOX".into(), 5);
+        let how = Unfetchable::Alone;
+        fake.world().unfetchable.insert(refused, how);
+        let report = account_pass(&mut conn, &store, account, &options()).await;
+        assert_eq!(report.stats.skipped_missing, 0, "{:?}", report.stats);
+        let inbox = folder(&store, account, "INBOX").await;
+        assert!(!state(&store, inbox).await.unsubscribe_backfill);
         store.close().unwrap();
     });
 }

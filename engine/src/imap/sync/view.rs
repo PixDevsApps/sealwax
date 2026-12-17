@@ -3,9 +3,9 @@
 //! SEARCH and the two kinds of UID FETCH. Server notices only ever feed this view; what a pass
 //! concludes comes from the state it fetches (ADR-006).
 
-use super::{Careful, Unreadable};
+use super::{Careful, REFUSED_FOR, Unreadable};
 use crate::imap::connection::Connection;
-use crate::imap::error::{ImapError, SyncError};
+use crate::imap::error::{ImapError, ServerText, SyncError};
 use crate::imap::fetch::{self, Fetched};
 use crate::imap::raw::{self, quote};
 use async_imap::imap_proto::{AttributeValue, MailboxDatum, Response, ResponseCode, Status};
@@ -175,7 +175,8 @@ pub(super) async fn fetch_into(
 
 /// The header FETCH of `set` in `folder`, asking as little as the folder's earlier unreadable
 /// replies call for ([`Unreadable`]). Once the folder is careful or has messages left out, the
-/// set's UIDs are searched first, so the left-out ones are never asked for again.
+/// set's UIDs are searched first, so the left-out ones are never asked for again. A NO keeps what
+/// came and asks for the rest in smaller sets ([`fetch_split`]).
 pub(crate) async fn fetch_headers(
     conn: &mut Connection,
     folder: FolderId,
@@ -188,54 +189,133 @@ pub(crate) async fn fetch_headers(
     let skipped = unreadable.skipped(folder);
     let mut out = Vec::new();
     if careful == Careful::Full && skipped.is_empty() {
-        let fetched = fetch_into(conn, set, &fetch::items(), &wanted, view, &mut out).await;
-        return fetched
-            .map(|()| out)
-            .map_err(|error| failed(&unreadable, folder, error));
+        match fetch_into(conn, set, &fetch::items(), &wanted, view, &mut out).await {
+            Ok(()) => {
+                unreadable.passed(folder);
+                return Ok(out);
+            }
+            Err(ImapError::No(_)) => {}
+            Err(error) => return Err(failed(&unreadable, folder, error)),
+        }
     }
     let mut uids = uid_search(conn, &format!("UID {set}"), view).await?;
-    uids.retain(|uid| wanted(*uid) && skipped.binary_search(uid).is_err());
+    let came: HashSet<u32> = out.iter().map(|found| found.uid).collect();
+    uids.retain(|uid| wanted(*uid) && skipped.binary_search(uid).is_err() && !came.contains(uid));
     if uids.is_empty() {
         return Ok(out);
     }
+    let mut refused = Vec::new();
     match careful {
         Careful::Full | Careful::Lean => {
-            let items = match careful {
-                Careful::Full => fetch::items(),
-                _ => fetch::lean_items(),
-            };
-            let set = raw::uid_set(&uids);
-            fetch_into(conn, &set, &items, &wanted, view, &mut out)
+            fetch_split(conn, uids, careful, &wanted, view, &mut out, &mut refused)
                 .await
                 .map_err(|error| failed(&unreadable, folder, error))?;
         }
         Careful::Single => {
             for uid in uids {
-                let fetched = fetch_into(
-                    conn,
-                    &uid.to_string(),
-                    &fetch::lean_items(),
-                    &wanted,
-                    view,
-                    &mut out,
-                )
-                .await;
-                if let Err(error) = fetched {
-                    if matches!(error, ImapError::Unreadable(_)) {
-                        tracing::warn!(
-                            %folder,
-                            uid,
-                            "a message's headers couldn't be read; it is left out until Sealwax starts again"
-                        );
-                        unreadable.skip(folder, uid);
+                let items = fetch::lean_items();
+                match fetch_into(conn, &uid.to_string(), &items, &wanted, view, &mut out).await {
+                    Ok(()) => {}
+                    Err(ImapError::No(_)) if out.is_empty() && refused.len() >= REFUSES_ALL => {
+                        return Err(ImapError::No(ServerText(String::new())));
                     }
-                    return Err(error);
+                    Err(ImapError::No(_)) => refused.push(uid),
+                    Err(error) => {
+                        if matches!(error, ImapError::Unreadable(_)) {
+                            tracing::warn!(
+                                %folder,
+                                uid,
+                                "a message's headers couldn't be read; it is left out until Sealwax starts again"
+                            );
+                            unreadable.skip(folder, uid);
+                        }
+                        return Err(error);
+                    }
                 }
             }
         }
     }
-    unreadable.passed(folder);
+    if refused.is_empty() {
+        unreadable.passed(folder);
+    } else if unreadable.refused(folder, &refused, !out.is_empty(), REFUSED_FOR) {
+        tracing::warn!(
+            %folder,
+            messages = refused.len(),
+            "the server refuses some messages' headers; they are left out for a while"
+        );
+    } else {
+        return Err(ImapError::No(ServerText(String::new())));
+    }
     Ok(out)
+}
+
+/// This many messages refused one by one with none coming in between: the server refuses more
+/// than some messages.
+const REFUSES_ALL: usize = 8;
+
+/// Header FETCHes of `uids` that get past a NO: what came is kept, the rest asked for again, in
+/// halves when nothing came, down to single messages, and those without BODYSTRUCTURE before
+/// they count as `refused`. After [`REFUSES_ALL`] it asks no more: it fails with the NO when
+/// nothing came at all, and else leaves the rest for the folder's count check to find missing.
+async fn fetch_split(
+    conn: &mut Connection,
+    uids: Vec<u32>,
+    careful: Careful,
+    wanted: &impl Fn(u32) -> bool,
+    view: &mut View,
+    out: &mut Vec<Fetched>,
+    refused: &mut Vec<u32>,
+) -> Result<(), ImapError> {
+    let items = match careful {
+        Careful::Full => fetch::items(),
+        _ => fetch::lean_items(),
+    };
+    let mut in_a_row = 0;
+    let mut sets = vec![uids];
+    while let Some(set) = sets.pop() {
+        let before = out.len();
+        match fetch_into(conn, &raw::uid_set(&set), &items, wanted, view, out).await {
+            Ok(()) => {
+                in_a_row = 0;
+                continue;
+            }
+            Err(ImapError::No(_)) => {}
+            Err(error) => return Err(error),
+        }
+        let came: HashSet<u32> = out[before..].iter().map(|found| found.uid).collect();
+        if !came.is_empty() {
+            in_a_row = 0;
+        }
+        let mut rest = set.clone();
+        rest.retain(|uid| !came.contains(uid));
+        match rest.as_slice() {
+            [] => {}
+            [uid] if set.len() == 1 => {
+                let lean = fetch::lean_items();
+                match fetch_into(conn, &uid.to_string(), &lean, wanted, view, out).await {
+                    Ok(()) => in_a_row = 0,
+                    Err(ImapError::No(text)) => {
+                        refused.push(*uid);
+                        in_a_row += 1;
+                        if in_a_row >= REFUSES_ALL {
+                            return match out.is_empty() {
+                                true => Err(ImapError::No(text)),
+                                false => Ok(()),
+                            };
+                        }
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+            _ if rest.len() < set.len() => sets.push(rest),
+            _ => {
+                let newer = rest.split_off(rest.len() / 2);
+                sets.push(rest);
+                sets.push(newer);
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Notes an unreadable reply in `folder`, so the next pass asks for less.

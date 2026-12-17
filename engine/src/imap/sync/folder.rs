@@ -6,9 +6,9 @@
 
 use super::backfill;
 use super::view::{self, View};
-use super::{Arrived, FolderLocks, SyncOptions, SyncReport, count, load_state};
+use super::{Arrived, Careful, FolderLocks, SyncOptions, SyncReport, count, load_state};
 use crate::imap::connection::Connection;
-use crate::imap::error::SyncError;
+use crate::imap::error::{ImapError, SyncError};
 use crate::imap::first_sync::{self, BATCH, Progress};
 use crate::imap::raw;
 use sealwax_domain::model::{Flags, FolderId, MessageId};
@@ -34,7 +34,19 @@ pub async fn sync_folder(
     let _held = locks.lock(folder).await;
     let started = Instant::now();
     let mut report = SyncReport::default();
-    pass(conn, store, folder, options, &mut progress, &mut report).await?;
+    let before = reached(store, folder, options).await?;
+    let passed = pass(conn, store, folder, options, &mut progress, &mut report).await;
+    match &passed {
+        Ok(()) => options.failing.passed(folder),
+        Err(SyncError::Imap(error)) => {
+            if !not_ours(error) && reached(store, folder, options).await? == before {
+                options.failing.failed(folder, error.is_connection());
+            }
+        }
+        Err(SyncError::Parse) => options.failing.failed(folder, false),
+        Err(SyncError::Store(_) | SyncError::NotSelectable) => {}
+    }
+    passed?;
     tracing::debug!(
         %folder,
         fast = report.stats.fast_path,
@@ -46,6 +58,29 @@ pub async fn sync_folder(
         "folder pass done"
     );
     Ok(report)
+}
+
+/// The server says the folder is gone, or closed to this user: no failure that may pass.
+fn not_ours(error: &ImapError) -> bool {
+    let ImapError::No(text) = error else {
+        return false;
+    };
+    text.code().is_some_and(|code| {
+        code.eq_ignore_ascii_case("NONEXISTENT") || code.eq_ignore_ascii_case("NOPERM")
+    })
+}
+
+/// How far the passes over `folder` have come: one that fails after storing something, or after
+/// learning to ask for less, isn't stuck.
+async fn reached(
+    store: &Store,
+    folder: FolderId,
+    options: &SyncOptions,
+) -> Result<(FolderSync, (Careful, usize)), SyncError> {
+    Ok((
+        load_state(store, folder).await?,
+        options.unreadable.step(folder),
+    ))
 }
 
 /// The pass itself; the caller holds the folder's lock.

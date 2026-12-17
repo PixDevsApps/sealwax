@@ -18,6 +18,10 @@
 //!   certificate that no longer verifies stops the retries until `Reconnect` or a new password
 //!   or sign-in (which restarts the actor).
 //!
+//! A pass that fails with the connection whole, or a connection lost in mid-pass, changes no
+//! status at first. A folder that keeps failing ([`Failing`]), or account passes that do, show
+//! the account offline, while everything else goes on syncing.
+//!
 //! Passes over one folder never overlap ([`FolderLocks`]). Statuses go out as they change;
 //! progress at most every `progress_every`. New mail goes out as `Event::NewMail` the moment a
 //! pass's step commits it (ML-083), except what the account's own moves put there ([`Moved`]),
@@ -30,8 +34,8 @@
 use super::{Shared, bodies, log_in_with_password, log_in_with_token};
 use crate::api::{Event, FolderChange, FolderError, OlderScope, OlderState, RequestId, SyncStatus};
 use crate::imap::{
-    self, Arrived, ConnectOptions, Connection, Elsewhere, FolderLocks, Idled, ImapError, Progress,
-    Stop, SyncError, SyncOptions, SyncReport, Target, Unreadable,
+    self, Arrived, ConnectOptions, Connection, Elsewhere, Failing, FolderLocks, Idled, ImapError,
+    Progress, Stop, SyncError, SyncOptions, SyncReport, Target, Unreadable,
 };
 use crate::smtp::submit::Timeouts;
 use futures_util::FutureExt;
@@ -473,6 +477,8 @@ struct Status {
     progress: Mutex<Option<Instant>>,
     /// The submission server refused the login: the account shows it until a login works.
     smtp: Mutex<Option<SyncStatus>>,
+    /// The folders whose passes keep failing.
+    failing: Failing,
 }
 
 impl Status {
@@ -483,6 +489,7 @@ impl Status {
             shown: Mutex::new(None),
             progress: Mutex::new(None),
             smtp: Mutex::new(None),
+            failing: Failing::default(),
         }
     }
 
@@ -500,7 +507,14 @@ impl Status {
         )
     }
 
+    /// Shows `status`; an account with a folder that keeps failing isn't synced.
     fn set(&self, status: SyncStatus) {
+        let status = match status {
+            SyncStatus::Synced if self.failing.lasting() => {
+                SyncStatus::Offline(LoginFailure::Other)
+            }
+            status => status,
+        };
         let mut shown = self.shown.lock().unwrap_or_else(PoisonError::into_inner);
         if *shown != Some(status) {
             *shown = Some(status);
@@ -621,6 +635,7 @@ async fn run(
         failures: 0,
         retry_at: Instant::now(),
         halted: false,
+        failed_passes: 0,
         inbox: watch::channel(None).0,
         idle: None,
         idle_up: watch::channel(false).0,
@@ -661,6 +676,8 @@ struct Poller {
     failures: u32,
     retry_at: Instant,
     halted: bool,
+    /// Account passes that failed in a row, however often the connection was made again.
+    failed_passes: u32,
     jitter: Jitter,
     /// INBOX's id, for the IDLE connection.
     inbox: watch::Sender<Option<FolderId>>,
@@ -720,6 +737,10 @@ impl Drop for Poller {
         }
     }
 }
+
+/// Account passes that may fail in a row before the account shows it: enough for the steps a
+/// reply that can't be read takes ([`Unreadable`]).
+const FAILED_PASSES: u32 = 5;
 
 /// What woke the command connection's loop.
 enum Woke {
@@ -802,7 +823,9 @@ impl Poller {
                 self.refuse_folder_jobs(false);
                 self.failures = 0;
                 self.halted = false;
+                self.failed_passes = 0;
                 self.retry_at = Instant::now();
+                self.status.failing.try_again();
                 self.status.set(SyncStatus::Syncing);
                 false
             }
@@ -964,6 +987,7 @@ impl Poller {
             Control::Drafts => self.drafts_now = true,
             Control::CheckMail => {
                 self.next_account = Instant::now();
+                self.status.failing.try_again();
                 if !self.halted {
                     self.retry_at = Instant::now();
                 }
@@ -1086,11 +1110,12 @@ impl Poller {
         }
         let now = Instant::now();
         if self.opened_now || self.opened.is_some() && now >= self.next_opened {
-            self.opened_now = false;
+            let asked = std::mem::take(&mut self.opened_now);
             if let Some(folder) = self.opened {
                 self.next_opened = now + self.config().opened_poll;
                 let under_idle = self.idling() && *self.inbox.borrow() == Some(folder);
-                if !under_idle {
+                let sits_out = !asked && self.status.failing.waiting(folder);
+                if !under_idle && !sits_out {
                     self.folder_pass(folder, seen).await?;
                 }
                 if self.conn.is_none() {
@@ -1107,7 +1132,7 @@ impl Poller {
         if !self.idling() && Instant::now() >= self.next_inbox {
             self.next_inbox = Instant::now() + self.config().inbox_poll;
             let inbox = *self.inbox.borrow();
-            if let Some(inbox) = inbox {
+            if let Some(inbox) = inbox.filter(|inbox| !self.status.failing.waiting(*inbox)) {
                 self.folder_pass(inbox, seen).await?;
             }
             if self.conn.is_none() {
@@ -1128,6 +1153,7 @@ impl Poller {
         }
         options.arrivals = Some(self.arrivals.clone());
         options.unreadable = self.unreadable.clone();
+        options.failing = self.status.failing.clone();
         if self.idling() {
             options.elsewhere = (*self.inbox.borrow()).map(|folder| Elsewhere {
                 folder,
@@ -1162,6 +1188,7 @@ impl Poller {
         match passed {
             Ok(report) => {
                 self.failures = 0;
+                self.failed_passes = 0;
                 let stored = report.stats.stored;
                 self.done(report).await;
                 self.status.set(self.healthy());
@@ -1175,7 +1202,13 @@ impl Poller {
                 }
                 self.start_idle();
             }
-            Err(error) => self.pass_failed(&error),
+            Err(error) => {
+                self.pass_failed(&error);
+                self.failed_passes += 1;
+                if self.failed_passes >= FAILED_PASSES {
+                    self.status.set(SyncStatus::Offline(error.failure()));
+                }
+            }
         }
         Ok(())
     }
@@ -1545,6 +1578,7 @@ async fn idle(
     let options = SyncOptions {
         arrivals: Some(arrivals),
         unreadable,
+        failing: status.failing.clone(),
         window: match settings.first_sync {
             FirstSync::Recent => config.options.window,
             longer => longer.window(),

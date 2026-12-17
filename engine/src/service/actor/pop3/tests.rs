@@ -58,6 +58,8 @@ struct Server {
     refuse: Option<LoginFailure>,
     /// The connection breaks at the RETR after this many in one session (once).
     cut_after: Option<usize>,
+    /// Every RETR cuts the connection.
+    cut_always: bool,
     /// QUIT answers -ERR and deletes nothing.
     quit_fails: bool,
     /// Every RETR waits this long first.
@@ -163,6 +165,9 @@ impl Mailbox for FakeSession {
         }
         let uidl = self.uidl(number)?;
         let mut drop = self.fake.lock();
+        if drop.cut_always {
+            return Err(Pop3Error::ConnectionLost);
+        }
         if drop.cut_after.is_some_and(|after| self.retrieved >= after) {
             drop.cut_after = None;
             drop.log.push(format!("RETR {uidl} cut"));
@@ -716,6 +721,22 @@ async fn a_cut_mid_pass_downloads_the_cut_message_again_and_stores_none_twice() 
         h.shared.store.check().recv().await.unwrap(),
         Vec::<String>::new()
     );
+    stop(actor).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn passes_that_are_always_cut_show_the_account_offline() {
+    let fake = Fake::with(1..=1);
+    let mut h = harness(Pop3Policy::default(), quick(), None, fake).await;
+    let actor = h.start();
+    h.status(SyncStatus::Synced).await;
+    h.fake.add(2);
+    h.fake.lock().cut_always = true;
+    h.status(SyncStatus::Offline(LoginFailure::Other)).await;
+    h.fake.lock().cut_always = false;
+    h.status(SyncStatus::Synced).await;
+    let inbox = h.folder(FolderRole::Inbox).await;
+    assert_eq!(h.subjects(inbox).await.len(), 2);
     stop(actor).await;
 }
 

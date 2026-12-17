@@ -420,7 +420,7 @@ Built in M3.
 - **Resilience:**
   - NOOP (10 s timeout) before reusing a connection unused for 30 s;
   - reconnect at once after a drop, then a backoff from 1 s doubling to 5 minutes, jittered ×½–1;
-  - `offline` only when connecting fails;
+  - `offline` only when connecting fails (since 2026-12-17 also when passes keep failing, below);
   - a refused login or a changed certificate stops the retries until `Reconnect`, a new password or a sign-in.
 - **Verified on the testbed:**
   - new mail in the store p50 500 ms after APPEND on Dovecot (its own notification delay) and 6 ms on Stalwart;
@@ -590,6 +590,14 @@ Built on the user's "Yes, fix the IDLE follow-up: reset the failure count after 
 **Decision:** a server that refuses a login for a moment's reason (too many connections, a throttle, a fault of its own) no longer counts as refusing the password. RFC 5530's `[LIMIT]` and `[INUSE]`, and words for a limit, are `Busy`; `[UNAVAILABLE]`, `[SERVERBUG]` and words for a fault are `Other`. Both show the account offline, and it tries again by itself; a `Busy` one waits from the first time instead of trying again at once, and no new access token is asked for. POP3 and a `535` without `5.7.8` from SMTP read the same words (`engine/src/refusal.rs`).
 
 **Kept:** a login the server did refuse is never sent again by itself. `[AUTHENTICATIONFAILED]`, `[AUTHORIZATIONFAILED]`, `[EXPIRED]`, POP3's `[AUTH]` and SMTP's `5.7.8` win over any words, words that blame the login ("invalid", "incorrect", "wrong") win over "try again later", and a refusal that says nothing known is still a wrong password. The login check makes at most two attempts, and one when the server wants a pause. The words are providers' as documented or remembered; none was checked against a provider.
+
+### ADR-006 amendment — one message's or one folder's refusal stops nothing else (2026-12-17)
+
+**Decision, messages:** a NO to a header FETCH keeps the messages that came with it. The rest is asked for again, in halves when nothing came, down to single messages, and then without BODYSTRUCTURE. A message still refused alone is left out, as an unreadable one is, but for an hour only, since the refusal may pass; it is also asked for after a restart. When nothing but refusals came, the first two passes fail instead, so a server's bad moment hides no new mail. Eight refusals in a row end the asking: the server is refusing more than single messages. The List-Unsubscribe backfill keeps what came and goes on.
+
+**Decision, folders:** an account pass goes on with the next folder after a BAD or a NO. A connection that breaks still ends the pass, but a folder that breaks it twice in a row without getting any further sits out the next 1, 2, then 4 passes (`imap::Failing`), so the folders after it sync and IDLE starts. Opening the folder, Refresh and `Reconnect` try it at once.
+
+**Status:** a folder that failed three passes in a row, or five account passes in a row (a refused LIST, a full disk; POP3 passes too), show the account as `Offline(Other)`, the existing status, while everything else goes on; the next pass that gets through clears it. A folder answered `[NONEXISTENT]` or `[NOPERM]` doesn't count. The price is that an account with one such folder reads "offline" though the rest of it syncs.
 
 ## ADR-007 — SMTP, MIME and privacy defaults (2026-10-04)
 

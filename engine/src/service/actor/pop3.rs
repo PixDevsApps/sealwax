@@ -20,8 +20,8 @@
 use super::ops::{instant_at, unix_ms};
 use super::outbox::{Submission, Unbuilt, build_copy, build_drafts_copy};
 use super::{
-    Control, Handle, Interrupt, Jitter, Signal, Status, backoff_delay, discard, halts, interrupted,
-    race, spawn_supervised,
+    Control, FAILED_PASSES, Handle, Interrupt, Jitter, Signal, Status, backoff_delay, discard,
+    halts, interrupted, race, spawn_supervised,
 };
 use crate::api::{Event, OlderScope, OlderState, SentCopyProblem, SyncStatus};
 use crate::imap::Progress;
@@ -498,6 +498,15 @@ impl<C: Connect> Passes<C> {
         self.next_pass = Instant::now() + wait;
     }
 
+    /// A pass that ends early changes no status, until that is how every one of them ends.
+    fn keeps_failing(&self, failure: LoginFailure) {
+        if self.failures >= FAILED_PASSES {
+            let status = SyncStatus::Offline(failure);
+            self.status.set(status);
+            self.set_incoming(status);
+        }
+    }
+
     /// The server can't open the maildrop now: the status stays, and the login waits.
     fn busy(&mut self, busy: Busy) {
         tracing::info!(account = self.account.0, ?busy, "the POP3 maildrop is busy");
@@ -584,13 +593,17 @@ impl<C: Connect> Passes<C> {
             Err(Failed::Server(error)) if error.is_connection() => {
                 tracing::info!(account = self.account.0, %error, "the POP3 connection was lost");
                 self.retry_later(true, None);
+                self.keeps_failing(error.failure());
             }
             Err(Failed::Server(Pop3Error::Busy(busy))) => self.busy(busy),
             Err(Failed::Server(error)) => {
                 tracing::warn!(account = self.account.0, %error, "a POP3 pass failed");
                 self.failed(LoginFailure::Other);
             }
-            Err(Failed::Store) => self.retry_later(false, None),
+            Err(Failed::Store) => {
+                self.retry_later(false, None);
+                self.keeps_failing(LoginFailure::Other);
+            }
         }
         Ok(())
     }

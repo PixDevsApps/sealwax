@@ -1,7 +1,8 @@
 //! The one-time backfill of List-Unsubscribe (schema v13, ADR-023): a folder whose mail was
 //! stored before the header FETCH asked for it gets the two header fields for every stored
 //! message, a batch of UIDs per FETCH, after its pass. A reply that can't be read ends the
-//! backfill for the folder rather than failing every later pass.
+//! backfill for the folder rather than failing every later pass, and a batch the server answers
+//! NO for keeps what came.
 
 use super::view::{self, View};
 use crate::imap::connection::Connection;
@@ -32,7 +33,7 @@ pub(super) async fn unsubscribe(
         let mut fetched = Vec::new();
         let set = raw::uid_set(&uids);
         match view::fetch_into(conn, &set, ITEMS, &|_| true, view, &mut fetched).await {
-            Ok(()) => {}
+            Ok(()) | Err(ImapError::No(_)) => {}
             Err(ImapError::Unreadable(_)) => {
                 tracing::warn!(%folder, "List-Unsubscribe couldn't be read; the folder's backfill ends");
                 break;

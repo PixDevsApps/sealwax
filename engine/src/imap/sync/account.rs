@@ -18,7 +18,9 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 /// One account pass. `progress` follows the batches of first syncs. A folder that vanished
-/// between LIST and its pass (the server's NO) is skipped; the next pass removes it.
+/// between LIST and its pass (the server's NO) is skipped; the next pass removes it. So is one
+/// whose pass fails with the connection whole; a connection that broke ends the pass, and the
+/// folder it keeps breaking in sits out some of the next ones ([`super::Failing`]).
 pub async fn sync_account(
     conn: &mut Connection,
     store: &Store,
@@ -37,6 +39,7 @@ pub async fn sync_account(
         .map(|folder| folders::spec(account, folder))
         .collect();
     let replaced = store.replace_folders(account, specs).recv().await?;
+    options.failing.retain(&replaced.ids);
     let mut report = SyncReport::default();
     report.stats.folders_removed = replaced.removed_folders;
     report.orphaned_blobs = replaced.orphaned_blobs;
@@ -57,6 +60,9 @@ pub async fn sync_account(
                 unchanged(state, &status, options.unreadable.skipped(id).len())
             }) {
                 report.stats.status_skips += 1;
+                options.failing.passed(id);
+            } else if !options.failing.due(id) {
+                report.stats.skipped_failing += 1;
             } else {
                 match sync_folder(conn, store, id, options, locks, |p| progress(id, p)).await {
                     Ok(done) => {
@@ -64,6 +70,14 @@ pub async fn sync_account(
                         passed = true;
                     }
                     Err(SyncError::Imap(ImapError::No(_))) => report.stats.skipped_missing += 1,
+                    Err(SyncError::Imap(error)) if !error.is_connection() => {
+                        tracing::warn!(folder = %id, %error, "a folder's pass failed");
+                        report.stats.skipped_failing += 1;
+                    }
+                    Err(error @ SyncError::Parse) => {
+                        tracing::warn!(folder = %id, %error, "a folder's pass failed");
+                        report.stats.skipped_failing += 1;
+                    }
                     Err(error) => return Err(error),
                 }
             }
