@@ -30,6 +30,7 @@ type Sender<T> = async_channel::Sender<Result<T, StoreError>>;
 pub(crate) enum ComposeJob {
     Save {
         save: Box<SaveDraft>,
+        at: Option<u64>,
         reply: Sender<DraftSaved>,
     },
     SetOpen {
@@ -39,6 +40,7 @@ pub(crate) enum ComposeJob {
     },
     Discard {
         id: DraftId,
+        at: Option<u64>,
         reply: Sender<Discarded>,
     },
     Queue {
@@ -169,6 +171,19 @@ struct DraftRow {
     copy: Option<ServerCopy>,
     /// An upload under way: its folder, UIDVALIDITY and mark.
     upload: Option<(FolderId, u32, u32)>,
+}
+
+/// Whether nobody else has touched `draft` since revision `at`: it has that revision, no window
+/// has it open and it isn't in the outbox. Always, for a caller that doesn't ask.
+fn left_as(tx: &Connection, draft: &DraftRow, at: Option<u64>) -> rusqlite::Result<bool> {
+    let Some(at) = at else {
+        return Ok(true);
+    };
+    if draft.revision != at || draft.state.is_some() {
+        return Ok(false);
+    }
+    tx.prepare_cached("SELECT open = 0 FROM drafts WHERE id = ?1")?
+        .query_row([draft.id.0], |row| row.get(0))
 }
 
 fn draft_row(tx: &Connection, id: DraftId) -> rusqlite::Result<Option<DraftRow>> {
@@ -598,14 +613,14 @@ impl State {
 impl Writer {
     pub(crate) fn compose_job(&mut self, job: ComposeJob) {
         match job {
-            ComposeJob::Save { save, reply } => {
-                let _ = reply.try_send(self.save_draft(&save));
+            ComposeJob::Save { save, at, reply } => {
+                let _ = reply.try_send(self.save_draft(&save, at));
             }
             ComposeJob::SetOpen { id, open, reply } => {
                 let _ = reply.try_send(self.set_draft_open(id, open));
             }
-            ComposeJob::Discard { id, reply } => {
-                let _ = reply.try_send(self.discard_draft(id));
+            ComposeJob::Discard { id, at, reply } => {
+                let _ = reply.try_send(self.discard_draft(id, at));
             }
             ComposeJob::Queue {
                 id,
@@ -748,7 +763,7 @@ impl Writer {
         self.state.outbox.clear();
     }
 
-    fn save_draft(&mut self, save: &SaveDraft) -> Result<DraftSaved, StoreError> {
+    fn save_draft(&mut self, save: &SaveDraft, at: Option<u64>) -> Result<DraftSaved, StoreError> {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -768,6 +783,9 @@ impl Writer {
                 let Some(old) = draft_row(&tx, id)? else {
                     return Ok(DraftSaved::Gone);
                 };
+                if !left_as(&tx, &old, at)? {
+                    return Ok(DraftSaved::Changed);
+                }
                 if let Some(state) = old.state {
                     return Ok(DraftSaved::NotEditable { id, state });
                 }
@@ -896,7 +914,7 @@ impl Writer {
         Ok(())
     }
 
-    fn discard_draft(&mut self, id: DraftId) -> Result<Discarded, StoreError> {
+    fn discard_draft(&mut self, id: DraftId, at: Option<u64>) -> Result<Discarded, StoreError> {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -906,6 +924,15 @@ impl Writer {
                 ..Discarded::default()
             });
         };
+        if !left_as(&tx, &draft, at)? {
+            return Ok(Discarded {
+                version: StoreVersion(self.state.version),
+                found: true,
+                changed: true,
+                account: Some(draft.account),
+                ..Discarded::default()
+            });
+        }
         if let Some(state) = draft.state.filter(|state| *state != SendState::Queued) {
             return Ok(Discarded {
                 version: StoreVersion(self.state.version),
@@ -933,6 +960,7 @@ impl Writer {
             version,
             found: true,
             refused: None,
+            changed: false,
             account: Some(draft.account),
             server_copy,
             orphaned_blobs,

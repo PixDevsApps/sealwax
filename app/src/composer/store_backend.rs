@@ -10,7 +10,7 @@
 //! and deleting blobs run on worker threads (`gio::spawn_blocking`). Nothing here logs mail.
 
 use super::ComposeRequest;
-use super::backend::{Backend, Local, Prepared, Refusal, Sender, Suggestion};
+use super::backend::{Backend, Kept, Local, Prepared, Refusal, Sender, Suggestion};
 use super::editor::InlineImage;
 use crate::application::AppState;
 use crate::engine_link::EngineLink;
@@ -742,6 +742,48 @@ pub(crate) fn same_domain(id: &str, sender: &str) -> bool {
     }
 }
 
+impl StoreBackend {
+    fn discard_at(&self, id: DraftId, at: Option<u64>) -> Local<Result<(), String>> {
+        let state = self.state.upgrade();
+        let store = state
+            .as_ref()
+            .and_then(|state| state.mailbox().shared_store());
+        let blobs = state.as_ref().and_then(|state| state.mailbox().blobs());
+        let engine = state.as_ref().map(|state| state.engine());
+        Box::pin(async move {
+            let store = store.ok_or("the mail store isn't open")?;
+            let discarded = match at {
+                Some(at) => store.discard_draft_at(id, at),
+                None => store.discard_draft(id),
+            };
+            let discarded = discarded
+                .recv()
+                .await
+                .map_err(|_| "the store failed".to_owned())?;
+            if discarded.refused.is_some() {
+                return Err("it is being sent".to_owned());
+            }
+            if let Some(blobs) = blobs
+                && !discarded.orphaned_blobs.is_empty()
+            {
+                let orphaned = discarded.orphaned_blobs.clone();
+                let _ = gio::spawn_blocking(move || {
+                    for key in &orphaned {
+                        let _ = blobs.remove(key);
+                    }
+                })
+                .await;
+            }
+            if discarded.server_copy
+                && let (Some(account), Some(engine)) = (discarded.account, engine)
+            {
+                let _ = engine.send(Command::DraftsChanged { account });
+            }
+            Ok(())
+        })
+    }
+}
+
 impl Backend for StoreBackend {
     fn prepare(&self, request: ComposeRequest) -> Local<Result<Prepared, String>> {
         let settings = self
@@ -791,7 +833,7 @@ impl Backend for StoreBackend {
                     Ok(())
                 }
                 DraftSaved::NotEditable { .. } => Err(tr!("composer-save-being-sent")),
-                DraftSaved::Gone => Err(tr!("composer-save-gone")),
+                DraftSaved::Gone | DraftSaved::Changed => Err(tr!("composer-save-gone")),
             }
         })
     }
@@ -814,40 +856,44 @@ impl Backend for StoreBackend {
     }
 
     fn discard(&self, id: DraftId) -> Local<Result<(), String>> {
-        let state = self.state.upgrade();
-        let store = state
-            .as_ref()
+        self.discard_at(id, None)
+    }
+
+    fn keep_quick(&self, id: DraftId, at: Option<u64>, draft: Draft) -> Local<Kept> {
+        let account = draft.account;
+        let engine = self.engine();
+        let store = self
+            .state
+            .upgrade()
             .and_then(|state| state.mailbox().shared_store());
-        let blobs = state.as_ref().and_then(|state| state.mailbox().blobs());
-        let engine = state.as_ref().map(|state| state.engine());
         Box::pin(async move {
-            let store = store.ok_or("the mail store isn't open")?;
-            let discarded = store
-                .discard_draft(id)
+            let store = store.ok_or_else(|| tr!("composer-save-store-closed"))?;
+            let save = SaveDraft {
+                id: Some(id),
+                draft,
+                open: false,
+                now: now_ms(),
+            };
+            let saved = match at {
+                Some(at) => store.save_draft_at(save, at),
+                None => store.save_draft(save),
+            };
+            let saved = saved
                 .recv()
                 .await
-                .map_err(|_| "the store failed".to_owned())?;
-            if discarded.refused.is_some() {
-                return Err("it is being sent".to_owned());
-            }
-            if let Some(blobs) = blobs
-                && !discarded.orphaned_blobs.is_empty()
-            {
-                let orphaned = discarded.orphaned_blobs.clone();
-                let _ = gio::spawn_blocking(move || {
-                    for key in &orphaned {
-                        let _ = blobs.remove(key);
-                    }
-                })
-                .await;
-            }
-            if discarded.server_copy
-                && let (Some(account), Some(engine)) = (discarded.account, engine)
-            {
+                .map_err(|_| tr!("composer-save-store-failed"))?;
+            let DraftSaved::Saved { revision, .. } = saved else {
+                return Ok(None);
+            };
+            if let Some(engine) = engine {
                 let _ = engine.send(Command::DraftsChanged { account });
             }
-            Ok(())
+            Ok(Some(revision))
         })
+    }
+
+    fn drop_quick(&self, id: DraftId, at: u64) -> Local<Result<(), String>> {
+        self.discard_at(id, Some(at))
     }
 
     fn send(&self, id: DraftId, draft: Draft) -> Local<Result<(), Refusal>> {

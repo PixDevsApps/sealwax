@@ -3,7 +3,7 @@
 //! Sealwax has only the store's backend.
 
 use super::ComposeRequest;
-use super::backend::{Backend, Local, Prepared, Refusal, Sender, Suggestion, id_domain};
+use super::backend::{Backend, Kept, Local, Prepared, Refusal, Sender, Suggestion, id_domain};
 use super::recipients;
 use crate::application::AppState;
 use sealwax_domain::compose::{Draft, DraftSource, ReplyKind};
@@ -275,6 +275,16 @@ impl Backend for StandIn {
         self.drafts.borrow_mut().remove(&id);
         self.discarded.borrow_mut().push(id);
         Box::pin(async { Ok(()) })
+    }
+
+    fn keep_quick(&self, id: DraftId, _at: Option<u64>, draft: Draft) -> Local<Kept> {
+        let saved = self.save(id, draft);
+        self.close(id);
+        Box::pin(async { saved.await.map(|()| Some(0)) })
+    }
+
+    fn drop_quick(&self, id: DraftId, _at: u64) -> Local<Result<(), String>> {
+        self.discard(id)
     }
 
     fn send(&self, id: DraftId, draft: Draft) -> Local<Result<(), Refusal>> {

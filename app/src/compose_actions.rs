@@ -94,6 +94,8 @@ pub(crate) fn connect_reader(reader: &Reader, window: &Window) {
         app: app.downgrade(),
         kept: RefCell::new(HashMap::new()),
     });
+    #[cfg(feature = "test-hooks")]
+    KEEPER.with(|kept| kept.replace(Some(keeper.clone())));
     let saver = keeper.clone();
     reader.connect_quick_text(move |message, text| saver.changed(message, text));
     reader.set_quick_finder(move |message| keeper.find(message));
@@ -347,13 +349,28 @@ pub(crate) const QUICK_SAVE_AT_MOST: Duration = Duration::from_secs(5);
 /// One message's quick reply as a draft.
 #[derive(Default)]
 struct Kept {
-    /// The draft as it was last saved; `None` until the first save.
-    draft: Option<(DraftId, Draft)>,
+    /// The draft as it was last saved, with its revision; `None` until the first save.
+    draft: Option<(DraftId, u64, Draft)>,
     text: String,
     saved: String,
     timer: Option<glib::SourceId>,
     first_unsaved: Option<Instant>,
     busy: bool,
+}
+
+#[cfg(feature = "test-hooks")]
+thread_local! {
+    static KEEPER: RefCell<Option<Rc<QuickDrafts>>> = const { RefCell::new(None) };
+}
+
+/// The quick reply to `message` holds `text` now, as when it is typed (`selftest`).
+#[cfg(feature = "test-hooks")]
+pub(crate) fn quick_text(message: MessageId, text: &str) {
+    KEEPER.with(|keeper| {
+        if let Some(keeper) = &*keeper.borrow() {
+            keeper.changed(message, text);
+        }
+    });
 }
 
 /// Keeps every quick reply's text as a draft through the composer's backend: prepared once as
@@ -446,7 +463,7 @@ impl QuickDrafts {
             let mut kept = keeper.kept.borrow_mut();
             let entry = kept.entry(message).or_default();
             if entry.draft.is_none() && entry.text.is_empty() {
-                entry.draft = Some((stored.id, stored.draft));
+                entry.draft = Some((stored.id, stored.revision, stored.draft));
                 entry.text = text.clone();
                 entry.saved = text.clone();
             }
@@ -455,42 +472,45 @@ impl QuickDrafts {
     }
 }
 
-/// Saves `text` as the quick reply's draft for `message`; empty, discards it. The draft after
-/// it, or `Err` when the backend refused (the text stays in memory and is saved again on the
-/// next change).
+/// Saves `text` as the quick reply's draft for `message`; empty, discards it. A draft that was
+/// opened in a composer, sent or discarded since is left as it is, and the text goes into a new
+/// one. The draft after it, or `Err` when the backend refused (the text stays in memory and is
+/// saved again on the next change).
 async fn keep(
     app: &SealwaxApplication,
     message: MessageId,
     text: &str,
-    draft: Option<(DraftId, Draft)>,
-) -> Result<Option<(DraftId, Draft)>, ()> {
+    draft: Option<(DraftId, u64, Draft)>,
+) -> Result<Option<(DraftId, u64, Draft)>, ()> {
     let backend = composer::backend(app);
     if text.trim().is_empty() {
-        if let Some((id, _)) = draft {
-            backend.discard(id).await.map_err(|_| ())?;
+        if let Some((id, at, _)) = draft {
+            backend.drop_quick(id, at).await.map_err(|_| ())?;
         }
         return Ok(None);
     }
-    let (id, mut body) = match draft {
-        Some(draft) => draft,
-        None => {
-            let request = ComposeRequest::QuickReply {
-                message,
-                text: String::new(),
-                kind: reply_kind(&app.state()),
-            };
-            let prepared = backend.prepare(request).await.map_err(|_| {
-                tracing::warn!(id = message.0, "the quick reply's draft couldn't be made");
-            })?;
-            (prepared.id, prepared.draft)
+    let html = sealwax_domain::compose::text::to_html(text);
+    let failed = |_| tracing::warn!(id = message.0, "the quick reply's draft couldn't be saved");
+    if let Some((id, at, mut body)) = draft {
+        body.html.clone_from(&html);
+        let kept = backend.keep_quick(id, Some(at), body.clone()).await;
+        if let Some(revision) = kept.map_err(failed)? {
+            return Ok(Some((id, revision, body)));
         }
+    }
+    let request = ComposeRequest::QuickReply {
+        message,
+        text: String::new(),
+        kind: reply_kind(&app.state()),
     };
-    body.html = sealwax_domain::compose::text::to_html(text);
-    backend.save(id, body.clone()).await.map_err(|_| {
-        tracing::warn!(id = message.0, "the quick reply's draft couldn't be saved");
+    let prepared = backend.prepare(request).await.map_err(|_| {
+        tracing::warn!(id = message.0, "the quick reply's draft couldn't be made");
     })?;
-    backend.close(id);
-    Ok(Some((id, body)))
+    let mut body = prepared.draft;
+    body.html = html;
+    let kept = backend.keep_quick(prepared.id, None, body.clone()).await;
+    let revision = kept.map_err(failed)?.ok_or(())?;
+    Ok(Some((prepared.id, revision, body)))
 }
 
 /// The plain text of a body that is nothing but the editor's lines (`compose::text::to_html`'s

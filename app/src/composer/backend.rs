@@ -80,6 +80,9 @@ pub(crate) struct Suggestion {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Refusal(pub String);
 
+/// What became of a quick reply's draft: [`Backend::keep_quick`].
+pub(crate) type Kept = Result<Option<u64>, String>;
+
 pub(crate) trait Backend {
     /// The draft for `request`, with who it can be sent as.
     fn prepare(&self, request: ComposeRequest) -> Local<Result<Prepared, String>>;
@@ -89,6 +92,13 @@ pub(crate) trait Backend {
     fn close(&self, id: DraftId);
     /// The user discarded the draft.
     fn discard(&self, id: DraftId) -> Local<Result<(), String>>;
+    /// Keeps a quick reply's text as the draft `id`, closed. `at` is the revision the quick
+    /// reply saved last (`None` for a draft just prepared). The new revision, or `None` when
+    /// the draft isn't the quick reply's any more (opened, sent or discarded since): nothing
+    /// was saved.
+    fn keep_quick(&self, id: DraftId, at: Option<u64>, draft: Draft) -> Local<Kept>;
+    /// Discards a quick reply's draft, unless it isn't the quick reply's any more.
+    fn drop_quick(&self, id: DraftId, at: u64) -> Local<Result<(), String>>;
     /// Queues the draft for sending (phase B: the outbox, with the undo window).
     fn send(&self, id: DraftId, draft: Draft) -> Local<Result<(), Refusal>>;
     /// Addresses matching `query`, best first.

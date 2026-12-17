@@ -55,6 +55,9 @@ pub enum DraftSaved {
     NotEditable { id: DraftId, state: SendState },
     /// No draft with that id: discarded, or sent.
     Gone,
+    /// [`Store::save_draft_at`]: saved, opened or queued by something else since. Nothing was
+    /// saved.
+    Changed,
 }
 
 /// Where a draft stands in the outbox.
@@ -116,6 +119,9 @@ pub struct Discarded {
     pub found: bool,
     /// It is being sent or was sent: nothing changed.
     pub refused: Option<SendState>,
+    /// [`Store::discard_draft_at`]: saved, opened or queued by something else since. Nothing
+    /// changed.
+    pub changed: bool,
     /// Its account. When `server_copy`, the app sends `Command::DraftsChanged` for it.
     pub account: Option<AccountId>,
     /// Its Drafts-folder copy is queued for deletion on the server.
@@ -432,6 +438,20 @@ impl Store {
         self.write(|reply| {
             WriteJob::Compose(ComposeJob::Save {
                 save: Box::new(save),
+                at: None,
+                reply,
+            })
+        })
+    }
+
+    /// As [`Store::save_draft`], for a writer that isn't the draft's composer (the quick reply):
+    /// only while the draft is as `revision` left it, with no window open on it and not in the
+    /// outbox; [`DraftSaved::Changed`] otherwise.
+    pub fn save_draft_at(&self, save: SaveDraft, revision: u64) -> Reply<DraftSaved> {
+        self.write(|reply| {
+            WriteJob::Compose(ComposeJob::Save {
+                save: Box::new(save),
+                at: Some(revision),
                 reply,
             })
         })
@@ -457,7 +477,25 @@ impl Store {
     /// for deletion and the reply lists the blobs nothing references any more. A draft being
     /// sent, uncertain or sent is refused.
     pub fn discard_draft(&self, id: DraftId) -> Reply<Discarded> {
-        self.write(|reply| WriteJob::Compose(ComposeJob::Discard { id, reply }))
+        self.write(|reply| {
+            WriteJob::Compose(ComposeJob::Discard {
+                id,
+                at: None,
+                reply,
+            })
+        })
+    }
+
+    /// As [`Store::discard_draft`], under [`Store::save_draft_at`]'s conditions:
+    /// [`Discarded::changed`] otherwise.
+    pub fn discard_draft_at(&self, id: DraftId, revision: u64) -> Reply<Discarded> {
+        self.write(|reply| {
+            WriteJob::Compose(ComposeJob::Discard {
+                id,
+                at: Some(revision),
+                reply,
+            })
+        })
     }
 
     /// The local draft whose Drafts-folder copy `message` is (same account, same Message-ID,

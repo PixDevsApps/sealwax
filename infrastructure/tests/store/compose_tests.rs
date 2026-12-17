@@ -1404,3 +1404,62 @@ fn the_id_of_a_row_that_is_gone_is_not_given_again() {
     let kept = store.draft(two).recv_blocking().unwrap().unwrap();
     assert_eq!(kept.draft.subject, "Draft 2");
 }
+
+#[test]
+fn a_draft_that_changed_since_isnt_saved_over_or_discarded() {
+    let cx = server();
+    let store = &cx.store;
+    let account = cx.account;
+    let text = |html: &str| Draft {
+        html: html.into(),
+        ..draft(account, 1)
+    };
+    let at = |id, html: &str, revision| {
+        let save = SaveDraft {
+            id: Some(id),
+            draft: text(html),
+            open: false,
+            now: NOW,
+        };
+        store.save_draft_at(save, revision).recv_blocking().unwrap()
+    };
+    let html = |id| {
+        let stored = store.draft(id).recv_blocking().unwrap().unwrap();
+        stored.draft.html
+    };
+    let discard = |id, revision| {
+        let discarded = store.discard_draft_at(id, revision);
+        discarded.recv_blocking().unwrap()
+    };
+    let id = save(store, None, text("quick"), false);
+    assert_eq!(
+        at(id, "quick two", 1),
+        DraftSaved::Saved { id, revision: 2 }
+    );
+
+    // Open in a composer, then saved there.
+    store.set_draft_open(id, true).recv_blocking().unwrap();
+    assert_eq!(at(id, "stale", 2), DraftSaved::Changed);
+    assert!(discard(id, 2).changed);
+    save(store, Some(id), text("from the card"), true);
+    store.set_draft_open(id, false).recv_blocking().unwrap();
+    assert_eq!(at(id, "stale", 2), DraftSaved::Changed);
+    assert!(discard(id, 2).changed);
+    assert_eq!(html(id), "from the card");
+
+    // Waiting in the outbox: Undo send still finds it.
+    store.queue_send(id, NOW + 8_000).recv_blocking().unwrap();
+    assert_eq!(at(id, "stale", 3), DraftSaved::Changed);
+    assert!(discard(id, 3).changed);
+    assert!(matches!(
+        store.undo_send(id).recv_blocking().unwrap(),
+        SendUndone::Undone { .. }
+    ));
+
+    // As it was left: discarded.
+    store.set_draft_open(id, false).recv_blocking().unwrap();
+    let discarded = discard(id, 3);
+    assert!(discarded.found && !discarded.changed);
+    assert!(store.draft(id).recv_blocking().unwrap().is_none());
+    assert_eq!(at(id, "stale", 3), DraftSaved::Gone);
+}

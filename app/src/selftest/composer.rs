@@ -44,6 +44,8 @@
 //! | `composer-close` | Closes the card as its Close button does |
 //! | `composer-hold-read MS\|fail\|off` | Reading the body takes MS more, fails, or works again |
 //! | `composer-insert-behind TEXT` | Inserts TEXT once the page is free, without waiting for it |
+//! | `composer-quick-text NAME TEXT` | The quick reply to the stored message NAME holds TEXT |
+//! | `composer-quick-draft NAME` | The newest closed reply to NAME is the draft `last` |
 //! | `composer-crash` | Ends the page's web process, as a crash would |
 //! | `composer-store-copy` | Stores the newest composer's draft as a message in the first account's Drafts folder, as its upload would, under the name `copy` |
 //! | `composer-save-all` | Saves every open draft as Quit does |
@@ -153,6 +155,8 @@ pub(super) const COMMANDS: &[(&str, usize, usize)] = &[
     ("composer-close", 0, 0),
     ("composer-hold-read", 1, 1),
     ("composer-insert-behind", 1, 1),
+    ("composer-quick-text", 2, 2),
+    ("composer-quick-draft", 1, 1),
     ("composer-crash", 0, 0),
     ("composer-store-copy", 0, 0),
     ("composer-save-all", 0, 0),
@@ -615,6 +619,17 @@ pub(super) async fn step(harness: &Harness, command: &str, args: &[String]) -> S
             composer()?
                 .editor()
                 .eval_detached(&format!("sealwaxComposer.insertText({})", literal(arg(0))));
+            Ok(())
+        }
+        "composer-quick-text" => {
+            crate::compose_actions::quick_text(message_named(arg(0))?, arg(1));
+            Ok(())
+        }
+        "composer-quick-draft" => {
+            let store = harness.state.mailbox().shared_store().ok_or("no store")?;
+            let found = store.reply_draft(message_named(arg(0))?).recv().await;
+            let found = found.map_err(|error| error.to_string())?;
+            LAST_ID.with(|last| last.set(found.map(|draft| draft.id)));
             Ok(())
         }
         "composer-crash" => {

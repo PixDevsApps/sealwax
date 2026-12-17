@@ -94,6 +94,29 @@ assert-composer html-has "<blockquote type=\"cite\""
 composer-close
 wait-until assert-composer count 0
 
+# The quick reply's draft, opened in a card and written on there: what the quick reply's box
+# gets afterwards goes into a draft of its own, and emptying the box leaves the card's alone.
+composer-quick-text plans "Quick words"
+sleep 2600
+composer-quick-draft plans
+assert-composer db last html "Quick words"
+composer-open draft last
+composer-wait
+composer-focus body
+composer-insert "From the card. "
+wait-until assert-composer db current html "From the card."
+composer-quick-text plans "Quick words and more"
+sleep 2600
+assert-composer db current html "From the card."
+composer-quick-draft plans
+assert-composer db last html "Quick words and more"
+composer-quick-text plans ""
+sleep 2600
+assert-composer db-gone last
+assert-composer db current html "From the card."
+composer-close
+wait-until assert-composer count 0
+
 # A forward: the original's attachment in the footer, its inline image kept.
 composer-open forward plans
 composer-wait
