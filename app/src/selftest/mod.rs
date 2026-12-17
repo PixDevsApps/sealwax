@@ -20,6 +20,7 @@ mod notify;
 mod outbox;
 mod perf;
 mod pgp;
+mod plain;
 mod probe;
 mod processes;
 mod reader;
@@ -494,6 +495,7 @@ impl Harness {
             command if backup::handles(command) => backup::step(command, args).await,
             command if restore::handles(command) => restore::step(self, command, args).await,
             command if bodies::handles(command) => bodies::step(self, command, args).await,
+            command if plain::handles(command) => plain::step(self, command, args).await,
             command if setup::handles(command) => setup::step(self, command, args).await,
             command if triage::handles(command) => triage::step(self, command, args).await,
             command if files::handles(command) => files::step(self, command, args).await,
@@ -877,6 +879,7 @@ impl Harness {
             assertion if backup::handles(assertion) => backup::step(assertion, args).await,
             assertion if restore::handles(assertion) => restore::step(self, assertion, args).await,
             assertion if bodies::handles(assertion) => bodies::step(self, assertion, args).await,
+            assertion if plain::handles(assertion) => plain::step(self, assertion, args).await,
             assertion if setup::checks(assertion) => setup::check(self, assertion, args),
             assertion if triage::handles(assertion) => triage::step(self, assertion, args).await,
             assertion if files::handles(assertion) => files::step(self, assertion, args).await,

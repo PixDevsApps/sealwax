@@ -1,0 +1,77 @@
+# Plain text with very long lines, and with very many quoted lines and links, in the app's own
+# reader and in Show Original: the window keeps answering while the text is laid out, and what is
+# copied is the message's own text, without the breaks the view puts in a long line. The limits
+# are far above what this takes, for a debug build on a busy machine. Every message is fictional.
+# Run: tools/headless.sh 34 target/debug/sealwax-selftest --self-test tests/selftest/reader-long-lines.sealwax-test
+
+desktop tiling
+resize 1440 900
+triage-mark-read-on-open false
+mail-account Long
+files-add long-token long-brackets long-link long-paragraph long-quotes long-links plain
+assert-list-count 7
+
+plain-watch
+files-show long-token
+wait-until assert-body plain
+assert-body-text "and it ends here."
+sleep 500
+assert-plain stall-below 2000
+assert-plain copies long-token
+screenshot $DIR/../../.local/selftest/reader-long-token.png
+
+plain-watch
+files-show long-brackets
+wait-until assert-body plain
+sleep 500
+assert-plain stall-below 2000
+assert-plain copies long-brackets
+screenshot $DIR/../../.local/selftest/reader-long-brackets.png
+
+# The brackets after a link aren't part of it.
+plain-watch
+files-show long-link
+wait-until assert-body plain
+sleep 500
+assert-plain stall-below 2000
+assert-plain links 1
+assert-plain copies long-link
+
+plain-watch
+files-show long-paragraph
+wait-until assert-body plain
+sleep 500
+assert-plain stall-below 2000
+assert-plain copies long-paragraph
+screenshot $DIR/../../.local/selftest/reader-long-paragraph.png
+
+plain-watch
+files-show long-quotes
+wait-until assert-body plain
+sleep 500
+assert-plain stall-below 2000
+assert-plain copies long-quotes
+
+plain-watch
+files-show long-links
+wait-until assert-body plain
+sleep 500
+assert-plain stall-below 2000
+assert-plain links 65536
+assert-plain copies long-links
+
+# An ordinary message is copied as it is too.
+files-show plain
+wait-until assert-body plain
+assert-plain copies plain
+
+# The source in Show Original.
+files-show long-brackets
+plain-watch
+action win.show-original
+wait-until assert-files original open true
+wait-until assert-files original contains Closing
+sleep 500
+assert-plain stall-below 2000
+assert-plain original-copies long-brackets
+screenshot $DIR/../../.local/selftest/reader-long-original.png

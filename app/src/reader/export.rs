@@ -401,7 +401,6 @@ fn original_widgets() -> OriginalDialog {
         .editable(false)
         .cursor_visible(false)
         .monospace(true)
-        .wrap_mode(gtk::WrapMode::WordChar)
         .left_margin(12)
         .right_margin(12)
         .top_margin(10)
@@ -507,7 +506,7 @@ async fn fill_original(
     let shown = gio::spawn_blocking(move || source_text(&head))
         .await
         .unwrap_or_default();
-    open.text.buffer().set_text(&shown);
+    super::plain::fill(&open.text, &shown);
     if total > ORIGINAL_SHOWN {
         open.notice.set_text(&tr!(
             "export-original-cut",

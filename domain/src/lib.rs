@@ -22,6 +22,7 @@ pub mod html_depth;
 pub mod html_scan;
 pub mod language;
 pub mod links;
+pub mod long_lines;
 pub mod mailto;
 pub mod message;
 pub mod model;

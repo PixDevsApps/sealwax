@@ -144,7 +144,7 @@ pub(super) fn added_id(name: &str) -> Result<MessageId, String> {
         .ok_or_else(|| format!("files-add {name} first"))
 }
 
-fn added_raw(name: &str) -> Result<Vec<u8>, String> {
+pub(super) fn added_raw(name: &str) -> Result<Vec<u8>, String> {
     ADDED
         .with(|added| {
             added

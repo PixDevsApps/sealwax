@@ -3,36 +3,94 @@
 //! mailto and bare addresses, never `javascript:`, `file:`, `data:` or relative targets), show
 //! their target in the reader's status strip on hover, and open through the reader's vetted
 //! opener. Quoted lines are muted, and when the page asks, the trailing quoted history
-//! collapses behind a "…" toggle (`sealwax_domain::quotes`).
+//! collapses behind a "…" toggle (`sealwax_domain::quotes`). A very long line is laid out in
+//! pieces (`sealwax_domain::long_lines`), whose breaks aren't copied with the text.
 
 use super::links::Links;
 use super::view::{Hover, Link};
 use crate::theme::{ListenerId, ThemeController};
 use gtk4 as gtk;
 use gtk4::prelude::*;
+use gtk4::subclass::prelude::*;
 use gtk4::{gdk, glib};
 use sealwax_ui_model::theme::{Rgb, Theme};
-use sealwax_domain::{links, quotes};
+use sealwax_domain::{links, long_lines, quotes};
 use std::cell::Cell;
 use std::rc::Rc;
 
-/// Names the tag of each link: the prefix, then the link's target.
-const LINK_TAG: &str = "sw-link ";
+const LINK_TAG: &str = "sw-link";
 const QUOTED_TAG: &str = "sw-quoted";
 const HIDDEN_TAG: &str = "sw-quote-hidden";
+const BREAK_TAG: &str = "sw-break";
+const UNBROKEN_TAG: &str = "sw-unbroken";
+
+/// A link in a [`Text`]: the chars it stands at, and where it leads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Placed {
+    start: i32,
+    end: i32,
+    target: String,
+}
+
+mod imp {
+    use super::{Placed, gtk};
+    use gtk4::glib;
+    use gtk4::subclass::prelude::*;
+    use std::cell::RefCell;
+
+    #[derive(Default)]
+    pub struct Text {
+        pub(super) links: RefCell<Vec<Placed>>,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for Text {
+        const NAME: &'static str = "SealwaxPlainText";
+        type Type = super::Text;
+        type ParentType = gtk::TextBuffer;
+    }
+
+    impl ObjectImpl for Text {}
+    impl TextBufferImpl for Text {}
+}
+
+glib::wrapper! {
+    /// A body's text with its links, in order. One tag marks them all: GTK takes longer for
+    /// every tag a buffer already has, and a text may have very many links.
+    pub struct Text(ObjectSubclass<imp::Text>) @extends gtk::TextBuffer;
+}
+
+impl Text {
+    /// `view`'s text, where [`plain_view`] made it.
+    fn of(view: &gtk::TextView) -> Option<Text> {
+        view.buffer().downcast().ok()
+    }
+
+    /// The link that holds the char at `offset`.
+    fn link_at(&self, offset: i32) -> Option<Placed> {
+        let links = self.imp().links.borrow();
+        let after = links.partition_point(|link| link.end <= offset);
+        links.get(after).filter(|link| link.start <= offset).cloned()
+    }
+}
 
 /// A plain-text body in the reading font, selectable, wrapped, with no WebView.
 pub(super) fn plain_text(text: &str) -> gtk::TextView {
+    plain_view(text.trim_end()).0
+}
+
+/// [`plain_text`]'s view of `text`, with the places of its bytes in the view.
+fn plain_view(text: &str) -> (gtk::TextView, Places<'_>) {
     let view = gtk::TextView::builder()
+        .buffer(&glib::Object::new::<Text>())
         .editable(false)
         .cursor_visible(false)
         .accepts_tab(false)
-        .wrap_mode(gtk::WrapMode::WordChar)
         .css_classes(["sw-reading", "sw-reader-plain"])
         .build();
     view.set_widget_name("reader-plain");
     view.update_property(&[gtk::accessible::Property::Label(&tr!("reader-text-label"))]);
-    view.buffer().set_text(text.trim_end());
+    let places = fill(&view, text);
     // GTK 4.22 leaves a text view that holds a single line at no height until something
     // resizes it, so a one-paragraph message showed no text (M1 gate previews). A resize once
     // it is on screen, after its first validation, gives it its height.
@@ -43,7 +101,158 @@ pub(super) fn plain_text(text: &str) -> gtk::TextView {
             move || view.queue_resize()
         ));
     });
-    view
+    (view, places)
+}
+
+/// Puts `text` in `view`, wrapped, with its long lines in pieces.
+pub(super) fn fill<'a>(view: &gtk::TextView, text: &'a str) -> Places<'a> {
+    let buffer = view.buffer();
+    let layout = long_lines::layout(text);
+    let mut shown = String::with_capacity(text.len() + layout.breaks.len());
+    let mut from = 0;
+    for &at in &layout.breaks {
+        shown.push_str(&text[from..at]);
+        shown.push('\n');
+        from = at;
+    }
+    shown.push_str(&text[from..]);
+    buffer.set_text(&shown);
+    let places = Places {
+        text,
+        breaks: layout.breaks,
+    };
+    // GTK copies, drags and reads out only the text that isn't invisible.
+    tag_ranges(
+        &buffer,
+        BREAK_TAG,
+        &[("invisible", &true)],
+        places.breaks().map(|at| (at, at + 1)),
+    );
+    // Without the hyphens GTK would show where it wraps, which aren't in the text.
+    let mut walk = places.walk();
+    tag_ranges(
+        &buffer,
+        UNBROKEN_TAG,
+        &[
+            ("wrap-mode", &gtk::WrapMode::Char),
+            ("insert-hyphens", &false),
+        ],
+        layout
+            .unbroken
+            .iter()
+            .map(|range| (walk.at(range.start), walk.at(range.end))),
+    );
+    wrap_when_placed(view);
+    places
+}
+
+/// Wraps `view`'s text from the moment it has a width. GTK lays the first line out before that,
+/// and wrapping it to no width at all takes far longer than the real layout.
+fn wrap_when_placed(view: &gtk::TextView) {
+    const WRAP: gtk::WrapMode = gtk::WrapMode::WordChar;
+    let Some(adjustment) = view.hadjustment().filter(|known| known.page_size() <= 1.0) else {
+        view.set_wrap_mode(WRAP);
+        return;
+    };
+    view.set_wrap_mode(gtk::WrapMode::None);
+    let weak = view.downgrade();
+    adjustment.connect_page_size_notify(move |adjustment| {
+        if adjustment.page_size() > 1.0
+            && let Some(view) = weak.upgrade()
+        {
+            view.set_wrap_mode(WRAP);
+        }
+    });
+}
+
+/// Applies a tag named `name` to the char ranges of `buffer`, if there are any.
+fn tag_ranges(
+    buffer: &gtk::TextBuffer,
+    name: &str,
+    properties: &[(&str, &dyn ToValue)],
+    ranges: impl Iterator<Item = (i32, i32)>,
+) {
+    let mut ranges = ranges.peekable();
+    if ranges.peek().is_none() {
+        return;
+    }
+    let tag = match buffer.tag_table().lookup(name) {
+        Some(tag) => tag,
+        None => match buffer.create_tag(Some(name), properties) {
+            Some(tag) => tag,
+            None => return,
+        },
+    };
+    for (start, end) in ranges {
+        buffer.apply_tag(
+            &tag,
+            &buffer.iter_at_offset(start),
+            &buffer.iter_at_offset(end),
+        );
+    }
+}
+
+/// Where the bytes of a text stand in the buffer [`fill`] put it in.
+pub(super) struct Places<'a> {
+    text: &'a str,
+    breaks: Vec<usize>,
+}
+
+impl Places<'_> {
+    fn walk(&self) -> Walk<'_> {
+        Walk {
+            text: self.text,
+            breaks: &self.breaks,
+            byte: 0,
+            offset: 0,
+        }
+    }
+
+    /// The char offsets of the breaks.
+    fn breaks(&self) -> impl Iterator<Item = i32> + '_ {
+        let mut walk = self.walk();
+        self.breaks.iter().map(move |&at| walk.at(at) - 1)
+    }
+}
+
+/// Reads char offsets out of [`Places`] in one pass over the text: the bytes asked for must
+/// come in order.
+struct Walk<'a> {
+    text: &'a str,
+    breaks: &'a [usize],
+    byte: usize,
+    offset: i32,
+}
+
+impl Walk<'_> {
+    /// The char offset of the text's byte `at`; after the break, where there is one.
+    fn at(&mut self, at: usize) -> i32 {
+        debug_assert!(at >= self.byte, "the bytes come in order");
+        let at = at.clamp(self.byte, self.text.len());
+        self.offset += self.text[self.byte..at].chars().count() as i32;
+        self.byte = at;
+        let passed = self.breaks.partition_point(|&place| place <= at);
+        self.offset += passed as i32;
+        self.breaks = &self.breaks[passed..];
+        self.offset
+    }
+}
+
+/// The quoted lines of `text`, runs of them as one range of bytes.
+fn quoted_ranges(text: &str) -> Vec<(usize, usize)> {
+    let mut ranges: Vec<(usize, usize)> = Vec::new();
+    let mut start = 0;
+    for line in text.split_inclusive('\n') {
+        let end = start + line.len();
+        if line.trim_start().starts_with('>') {
+            match ranges.last_mut() {
+                Some(last) if last.1 == start => last.1 = end,
+                _ => ranges.push((start, end)),
+            }
+        }
+        start = end;
+    }
+    ranges
 }
 
 /// A message's plain-text body: [`plain_text`] with its links live, its quoted lines muted
@@ -55,40 +264,42 @@ pub(super) fn message_text(
     collapse_quotes: bool,
 ) -> gtk::TextView {
     let text = text.trim_end();
-    let view = plain_text(text);
+    let (view, places) = plain_view(text);
     let buffer = view.buffer();
-    let chars = |byte: usize| text[..byte.min(text.len())].chars().count() as i32;
-    if let Some(quoted) = buffer.create_tag(Some(QUOTED_TAG), &[]) {
-        let mut offset = 0;
-        for line in text.split_inclusive('\n') {
-            if line.trim_start().starts_with('>') {
-                buffer.apply_tag(
-                    &quoted,
-                    &buffer.iter_at_offset(chars(offset)),
-                    &buffer.iter_at_offset(chars(offset + line.len())),
-                );
-            }
-            offset += line.len();
-        }
-    }
-    for found in links::find(text) {
-        let name = format!("{LINK_TAG}{}", found.target);
-        let tag = buffer.tag_table().lookup(&name).or_else(|| {
-            buffer.create_tag(
-                Some(&name),
-                &[("underline", &gtk::pango::Underline::Single)],
-            )
-        });
-        if let Some(tag) = tag {
-            buffer.apply_tag(
-                &tag,
-                &buffer.iter_at_offset(chars(found.start)),
-                &buffer.iter_at_offset(chars(found.end)),
-            );
-        }
-    }
+    let mut walk = places.walk();
+    tag_ranges(
+        &buffer,
+        QUOTED_TAG,
+        &[],
+        quoted_ranges(text)
+            .into_iter()
+            .map(|(start, end)| (walk.at(start), walk.at(end))),
+    );
+    let mut walk = places.walk();
+    let mut placed: Vec<Placed> = links::find(text)
+        .into_iter()
+        .map(|found| Placed {
+            start: walk.at(found.start),
+            end: walk.at(found.end),
+            target: found.target,
+        })
+        .collect();
+    tag_ranges(
+        &buffer,
+        LINK_TAG,
+        &[("underline", &gtk::pango::Underline::Single)],
+        placed.iter().map(|link| (link.start, link.end)),
+    );
     if collapse_quotes && let Some(quote) = quotes::trailing_quote(text) {
-        collapse(&view, chars(quote.start));
+        let start = places.walk().at(quote.start);
+        let added = collapse(&view, start);
+        for link in placed.iter_mut().filter(|link| link.start >= start) {
+            link.start += added;
+            link.end += added;
+        }
+    }
+    if let Some(text) = Text::of(&view) {
+        text.imp().links.replace(placed);
     }
     colour(&view, &theme.theme());
     let weak = view.downgrade();
@@ -143,22 +354,9 @@ pub fn links_in(widget: &gtk::Widget) -> Vec<String> {
     let mut found = Vec::new();
     let mut stack = vec![widget.clone()];
     while let Some(widget) = stack.pop() {
-        if let Some(view) = reader_text(&widget) {
-            let buffer = view.buffer();
-            let mut iter = buffer.start_iter();
-            loop {
-                for tag in iter.toggled_tags(true) {
-                    if let Some(target) = tag
-                        .name()
-                        .and_then(|name| name.strip_prefix(LINK_TAG).map(str::to_owned))
-                    {
-                        found.push(target);
-                    }
-                }
-                if !iter.forward_to_tag_toggle(None::<&gtk::TextTag>) {
-                    break;
-                }
-            }
+        if let Some(text) = reader_text(&widget).and_then(Text::of) {
+            let links = text.imp().links.borrow();
+            found.extend(links.iter().map(|link| link.target.clone()));
         }
         let mut child = widget.last_child();
         while let Some(widget) = child {
@@ -182,7 +380,7 @@ fn colour(view: &gtk::TextView, theme: &Theme) {
     let table = view.buffer().tag_table();
     table.foreach(|tag| {
         let name = tag.name().unwrap_or_default();
-        if name.starts_with(LINK_TAG) {
+        if name == LINK_TAG {
             tag.set_foreground_rgba(Some(&rgba(theme.palette.accent)));
         } else if name == QUOTED_TAG {
             tag.set_foreground_rgba(Some(&rgba(theme.mail.secondary_text)));
@@ -190,15 +388,19 @@ fn colour(view: &gtk::TextView, theme: &Theme) {
     });
 }
 
-/// Hides the text from char `start` to the end behind a "…" toggle placed where it starts.
-fn collapse(view: &gtk::TextView, start: i32) {
+/// Hides the text from char `start` to the end behind a "…" toggle placed where it starts. How
+/// many chars the toggle takes in the buffer.
+fn collapse(view: &gtk::TextView, start: i32) -> i32 {
     let buffer = view.buffer();
     let Some(hidden) = buffer.create_tag(Some(HIDDEN_TAG), &[("invisible", &true)]) else {
-        return;
+        return 0;
     };
+    // Under the breaks' tag, so that showing the history again doesn't show them.
+    hidden.set_priority(0);
     let mut at = buffer.iter_at_offset(start);
     let anchor = buffer.create_child_anchor(&mut at);
     buffer.insert(&mut at, "\n");
+    let added = at.offset() - start;
     buffer.apply_tag(
         &hidden,
         &buffer.iter_at_offset(start + 1),
@@ -227,25 +429,20 @@ fn collapse(view: &gtk::TextView, start: i32) {
         toggle.update_state(&[gtk::accessible::State::Expanded(Some(expand))]);
     });
     view.add_child_at_anchor(&toggle, &anchor);
+    added
 }
 
 /// The link at a point of `view`'s widget coordinates: its target, text and box.
 fn link_at(view: &gtk::TextView, x: f64, y: f64) -> Option<Hover> {
     let (bx, by) = view.window_to_buffer_coords(gtk::TextWindowType::Widget, x as i32, y as i32);
     let iter = view.iter_at_location(bx, by)?;
-    let tag = iter
-        .tags()
-        .into_iter()
-        .find(|tag| tag.name().is_some_and(|name| name.starts_with(LINK_TAG)))?;
-    let target = tag.name()?.strip_prefix(LINK_TAG)?.to_owned();
-    let (mut start, mut end) = (iter, iter);
-    if !start.starts_tag(Some(&tag)) {
-        start.backward_to_tag_toggle(Some(&tag));
-    }
-    if !end.ends_tag(Some(&tag)) {
-        end.forward_to_tag_toggle(Some(&tag));
-    }
-    Some(hover_over(view, &start, &end, target, false))
+    let link = Text::of(view)?.link_at(iter.offset())?;
+    let buffer = view.buffer();
+    let (start, end) = (
+        buffer.iter_at_offset(link.start),
+        buffer.iter_at_offset(link.end),
+    );
+    Some(hover_over(view, &start, &end, link.target, false))
 }
 
 /// The link from `start` to `end` with its box in `view`'s widget coordinates.
@@ -275,36 +472,26 @@ fn hover_over(
     }
 }
 
-/// The links of `view` a reader can see, in order: their char offsets and targets; links in
-/// the collapsed quoted history don't count while it is hidden.
-fn visible_links(view: &gtk::TextView) -> Vec<(i32, i32, String)> {
-    let buffer = view.buffer();
-    let hidden = buffer
+/// The links of `view` a reader can see, in order; links in the collapsed quoted history don't
+/// count while it is hidden.
+fn visible_links(view: &gtk::TextView) -> Vec<Placed> {
+    let Some(text) = Text::of(view) else {
+        return Vec::new();
+    };
+    let hidden = text
         .tag_table()
         .lookup(HIDDEN_TAG)
         .filter(|tag| tag.is_invisible());
-    let mut found = Vec::new();
-    let mut iter = buffer.start_iter();
-    loop {
-        for tag in iter.toggled_tags(true) {
-            let Some(target) = tag
-                .name()
-                .and_then(|name| name.strip_prefix(LINK_TAG).map(str::to_owned))
-            else {
-                continue;
-            };
-            if hidden.as_ref().is_some_and(|hidden| iter.has_tag(hidden)) {
-                continue;
-            }
-            let mut end = iter;
-            end.forward_to_tag_toggle(Some(&tag));
-            found.push((iter.offset(), end.offset(), target));
-        }
-        if !iter.forward_to_tag_toggle(None::<&gtk::TextTag>) {
-            break;
-        }
-    }
-    found
+    let links = text.imp().links.borrow();
+    links
+        .iter()
+        .filter(|link| {
+            hidden
+                .as_ref()
+                .is_none_or(|hidden| !text.iter_at_offset(link.start).has_tag(hidden))
+        })
+        .cloned()
+        .collect()
 }
 
 /// Tab and Shift+Tab in a plain-text body go from link to link, as they do in an HTML body:
@@ -341,12 +528,12 @@ fn keyboard_links(view: &gtk::TextView, links: &Rc<Links>) {
                     let next = if backward {
                         all.iter()
                             .rev()
-                            .find(|(start, _, _)| at.is_none_or(|at| *start < at))
+                            .find(|link| at.is_none_or(|at| link.start < at))
                     } else {
                         all.iter()
-                            .find(|(start, _, _)| at.is_none_or(|at| *start > at))
+                            .find(|link| at.is_none_or(|at| link.start > at))
                     };
-                    let Some((start, end, target)) = next.cloned() else {
+                    let Some(Placed { start, end, target }) = next.cloned() else {
                         release(&view, &chosen);
                         links.hover(None, None);
                         return glib::Propagation::Proceed;
@@ -365,9 +552,9 @@ fn keyboard_links(view: &gtk::TextView, links: &Rc<Links>) {
                     let Some((start, end)) = chosen.get() else {
                         return glib::Propagation::Proceed;
                     };
-                    let Some((_, _, target)) = visible_links(&view)
+                    let Some(Placed { target, .. }) = visible_links(&view)
                         .into_iter()
-                        .find(|(from, to, _)| (*from, *to) == (start, end))
+                        .find(|link| (link.start, link.end) == (start, end))
                     else {
                         return glib::Propagation::Proceed;
                     };

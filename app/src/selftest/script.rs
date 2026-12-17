@@ -129,6 +129,7 @@ fn arity(command: &str) -> Option<(usize, usize)> {
         .chain(super::folders::COMMANDS)
         .chain(super::mail::COMMANDS)
         .chain(super::perf::COMMANDS)
+        .chain(super::plain::COMMANDS)
         .chain(super::reader::COMMANDS)
         .chain(super::reply::COMMANDS)
         .chain(super::rules::COMMANDS)

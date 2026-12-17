@@ -524,7 +524,7 @@ pub(super) fn plain_text(reader: &Reader) -> String {
 }
 
 /// The text view of the plain body shown, if any.
-fn plain_view(reader: &Reader) -> Option<gtk4::TextView> {
+pub(super) fn plain_view(reader: &Reader) -> Option<gtk4::TextView> {
     use gtk4::prelude::*;
     fn find(widget: &gtk4::Widget) -> Option<gtk4::TextView> {
         if let Some(view) = widget.downcast_ref::<gtk4::TextView>() {

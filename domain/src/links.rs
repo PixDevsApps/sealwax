@@ -290,7 +290,9 @@ pub struct Found {
 }
 
 /// The http(s), `www.` and mailto links and the bare addresses in plain text. Nothing else
-/// becomes a link: `javascript:`, `file:`, `data:` and relative targets are text.
+/// becomes a link: `javascript:`, `file:`, `data:` and relative targets are text. The reader
+/// calls this on its window's thread with whatever a message holds, so it goes through the text
+/// once, whatever the text is.
 pub fn find(text: &str) -> Vec<Found> {
     let lower = text.to_ascii_lowercase();
     let mut starts: Vec<(usize, &str)> = ["https://", "http://", "mailto:", "www."]
@@ -298,12 +300,18 @@ pub fn find(text: &str) -> Vec<Found> {
         .flat_map(|prefix| lower.match_indices(prefix))
         .collect();
     starts.sort_unstable();
-    let mut found: Vec<Found> = Vec::new();
+    let mut urls: Vec<Found> = Vec::new();
+    // Up to here no `mailto:` has an address: one found without any had no `@` before this.
+    let mut no_address = 0;
     for (start, prefix) in starts {
-        if !at_word_start(text, start) || found.last().is_some_and(|last| start < last.end) {
+        if !at_word_start(text, start)
+            || urls.last().is_some_and(|last| start < last.end)
+            || prefix == "mailto:" && start < no_address
+        {
             continue;
         }
-        let end = url_end(text, start);
+        let stop = url_stop(text, start);
+        let end = url_end(text, start, stop);
         let url = &text[start..end];
         let rest = url.get(prefix.len()..).unwrap_or_default();
         let usable = match prefix {
@@ -312,6 +320,9 @@ pub fn find(text: &str) -> Vec<Found> {
             _ => !rest.is_empty(),
         };
         if !usable {
+            if prefix == "mailto:" {
+                no_address = stop;
+            }
             continue;
         }
         let target = if prefix == "www." {
@@ -319,20 +330,24 @@ pub fn find(text: &str) -> Vec<Found> {
         } else {
             url.to_owned()
         };
-        found.push(Found { start, end, target });
+        urls.push(Found { start, end, target });
     }
+    let mut addresses: Vec<Found> = Vec::new();
     for (at, _) in text.match_indices('@') {
-        if found.iter().any(|f| f.start <= at && at < f.end) {
+        let Some(address) = address_around(text, at) else {
             continue;
-        }
-        if let Some(address) = address_around(text, at)
-            && !found
-                .iter()
-                .any(|f| f.start < address.end && address.start < f.end)
-        {
-            found.push(address);
+        };
+        let after = urls.partition_point(|url| url.end <= address.start);
+        let covered = urls.get(after).is_some_and(|url| url.start < address.end)
+            || addresses
+                .last()
+                .is_some_and(|last| address.start < last.end);
+        if !covered {
+            addresses.push(address);
         }
     }
+    let mut found = urls;
+    found.append(&mut addresses);
     found.sort_by_key(|found| found.start);
     found
 }
@@ -344,30 +359,34 @@ fn at_word_start(text: &str, at: usize) -> bool {
         .is_none_or(|c| !c.is_alphanumeric() && !"/@.-_".contains(c))
 }
 
-/// Where a URL starting at `start` ends: before whitespace or `<>"`, without trailing
-/// punctuation or an unbalanced closing bracket.
-fn url_end(text: &str, start: usize) -> usize {
-    let mut end = text[start..]
+/// Where the characters a URL can have end, from `start`: at whitespace or `<>"`.
+fn url_stop(text: &str, start: usize) -> usize {
+    text[start..]
         .find(|c: char| c.is_whitespace() || c.is_control() || "<>\"`".contains(c))
-        .map_or(text.len(), |offset| start + offset);
-    loop {
-        let url = &text[start..end];
-        let Some(last) = url.chars().next_back() else {
-            return end;
-        };
-        let unbalanced = |open: char, close: char| {
-            last == close && url.matches(close).count() > url.matches(open).count()
-        };
-        if ".,;:!?'*".contains(last)
-            || unbalanced('(', ')')
-            || unbalanced('[', ']')
-            || unbalanced('{', '}')
-        {
-            end -= last.len_utf8();
-        } else {
-            return end;
+        .map_or(text.len(), |offset| start + offset)
+}
+
+/// Where the URL in `start..stop` ends: without trailing punctuation or an unbalanced closing
+/// bracket.
+fn url_end(text: &str, start: usize, stop: usize) -> usize {
+    const BRACKETS: [(char, char); 3] = [('(', ')'), ('[', ']'), ('{', '}')];
+    // How many more closing than opening brackets of each kind what is left has.
+    let mut surplus = BRACKETS.map(|(open, close)| {
+        text[start..stop].chars().fold(0i64, |surplus, c| {
+            surplus + i64::from(c == close) - i64::from(c == open)
+        })
+    });
+    let mut end = stop;
+    for last in text[start..stop].chars().rev() {
+        let closes = BRACKETS.iter().position(|(_, close)| *close == last);
+        match closes {
+            Some(kind) if surplus[kind] > 0 => surplus[kind] -= 1,
+            None if ".,;:!?'*".contains(last) => {}
+            _ => break,
         }
+        end -= last.len_utf8();
     }
+    end
 }
 
 /// A bare address around the `@` at `at` (`ada@example.com`), as a mailto link.
@@ -837,6 +856,50 @@ mod tests {
         let text = "'https://example.com/q'";
         let found = find(text);
         assert_eq!(&text[found[0].start..found[0].end], "https://example.com/q");
+    }
+
+    /// Text of one MiB is searched in well under a second; the limit leaves room for a slow
+    /// machine and a debug build.
+    #[test]
+    fn a_long_text_is_searched_in_one_pass() {
+        let long = |unit: &str| unit.repeat((1 << 20) / unit.len());
+        for (what, text) in [
+            ("brackets", format!("https://x.test/{}", long(")"))),
+            ("mixed brackets", format!("https://x.test/{}", long(")]}."))),
+            (
+                "balanced brackets",
+                format!("https://x.test/{}", long("()")),
+            ),
+            ("addresses", long("ab@example.test\n")),
+            ("links", long("www.example.test\n")),
+            (
+                "links and addresses",
+                long("www.example.test ab@example.test "),
+            ),
+            ("mailto without an address", long("mailto:")),
+            ("mailto and punctuation", long("mailto:") + &long(";")),
+            ("at signs", long("a@")),
+        ] {
+            let started = std::time::Instant::now();
+            find(&text);
+            let took = started.elapsed();
+            assert!(took.as_secs() < 5, "{what}: {took:?}");
+        }
+    }
+
+    #[test]
+    fn brackets_at_the_end_count_against_those_before() {
+        for (text, url) in [
+            ("https://x.test/a(b)", "https://x.test/a(b)"),
+            ("(https://x.test/a(b))", "https://x.test/a(b)"),
+            ("https://x.test/a(b))].", "https://x.test/a(b)"),
+            ("https://x.test/[a]{b}}", "https://x.test/[a]{b}"),
+            ("https://x.test/a)b(c)", "https://x.test/a)b(c"),
+        ] {
+            let found = find(text);
+            assert_eq!(found.len(), 1, "{text}: {found:?}");
+            assert_eq!(found[0].target, url, "{text}");
+        }
     }
 
     /// Found by fuzzing (ML-093): a link that starts inside another was found too when its

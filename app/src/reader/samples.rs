@@ -105,7 +105,17 @@ impl Draft {
         out.push_str(&format!("Date: {}{CRLF}", rfc5322_date(self.date)));
         out.push_str(&format!("Message-ID: <{}>{CRLF}", self.message_id));
         out.push_str(&format!("MIME-Version: 1.0{CRLF}"));
+        // A line longer than a message may have stays as it is, so that the source has it too.
+        let long = |text: &str| text.lines().any(|line| line.len() > 998);
         let text = self.text.as_deref().map(|text| {
+            if long(text) {
+                return leaf(
+                    "text/plain; charset=utf-8",
+                    "8bit",
+                    &text.replace('\n', CRLF),
+                    &[],
+                );
+            }
             leaf(
                 "text/plain; charset=utf-8",
                 "base64",
@@ -719,10 +729,56 @@ pub const FILES_NAMES: [&str; 7] = [
     "files-not-a-message",
 ];
 
-/// A files sample by name, dated `date`; also any of [`NAMES`].
+/// Plain text as no mail program shows it well: very long lines, and very many quoted lines or
+/// links.
+pub const LONG_NAMES: [&str; 6] = [
+    "long-token",
+    "long-brackets",
+    "long-link",
+    "long-paragraph",
+    "long-quotes",
+    "long-links",
+];
+
+/// One of [`LONG_NAMES`].
+fn long_draft(name: &str, date: i64) -> Option<Draft> {
+    const KIB: usize = 1024;
+    let text = match name {
+        "long-token" => format!(
+            "Hi Alex,\n\nThe key is {} and it ends here.\n\nMarius\n",
+            "aGVsbG8gd29ybGQ".repeat(256 * KIB / 15)
+        ),
+        "long-brackets" => format!("Closing {}\n\nMarius\n", ")".repeat(256 * KIB)),
+        "long-link" => format!(
+            "See https://example.test/a{}\n\nMarius\n",
+            ")".repeat(32 * KIB)
+        ),
+        "long-paragraph" => format!(
+            "Hi Alex,\n\n{}\n\nMarius\n",
+            "never wrapped by the program that wrote it ".repeat(1024 * KIB / 43)
+        ),
+        "long-quotes" => format!(
+            "Hi Alex,\n\n{}\nI agree.\n\nMarius\n",
+            "> What do you make of this point, and of the one that follows it?\nI agree with it.\n"
+                .repeat(40_000)
+        ),
+        "long-links" => (0..65_536)
+            .map(|index| format!("www.number-{index}.example.test\n"))
+            .collect(),
+        _ => return None,
+    };
+    let mut draft = Draft::new(("Marius Dahl", "marius@example.test"), name, date, name);
+    draft.text = Some(text);
+    Some(draft)
+}
+
+/// A files sample by name, dated `date`; also any of [`NAMES`] and [`LONG_NAMES`].
 pub fn files_draft(name: &str, date: i64) -> Option<Draft> {
     if NAMES.contains(&name) {
         return Some(draft(name, date));
+    }
+    if LONG_NAMES.contains(&name) {
+        return long_draft(name, date);
     }
     let draft = match name {
         "files-danger" => {
