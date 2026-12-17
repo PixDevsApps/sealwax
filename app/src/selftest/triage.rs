@@ -19,6 +19,7 @@
 //! | `hover-conversation-dot POS`, `click-conversation-dot POS` | The same on the conversation row at POS (Group by Conversation) |
 //! | `triage-account NAME KEY` | An account with a key, as `accounts.toml` lists one, and its six role folders (OpsQueued goes to it) |
 //! | `triage-mark-read-on-open true\|false` | Switches marking a message read when the reader shows it |
+//! | `triage-then-select ACTION POS` | Runs ACTION and selects row POS before the main loop turns again, so a command that waits for its rows sees another selection however slow the machine is |
 //! | `triage-undo-window MS` | Shortens the undo window (the toast shows at least a second) |
 //! | `toast-undo` | Clicks the toast's Undo |
 //! | `toast-click LABEL` | Clicks the toast button LABEL (`Keep Pinned`) |
@@ -61,6 +62,7 @@ use std::time::{Duration, Instant};
 /// The commands this module adds to the script format, with their argument counts.
 pub(super) const COMMANDS: &[(&str, usize, usize)] = &[
     ("key", 1, 2),
+    ("triage-then-select", 2, 2),
     ("type", 1, 1),
     ("focus", 1, 1),
     ("click-row", 1, 2),
@@ -126,6 +128,13 @@ pub(super) async fn step(harness: &Harness, command: &str, args: &[String]) -> S
                 press(arg(0))?;
                 delivered(harness, watch, 1).await;
             }
+            Ok(())
+        }
+        "triage-then-select" => {
+            let position = number(arg(1))?;
+            let list = harness.state.list().ok_or("no list")?;
+            harness.activate(arg(0))?;
+            list.select_position(position as u32);
             Ok(())
         }
         "type" => {

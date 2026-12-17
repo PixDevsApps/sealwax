@@ -13,10 +13,9 @@ click-row 0
 list-scroll-end
 click-row 5999 shift
 
-# Another message is clicked while Delete still waits.
+# Another message is selected while Delete still waits, which it does for three seconds at the most.
 assert-action-enabled win.delete true
-key Delete
-click-row 5995
+triage-then-select win.delete 5995
 wait-until assert-toast "The selection changed. No action was taken."
 assert-list-count 6000
 assert-list-selection 5995
@@ -26,8 +25,7 @@ list-scroll 0
 click-row 0
 list-scroll-end
 click-row 5999 shift
-key Delete
-click-row 5995
+triage-then-select win.delete 5995
 list-scroll 0
 click-row 0
 list-scroll-end
