@@ -250,6 +250,15 @@ fn a_name_no_command_can_hold_stops_no_other_folder() {
             account_pass(&mut conn, &store, account, &options()).await;
             let archive = folder(&store, account, "Arkiv").await;
             assert_eq!(state(&store, archive).await.messages, 3, "{flavor:?}");
+            // Opened by the user: that folder can't be read, and the connection goes on.
+            let broken = folder(&store, account, "A\r\nB").await;
+            let options = options();
+            let locks = FolderLocks::default();
+            let opened = sync_folder(&mut conn, &store, broken, &options, &locks, |_| {}).await;
+            assert!(
+                matches!(opened, Err(SyncError::NotSelectable)),
+                "{opened:?}"
+            );
             store.close().unwrap();
         }
     });

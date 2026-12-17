@@ -42,6 +42,7 @@ pub use folder::sync_folder;
 pub use older::{Older, Target, load_older, load_older_to, older_target};
 
 use super::error::SyncError;
+use super::raw::quote;
 use sealwax_domain::model::{BlobKey, FolderId, MessageId};
 use sealwax_domain::sync::{OLDER_BATCH, Window};
 use sealwax_infrastructure::store::{FolderSync, Store, StoreError};
@@ -472,11 +473,14 @@ impl Failing {
 }
 
 pub(crate) async fn load_state(store: &Store, folder: FolderId) -> Result<FolderSync, SyncError> {
-    Ok(store
+    let mut state = store
         .folder_sync(folder)
         .recv()
         .await?
-        .ok_or(StoreError::UnknownFolder(folder))?)
+        .ok_or(StoreError::UnknownFolder(folder))?;
+    // A folder whose name no command can hold (one with a line break) can't be opened.
+    state.selectable &= quote(&state.name_raw).is_ok();
+    Ok(state)
 }
 
 pub(crate) fn count(n: usize) -> u32 {
