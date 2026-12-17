@@ -1516,6 +1516,7 @@ composer-key-store-closed = Your key can't be attached until the mail store is o
 composer-image-failed = Couldn't add the image
 composer-editor-stopped = The editor stopped; the draft as last saved is kept
 composer-not-sent-stopped = Not sent: the editor stopped, so the last words may be missing. Close this and open it from Drafts again.
+composer-not-sent-not-ready = Not sent: the editor isn't ready. Try again in a moment.
 # { $why } says why, in a few words, such as "its images couldn't be stored".
 composer-signature-failed-plain = The HTML signature can't be used: { $why }; the plain one is used
 composer-signature-failed-none = The HTML signature can't be used: { $why }; the message has none

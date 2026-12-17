@@ -198,6 +198,19 @@ struct Widgets {
     toasts: adw::ToastOverlay,
 }
 
+/// Where the body of a collected draft comes from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Body {
+    /// Read from the page just now.
+    Read,
+    /// As the draft was opened: the page isn't loaded yet, so nothing was typed.
+    Opening,
+    /// As last read: the page didn't answer this time.
+    Kept,
+    /// As last read: the page's process has ended, and what was typed since is lost.
+    Lost,
+}
+
 struct Inner {
     app: glib::WeakRef<SealwaxApplication>,
     root: gtk::Box,
@@ -248,6 +261,8 @@ struct Inner {
     /// When each edit happened, kept only while a self-test records (`test_hooks`).
     edits: Log<Instant>,
     saving: Cell<bool>,
+    /// Who waits for the running save: dropped when it is done.
+    saved: RefCell<Vec<async_channel::Sender<()>>>,
     timer: RefCell<Option<glib::SourceId>>,
     ending: Cell<Ending>,
     closing: Cell<bool>,
@@ -345,6 +360,7 @@ impl Composer {
             last_edit: Cell::new(None),
             edits: Log::new(),
             saving: Cell::new(false),
+            saved: RefCell::new(Vec::new()),
             timer: RefCell::new(None),
             ending: Cell::new(Ending::Open),
             closing: Cell::new(false),
@@ -557,7 +573,7 @@ impl Composer {
     /// The draft as it would be saved now.
     #[cfg(feature = "test-hooks")]
     pub(crate) async fn draft(&self) -> Option<Draft> {
-        self.inner.collect().await
+        self.inner.collect().await.map(|(draft, _)| draft)
     }
 
     /// Takes `paths` as files dropped on the card: over the body, images go inline.
@@ -585,8 +601,7 @@ impl Composer {
         if inner.ending.get() != Ending::Open {
             return;
         }
-        inner.cancel_timer();
-        inner.save().await;
+        inner.save_last().await;
         if let Some(id) = inner.id.get() {
             inner.backend.close(id);
         }
@@ -2228,10 +2243,22 @@ impl Inner {
         self.dirty.set(false);
         self.first_dirty.set(None);
         let saved = match self.collect().await {
-            Some(draft) => self.backend.save(id, draft).await,
+            Some((draft, Body::Kept)) => {
+                // What the rest of the card holds is saved; the body is tried again.
+                let since = Instant::now();
+                self.dirty.set(true);
+                if self.first_dirty.get().is_none() {
+                    self.first_dirty.set(Some(since));
+                }
+                self.last_edit.set(Some(since));
+                let kept = self.backend.save(id, draft).await;
+                kept.and(Err("the editor didn't answer".to_owned()))
+            }
+            Some((draft, _)) => self.backend.save(id, draft).await,
             None => Err("nothing to save".to_owned()),
         };
         self.saving.set(false);
+        self.saved.take();
         match &saved {
             Ok(()) => {
                 let time = glib::DateTime::now_local()
@@ -2255,12 +2282,41 @@ impl Inner {
         saved.is_ok()
     }
 
-    /// The draft as the window holds it now; its body as last read once the page's process
-    /// has ended.
-    async fn collect(&self) -> Option<Draft> {
+    /// Waits for the save that runs, if one does.
+    async fn save_done(&self) {
+        while self.saving.get() {
+            let (sender, done) = async_channel::bounded(1);
+            self.saved.borrow_mut().push(sender);
+            // Nothing is sent: the save drops the sender when it is done.
+            let _ = done.recv().await;
+        }
+    }
+
+    /// The last save, before the card goes: what was typed while an earlier save ran is in it.
+    async fn save_last(self: &Rc<Self>) -> bool {
+        self.save_done().await;
+        let saved = self.save().await;
+        self.cancel_timer();
+        saved
+    }
+
+    /// The draft as the window holds it now, and where its body comes from.
+    async fn collect(&self) -> Option<(Draft, Body)> {
         let base = self.base.borrow().clone()?;
         let domain = self.domain.borrow().clone();
-        let (html, cids) = match self.editor.serialize(&domain).await {
+        // Before the body is loaded the page holds nothing, and nothing can be typed.
+        let read = if self.loaded.get() {
+            self.editor.serialize(&domain).await
+        } else {
+            None
+        };
+        let source = match &read {
+            Some(_) => Body::Read,
+            None if self.stopped.get() => Body::Lost,
+            None if self.loaded.get() => Body::Kept,
+            None => Body::Opening,
+        };
+        let (html, cids) = match read {
             Some(serialized) => {
                 let body = (serialized.html, serialized.cids);
                 self.last_body.replace(Some(body.clone()));
@@ -2315,7 +2371,7 @@ impl Inner {
             .get(self.sender.get())
             .map(|sender| sender.address.clone())
             .unwrap_or_else(|| base.from.clone());
-        Some(Draft {
+        let draft = Draft {
             from,
             to: self.widgets.to.addresses(),
             cc: self.widgets.cc.addresses(),
@@ -2324,7 +2380,8 @@ impl Inner {
             html,
             parts,
             ..base
-        })
+        };
+        Some((draft, source))
     }
 
     // Images and attachments.
@@ -2550,13 +2607,24 @@ impl Inner {
             self.toast(&tr!("composer-wait-attachments"));
             return;
         }
-        let Some(draft) = self.collect().await else {
+        self.save_done().await;
+        if self.ending.get() != Ending::Open || self.closing.get() {
+            return;
+        }
+        let Some((draft, body)) = self.collect().await else {
             return;
         };
-        if self.stopped.get() {
-            // The end of the text may be missing.
-            self.toast(&tr!("composer-not-sent-stopped"));
-            return;
+        match body {
+            Body::Read => {}
+            Body::Lost => {
+                // The end of the text may be missing.
+                self.toast(&tr!("composer-not-sent-stopped"));
+                return;
+            }
+            Body::Kept | Body::Opening => {
+                self.toast(&tr!("composer-not-sent-not-ready"));
+                return;
+            }
         }
         if !sealwax_domain::address::is_sendable(&draft.from.email) {
             self.toast(&tr!("composer-from-unsendable"));
@@ -2762,7 +2830,7 @@ impl Inner {
                 }
                 Some(id) => {
                     if inner.base.borrow().is_some() {
-                        inner.save().await;
+                        inner.save_last().await;
                     }
                     inner.backend.close(id);
                 }

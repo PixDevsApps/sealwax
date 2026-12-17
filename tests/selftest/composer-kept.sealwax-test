@@ -47,6 +47,34 @@ assert-composer html-has "LAST"
 composer-close
 wait-until assert-composer count 0
 
+# A page that doesn't answer: Send is refused rather than sending an older text, the footer says
+# the draft isn't saved, and the words are saved once the page answers again.
+composer-open new
+composer-wait
+composer-focus to
+composer-type "ola@example.test,"
+composer-focus body
+composer-insert "words that were read"
+wait-until assert-composer db current html "words that were read"
+composer-hold-read fail
+composer-insert " and newer ones"
+composer-action send
+wait-until assert-composer toast "Not sent: the editor isn't ready"
+wait-until assert-composer saved false
+assert-composer count 1
+assert-composer db current html "words that were read"
+composer-hold-read off
+wait-until assert-composer db current html "and newer ones"
+
+# Closed while a save runs: what was typed meanwhile is saved before the card goes.
+composer-hold-read 1500
+composer-insert " held"
+sleep 2300
+composer-insert-behind " behind"
+composer-close
+wait-until assert-composer count 0
+assert-composer db last html "held behind"
+
 # The web process ends with words not yet saved: the pending save and Close keep the body as
 # last read, and Send is refused.
 composer-open new

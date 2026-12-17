@@ -42,6 +42,8 @@
 //! | `composer-identity LABEL NAME ADDRESS` | An identity every account can send from |
 //! | `composer-from N` | Picks sender N on the From chip |
 //! | `composer-close` | Closes the card as its Close button does |
+//! | `composer-hold-read MS\|fail\|off` | Reading the body takes MS more, fails, or works again |
+//! | `composer-insert-behind TEXT` | Inserts TEXT once the page is free, without waiting for it |
 //! | `composer-crash` | Ends the page's web process, as a crash would |
 //! | `composer-store-copy` | Stores the newest composer's draft as a message in the first account's Drafts folder, as its upload would, under the name `copy` |
 //! | `composer-save-all` | Saves every open draft as Quit does |
@@ -149,6 +151,8 @@ pub(super) const COMMANDS: &[(&str, usize, usize)] = &[
     ("composer-identity", 3, 3),
     ("composer-from", 1, 1),
     ("composer-close", 0, 0),
+    ("composer-hold-read", 1, 1),
+    ("composer-insert-behind", 1, 1),
     ("composer-crash", 0, 0),
     ("composer-store-copy", 0, 0),
     ("composer-save-all", 0, 0),
@@ -586,6 +590,31 @@ pub(super) async fn step(harness: &Harness, command: &str, args: &[String]) -> S
             LAST_ID.with(|last| last.set(composer.id()));
             composer.close();
             settle(harness).await;
+            Ok(())
+        }
+        "composer-hold-read" => {
+            let before = match args[0].as_str() {
+                "off" => String::new(),
+                "fail" => "throw new Error('held');".to_owned(),
+                ms => format!(
+                    "const end = Date.now() + {}; while (Date.now() < end) {{}}",
+                    number(ms)?
+                ),
+            };
+            composer()?
+                .editor()
+                .eval(&format!(
+                    "(() => {{ const own = sealwaxComposer; own.read ??= own.serialize; \
+                     own.serialize = (domain) => {{ {before} return own.read(domain); }}; \
+                     return true; }})()"
+                ))
+                .await?;
+            Ok(())
+        }
+        "composer-insert-behind" => {
+            composer()?
+                .editor()
+                .eval_detached(&format!("sealwaxComposer.insertText({})", literal(arg(0))));
             Ok(())
         }
         "composer-crash" => {

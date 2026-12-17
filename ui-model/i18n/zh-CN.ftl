@@ -1172,6 +1172,7 @@ composer-key-store-closed = 打开邮件存储后才能附上你的密钥
 composer-image-failed = 无法添加图片
 composer-editor-stopped = 编辑器已停止，草稿保留在上次保存时的状态
 composer-not-sent-stopped = 未发送：编辑器已停止，最后输入的内容可能缺失。请关闭后从“草稿”中重新打开。
+composer-not-sent-not-ready = 未发送：编辑器尚未就绪。请稍后重试。
 # { $why } 是简短原因，如“无法存储签名中的图片”。
 composer-signature-failed-plain = 无法使用 HTML 签名（{ $why }），已改用纯文本签名
 composer-signature-failed-none = 无法使用 HTML 签名（{ $why }），这封邮件将不含签名

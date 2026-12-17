@@ -1201,6 +1201,7 @@ composer-key-store-closed = Nøkkelen din kan ikke legges ved før e-postlageret
 composer-image-failed = Kunne ikke legge til bildet
 composer-editor-stopped = Editoren stoppet; utkastet slik det sist ble lagret, er beholdt
 composer-not-sent-stopped = Ikke sendt: editoren stoppet, så de siste ordene kan mangle. Lukk denne og åpne den fra Utkast igjen.
+composer-not-sent-not-ready = Ikke sendt: editoren er ikke klar. Prøv igjen om et øyeblikk.
 composer-signature-failed-plain = HTML-signaturen kan ikke brukes: { $why }; den vanlige brukes
 composer-signature-failed-none = HTML-signaturen kan ikke brukes: { $why }; meldingen har ingen
 composer-fix-address = Rett eller fjern adressen som er merket med rødt først
