@@ -149,7 +149,10 @@ impl Inner {
             sender,
             remote_images,
             replies,
-            everyone: sealwax_domain::compose::reply::everyone(&detail.headers, &mine),
+            everyone: sealwax_domain::compose::reply::everyone(
+                &detail.headers,
+                &self.own_addresses(detail.summary.folder),
+            ),
         };
         let collapse_quotes = self
             .with_page(key, |page| page.has_earlier(id))

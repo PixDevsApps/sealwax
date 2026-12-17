@@ -19,6 +19,7 @@
 //! recipient, a subject or a text: drafts are named by id.
 
 use crate::application::{AppState, SealwaxApplication};
+use crate::compose_actions;
 use crate::composer::{self, ComposeRequest};
 use crate::engine_link::Subscription;
 use crate::triage;
@@ -419,31 +420,27 @@ fn undo(state: &AppState, draft: DraftId) {
     });
 }
 
-/// An undone send goes back where it was written: its text to the quick reply it came from
-/// (its draft, with the quote, is discarded: the quick reply keeps its own), or its draft to a
-/// composer window. Returns the toast's text.
+/// An undone send goes back where it was written: its text to the quick reply it came from, or
+/// its draft to a composer window, also when the quick reply holds another text by now. Returns
+/// the toast's text.
 fn reopen(state: &Rc<AppState>, draft: DraftId) -> String {
     let quick = shared().from_quick.borrow_mut().remove(&draft);
-    match quick {
-        Some((message, text)) => {
-            if let Some(reply) = state
-                .mailbox()
-                .store()
-                .map(|store| store.discard_draft(draft))
-            {
-                let weak = Rc::downgrade(state);
-                glib::spawn_future_local(async move {
-                    if let (Ok(discarded), Some(state)) = (reply.recv().await, weak.upgrade()) {
-                        remove_blobs(&state, discarded.orphaned_blobs);
-                        if let (true, Some(account)) = (discarded.server_copy, discarded.account) {
-                            wake(&state, Command::DraftsChanged { account });
-                        }
-                    }
-                });
-            }
-            if let Some(reader) = state.reader() {
-                reader.restore_quick_reply(message, text);
-            }
+    let restored = quick.filter(|(message, text)| {
+        state
+            .reader()
+            .is_some_and(|reader| reader.restore_quick_reply(*message, text))
+    });
+    match restored {
+        Some((message, _)) => {
+            let weak = Rc::downgrade(state);
+            glib::spawn_future_local(async move {
+                // The undone draft (with the quote) goes once the quick reply's own is saved.
+                if compose_actions::quick_text_kept(message).await
+                    && let Some(state) = weak.upgrade()
+                {
+                    discard(&state, draft).await;
+                }
+            });
             tr!("outbox-undone-quick")
         }
         None => {
@@ -451,6 +448,22 @@ fn reopen(state: &Rc<AppState>, draft: DraftId) -> String {
                 composer::open(&app, ComposeRequest::Draft(draft));
             }
             tr!("outbox-undone")
+        }
+    }
+}
+
+async fn discard(state: &AppState, draft: DraftId) {
+    let Some(reply) = state
+        .mailbox()
+        .store()
+        .map(|store| store.discard_draft(draft))
+    else {
+        return;
+    };
+    if let Ok(discarded) = reply.recv().await {
+        remove_blobs(state, discarded.orphaned_blobs);
+        if let (true, Some(account)) = (discarded.server_copy, discarded.account) {
+            wake(state, Command::DraftsChanged { account });
         }
     }
 }

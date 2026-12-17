@@ -27,10 +27,11 @@ use crate::window::Window;
 use gtk4::glib;
 use gtk4::prelude::*;
 use libadwaita as adw;
+use sealwax_domain::account::AccountSettings;
 use sealwax_domain::compose::protect::Problem;
 use sealwax_domain::compose::{Draft, ReplyKind};
 use sealwax_domain::config::DefaultReply;
-use sealwax_domain::model::{AccountId, DraftId, Folder, FolderId, FolderRole, MessageId};
+use sealwax_domain::model::{Account, AccountId, DraftId, Folder, FolderId, FolderRole, MessageId};
 use sealwax_infrastructure::store::ViewScope;
 use sealwax_ui_model::actions::ActionId;
 use std::cell::RefCell;
@@ -94,11 +95,39 @@ pub(crate) fn connect_reader(reader: &Reader, window: &Window) {
         app: app.downgrade(),
         kept: RefCell::new(HashMap::new()),
     });
-    #[cfg(feature = "test-hooks")]
     KEEPER.with(|kept| kept.replace(Some(keeper.clone())));
     let saver = keeper.clone();
     reader.connect_quick_text(move |message, text| saver.changed(message, text));
     reader.set_quick_finder(move |message| keeper.find(message));
+    let weak = app.downgrade();
+    reader.set_own_addresses(move |folder| {
+        let Some(state) = weak.upgrade().map(|app| app.state()) else {
+            return Vec::new();
+        };
+        let settings = state.preferences().map(|prefs| prefs.accounts());
+        let mailbox = state.mailbox();
+        own_addresses(
+            mailbox.folder(folder).map(|folder| folder.account),
+            &mailbox.accounts(),
+            &settings.unwrap_or_default(),
+        )
+    });
+}
+
+/// The addresses `account` sends from, as a reply to its mail knows them.
+fn own_addresses(
+    account: Option<AccountId>,
+    accounts: &[Account],
+    settings: &[AccountSettings],
+) -> Vec<String> {
+    accounts
+        .iter()
+        .find(|known| Some(known.id) == account)
+        .map(|account| composer::store_backend::senders(account, settings))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|sender| sender.address)
+        .collect()
 }
 
 /// Reply, Reply All, Reply to Sender and Forward apply to one selected message that isn't a
@@ -358,9 +387,18 @@ struct Kept {
     busy: bool,
 }
 
-#[cfg(feature = "test-hooks")]
 thread_local! {
     static KEEPER: RefCell<Option<Rc<QuickDrafts>>> = const { RefCell::new(None) };
+}
+
+/// Saves what the quick reply to `message` holds now rather than once the typing rests;
+/// `false` when it couldn't be saved.
+pub(crate) async fn quick_text_kept(message: MessageId) -> bool {
+    let keeper = KEEPER.with(|keeper| keeper.borrow().clone());
+    match keeper {
+        Some(keeper) => keeper.save_now(message).await,
+        None => false,
+    }
 }
 
 /// The quick reply to `message` holds `text` now, as when it is typed (`selftest`).
@@ -408,42 +446,68 @@ impl QuickDrafts {
         }));
     }
 
+    async fn save_now(self: &Rc<Self>, message: MessageId) -> bool {
+        loop {
+            let busy = {
+                let mut kept = self.kept.borrow_mut();
+                let Some(entry) = kept.get_mut(&message) else {
+                    return false;
+                };
+                if !entry.busy
+                    && let Some(timer) = entry.timer.take()
+                {
+                    timer.remove();
+                }
+                entry.busy
+            };
+            if !busy {
+                return self.save(message).await;
+            }
+            glib::timeout_future(Duration::from_millis(50)).await;
+        }
+    }
+
     fn flush(self: &Rc<Self>, message: MessageId) {
+        let keeper = self.clone();
+        glib::spawn_future_local(async move { keeper.save(message).await });
+    }
+
+    /// Saves what the quick reply holds, unless a save is running; `false` when it isn't saved.
+    async fn save(self: &Rc<Self>, message: MessageId) -> bool {
         let (text, draft) = {
             let mut kept = self.kept.borrow_mut();
             let Some(entry) = kept.get_mut(&message) else {
-                return;
+                return false;
             };
             entry.timer = None;
             if entry.busy {
-                return;
+                return false;
             }
             entry.busy = true;
             (entry.text.clone(), entry.draft.clone())
         };
         let Some(app) = self.app.upgrade() else {
-            return;
+            return false;
         };
-        let keeper = self.clone();
-        glib::spawn_future_local(async move {
-            let saved = keep(&app, message, &text, draft).await;
-            let again = {
-                let mut kept = keeper.kept.borrow_mut();
-                let Some(entry) = kept.get_mut(&message) else {
-                    return;
-                };
-                entry.busy = false;
-                if let Ok(draft) = saved {
-                    entry.draft = draft;
-                    entry.saved = text;
-                    entry.first_unsaved = None;
-                }
-                (entry.text != entry.saved).then(|| entry.text.clone())
+        let saved = keep(&app, message, &text, draft).await;
+        let done = saved.is_ok();
+        let again = {
+            let mut kept = self.kept.borrow_mut();
+            let Some(entry) = kept.get_mut(&message) else {
+                return done;
             };
-            if let Some(text) = again {
-                keeper.changed(message, &text);
+            entry.busy = false;
+            if let Ok(draft) = saved {
+                entry.draft = draft;
+                entry.saved = text;
+                entry.first_unsaved = None;
             }
-        });
+            (entry.text != entry.saved).then(|| entry.text.clone())
+        };
+        if let Some(text) = again {
+            self.changed(message, &text);
+        }
+        done
     }
 
     /// What the quick reply held for `message` before this session: the text of its draft,
@@ -579,6 +643,33 @@ mod tests {
         );
         assert_eq!(typed_text("<p>Hi</p>"), None);
         assert_eq!(typed_text("<div>a</div>trailing"), None);
+    }
+
+    #[test]
+    fn a_replys_own_addresses_are_its_accounts_and_its_identities() {
+        let text = |key: &str| {
+            format!(
+                "[[account]]\nkey = \"{key}\"\nname = \"{key}\"\n\
+                 address = \"{key}@example.test\"\n\
+                 [account.imap]\nhost = \"imap.example.test\"\n\
+                 [account.smtp]\nhost = \"smtp.example.test\"\n\
+                 [[account.identity]]\nname = \"Help\"\naddress = \"help-{key}@example.test\"\n"
+            )
+        };
+        let file = format!("{}{}", text("work"), text("home"));
+        let settings = sealwax_domain::accounts_file::parse(&file).unwrap();
+        let account = |id, key: &str| Account {
+            id: AccountId(id),
+            name: key.into(),
+            address: format!("{key}@example.test"),
+            key: Some(sealwax_domain::account::AccountKey::parse(key).unwrap()),
+        };
+        let accounts = [account(1, "work"), account(2, "home")];
+        assert_eq!(
+            own_addresses(Some(AccountId(2)), &accounts, &settings),
+            ["home@example.test", "help-home@example.test"]
+        );
+        assert!(own_addresses(None, &accounts, &settings).is_empty());
     }
 
     #[test]

@@ -26,7 +26,7 @@ use sealwax_ui_model::actions::ActionId;
 use sealwax_domain::compose::ReplyKind;
 use sealwax_domain::compose::reply as compose_reply;
 use sealwax_ui_model::keymap::Keymap;
-use sealwax_domain::model::{Address, FolderRole, MessageId};
+use sealwax_domain::model::{Address, FolderId, FolderRole, MessageId};
 use sealwax_infrastructure::store::ConversationMessage;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -137,12 +137,11 @@ pub(super) fn reply_label(message: &ConversationMessage, mine: &[String]) -> Str
     if is_mine(message, mine) {
         return tr!("reader-quick-reply");
     }
-    let reply_to: Vec<Address> = message
+    let sendable = message
         .reply_to
         .iter()
-        .filter(|address| sealwax_domain::address::is_sendable(&address.email))
-        .cloned()
-        .collect();
+        .filter(|address| sealwax_domain::address::is_sendable(&address.email));
+    let reply_to = sealwax_domain::compose::address::dedupe(sendable.cloned());
     if let Some(label) = reply_all_label(&reply_to) {
         return label;
     }
@@ -215,6 +214,8 @@ pub(super) type QuickSend = Rc<dyn Fn(MessageId, String) -> Local<bool>>;
 type TextListener = Rc<dyn Fn(MessageId, &str)>;
 /// Finds what a quick reply held for a message in an earlier session (its draft).
 pub(super) type QuickFinder = Rc<dyn Fn(MessageId) -> Local<Option<String>>>;
+/// The addresses the account of a folder sends from.
+type OwnAddresses = Box<dyn Fn(FolderId) -> Vec<String>>;
 
 /// The reader's side of replying: the quick replies' texts, and where requests go.
 #[derive(Default)]
@@ -228,6 +229,7 @@ pub(super) struct Quick {
     state: Cell<QuickState>,
     on_text: RefCell<Vec<TextListener>>,
     finder: RefCell<Option<QuickFinder>>,
+    own: RefCell<Option<OwnAddresses>>,
 }
 
 /// One conversation's quick reply.
@@ -464,10 +466,17 @@ impl Reader {
         self.inner.quick.finder.replace(Some(Rc::new(finder)));
     }
 
+    /// Where a reply to a message in a folder looks for the addresses its account sends from:
+    /// the account's own and its identities'.
+    pub fn set_own_addresses(&self, own: impl Fn(FolderId) -> Vec<String> + 'static) {
+        self.inner.quick.own.replace(Some(Box::new(own)));
+    }
+
     /// Puts `text` back in the quick reply that answers `message` (Undo send): in the box when
-    /// it shows and is empty, and for when the conversation shows again.
-    pub fn restore_quick_reply(&self, message: MessageId, text: String) {
-        self.inner.restore_quick_reply(message, text);
+    /// it shows, and for when the conversation shows again. `false` when the quick reply holds
+    /// another text by now: it keeps that one.
+    pub fn restore_quick_reply(&self, message: MessageId, text: &str) -> bool {
+        self.inner.restore_quick_reply(message, text)
     }
 
     /// Runs `listener` when the quick reply on screen comes or goes, or gets or loses its text.
@@ -642,10 +651,33 @@ impl Inner {
             .and_then(|page| page.quick.clone())
     }
 
+    /// The user's addresses as a reply to a message in `folder` knows them, so that the quick
+    /// reply answers and names whom the reply goes to.
+    pub(super) fn own_addresses(&self, folder: FolderId) -> Vec<String> {
+        let own = self.quick.own.borrow();
+        let own = own.as_ref().map(|own| own(folder)).unwrap_or_default();
+        if own.is_empty() {
+            return self.mine.borrow().clone();
+        }
+        own
+    }
+
+    /// The same for the conversation on page `key`, which is one account's.
+    fn page_addresses(&self, key: u64) -> Vec<String> {
+        let folder = self.with_page(key, |page| {
+            let messages = page_messages(page);
+            messages.first().map(|message| message.summary.folder)
+        });
+        match folder.flatten() {
+            Some(folder) => self.own_addresses(folder),
+            None => self.mine.borrow().clone(),
+        }
+    }
+
     /// Puts a quick reply under page `key`'s conversation, answering [`reply_target`], with
     /// what it held for that message.
     pub(super) fn attach_quick_reply(self: &Rc<Self>, key: u64) {
-        let mine = self.mine.borrow().clone();
+        let mine = self.page_addresses(key);
         let target = self
             .with_page(key, |page| {
                 if page.quick.is_some() || page.missing || is_attached(page.selected) {
@@ -717,19 +749,31 @@ impl Inner {
         });
     }
 
-    fn restore_quick_reply(&self, message: MessageId, text: String) {
+    fn restore_quick_reply(&self, message: MessageId, text: &str) -> bool {
         let shown = self.shown_quick().filter(|quick| quick.target() == message);
-        match shown {
-            Some(quick) if quick.text().is_empty() => quick.set_text(&text),
-            Some(_) => {}
+        let held = match &shown {
+            Some(quick) => quick.text(),
             None => {
-                self.quick.texts.borrow_mut().insert(message, text.clone());
+                let texts = self.quick.texts.borrow();
+                texts.get(&message).cloned().unwrap_or_default()
+            }
+        };
+        if !held.trim().is_empty() {
+            return held == text;
+        }
+        match shown {
+            Some(quick) => quick.set_text(text),
+            None => {
+                let mut texts = self.quick.texts.borrow_mut();
+                texts.insert(message, text.to_owned());
+                drop(texts);
                 let listeners = self.quick.on_text.borrow().clone();
                 for listener in listeners {
-                    listener(message, &text);
+                    listener(message, text);
                 }
             }
         }
+        true
     }
 
     fn wire_quick_reply(self: &Rc<Self>, key: u64, quick: &Rc<QuickReply>) {
@@ -850,7 +894,7 @@ impl Inner {
             self.attach_quick_reply(key);
             return;
         }
-        let mine = self.mine.borrow().clone();
+        let mine = self.page_addresses(key);
         let change = self
             .with_page(key, |page| {
                 let quick = page.quick.clone()?;
@@ -937,7 +981,7 @@ impl Inner {
             if quick.target() != target || !inner.reply_all.get() {
                 return;
             }
-            let mine = inner.mine.borrow().clone();
+            let mine = inner.own_addresses(detail.summary.folder);
             if let Some(label) = reply_all_label(&compose_reply::everyone(&detail.headers, &mine)) {
                 quick.set_label(&label);
             }
@@ -1079,7 +1123,7 @@ impl Inner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sealwax_domain::model::{Flags, FolderId, Headers, MessageSummary, ThreadId};
+    use sealwax_domain::model::{Flags, Headers, MessageSummary, ThreadId};
 
     fn message(id: i64, from: &str, role: FolderRole) -> ConversationMessage {
         ConversationMessage {
@@ -1203,6 +1247,15 @@ mod tests {
         assert_eq!(target, Some(MessageId(3)));
         let target = reply_target(&form("ALEX@example.test"), &mine);
         assert_eq!(target, Some(MessageId(1)));
+        // From an identity of the account's, or answered at one: the user's own as well.
+        let both = [mine.clone(), vec!["support@example.test".to_owned()]].concat();
+        let target = reply_target(&form("support@example.test"), &both);
+        assert_eq!(target, Some(MessageId(1)));
+        let support = [
+            message(1, "ingrid@example.test", inbox),
+            message(2, "support@example.test", FolderRole::Sent),
+        ];
+        assert_eq!(reply_target(&support, &both), Some(MessageId(1)));
         // Without the user's addresses, the latest.
         assert_eq!(reply_target(&conversation, &[]), Some(MessageId(3)));
     }
@@ -1216,6 +1269,9 @@ mod tests {
         assert_eq!(reply_label(&received, &mine), "Reply to Tomas Berg");
         received.summary.sender_email = "alex@example.test".into();
         assert_eq!(reply_label(&received, &mine), "Reply");
+        let twice = |email: &str| Address::new("Visitor", email);
+        received.reply_to = vec![twice("visitor@example.test"), twice("Visitor@Example.test")];
+        assert_eq!(reply_label(&received, &mine), "Reply to Visitor");
         // The Reply-To is whom the reply goes to, whoever the message is from.
         received.reply_to = vec![Address::new("Visitor", "visitor@example.test")];
         assert_eq!(reply_label(&received, &mine), "Reply to Visitor");

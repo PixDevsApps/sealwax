@@ -82,3 +82,28 @@ wait-until assert-outbox quick-one gone
 wait-until assert-toast "Sending undone: the reply is back under its conversation"
 assert-compose-requests 1
 assert-conversation criticals 0
+
+# The box holds another text by then: it keeps it, and the undone reply opens in a composer.
+outbox-quick quick-two Work trip-6 "The first answer"
+assert-toast "Message queued"
+assert-quick-reply text "Back in the box"
+toast-click Undo
+wait-until assert-outbox quick-two draft
+wait-until assert-compose-draft quick-two
+wait-until assert-toast "Sending undone"
+assert-quick-reply text "Back in the box"
+composer-close
+sleep 300
+assert-outbox quick-two draft
+
+# The same while another conversation shows: what the quick reply holds stays.
+conversation-show letters-8
+outbox-quick quick-three Work trip-6 "The second answer"
+assert-toast "Message queued"
+toast-click Undo
+wait-until assert-compose-draft quick-three
+composer-close
+conversation-show trip-6
+wait-until assert-quick-reply text "Back in the box"
+assert-outbox quick-three draft
+assert-conversation criticals 0
