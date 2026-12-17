@@ -150,7 +150,7 @@ composer-close
 wait-until assert-setup banner-queue none
 
 # Sent, but the Sent folder doesn't take the copy: the message stays, the banner says why, and
-# Try Again has the account try now. Save to a File…
+# Try Saving Again has the account try now. Save to a File…
 # and Later change nothing; Don't Keep It lets it go.
 files-hooks
 outbox-engine sent-copy second quota
@@ -162,13 +162,15 @@ engine-expect none but submission-limit,outbox-queued,drafts-changed
 click banner-primary
 wait-until assert-shown sent-copy true
 assert-text-contains sent-copy "there may be no other copy"
+assert-text-contains sent-copy "It only saves the copy and won't send the message again."
 setup-respond sent-copy try-again
 outbox-expect outbox-queued
-wait-until assert-setup banner-queue none
+wait-until assert-toast "Trying again…"
+# It can be reached until it is stored.
+assert-setup banner-queue sent-copy
 assert-outbox second sent
 outbox-engine sent-copy second no-folder
-wait-until assert-setup banner-queue sent-copy
-assert-text-contains banner-body "the account has no Sent folder"
+wait-until assert-text-contains banner-body "the account has no Sent folder"
 click banner-primary
 wait-until assert-shown sent-copy true
 setup-respond sent-copy save
@@ -184,6 +186,63 @@ wait-until assert-shown sent-copy true
 setup-respond sent-copy discard
 wait-until assert-outbox second gone
 wait-until assert-setup banner-queue none
+
+# Several of them: each is reached by Next Message, also one an earlier session left, whose
+# reason isn't known. What is dealt with leaves the round, and so does one that is stored while
+# the question is open.
+outbox-draft alpha Work
+outbox-queue alpha
+outbox-engine start alpha
+outbox-engine sent alpha
+outbox-engine sent-copy alpha earlier
+outbox-draft beta Work
+outbox-queue beta
+outbox-engine start beta
+outbox-engine sent beta
+outbox-engine sent-copy beta no-folder
+outbox-draft gamma Work
+outbox-queue gamma
+outbox-engine start gamma
+outbox-engine sent gamma
+outbox-engine sent-copy gamma quota
+wait-until assert-setup banner-queue sent-copy,sent-copy,sent-copy
+setup-dismiss-toasts
+click banner-primary
+wait-until assert-text-contains sent-copy "Message 1 of 3"
+assert-text-contains sent-copy "“Notes alpha” from Work"
+assert-text-contains sent-copy "its copy hasn't been saved to the Sent folder yet"
+assert-labelled
+screenshot $DIR/../../.local/selftest/sent-copies.png
+setup-respond sent-copy next
+wait-until assert-text-contains sent-copy "Message 2 of 3"
+assert-text-contains sent-copy "“Notes beta”"
+setup-respond sent-copy next
+wait-until assert-text-contains sent-copy "Message 3 of 3"
+assert-text-contains sent-copy "“Notes gamma”"
+setup-respond sent-copy next
+wait-until assert-text-contains sent-copy "Message 1 of 3"
+assert-text-contains sent-copy "“Notes alpha”"
+setup-respond sent-copy try-again
+outbox-expect outbox-queued
+wait-until assert-text-contains sent-copy "Message 1 of 2"
+assert-text-contains sent-copy "“Notes beta”"
+outbox-engine stored beta
+setup-respond sent-copy discard
+wait-until assert-toast "That message was already dealt with"
+wait-until assert-text-contains sent-copy "“Notes gamma”"
+setup-respond sent-copy later
+assert-outbox alpha sent
+assert-outbox gamma sent
+assert-setup banner-queue sent-copy,sent-copy
+click banner-primary
+wait-until assert-text-contains sent-copy "Message 1 of 2"
+setup-respond sent-copy discard
+wait-until assert-text-contains sent-copy "“Notes gamma”"
+setup-respond sent-copy discard
+wait-until assert-outbox alpha gone
+wait-until assert-outbox gamma gone
+wait-until assert-setup banner-queue none
+engine-expect none but submission-limit,outbox-queued,drafts-changed
 
 # Offline, the banner counts the send that waits (first, still queued).
 desktop-network down

@@ -11,8 +11,9 @@
 //! | `outbox-queue NAME` | Queues it for the undo window (`queue_send`) and calls `outbox::queued`, as the backend's send does |
 //! | `outbox-quick NAME ACCOUNT MESSAGE TEXT` | A reply to MESSAGE from ACCOUNT, sent from the quick reply with TEXT: saved, marked as the quick reply's, queued |
 //! | `outbox-engine start\|sent\|uncertain NAME [stopped\|no-reply\|unreadable]` | The engine's step on it: `send_started`; `send_done` and `Event::Sent`; `send_uncertain` and `Event::SendUncertain` with why (`stopped` when none is named) |
+//! | `outbox-engine stored NAME` | The Sent copy is stored (`sent_copy_done`): the entry is gone |
 //! | `outbox-engine failed NAME ERROR` | `send_failed` (permanent) and `Event::SendFailed`: `recipients-refused` (two), `too-large`, `refused`, `needs-sign-in`, `other` |
-//! | `outbox-engine sent-copy NAME [no-folder\|quota\|unreadable]` | `Event::SentCopyWaiting` for a sent one (`refused` when no reason is named) |
+//! | `outbox-engine sent-copy NAME [no-folder\|quota\|unreadable\|earlier]` | `Event::SentCopyWaiting` for a sent one (`refused` when no reason is named); `earlier`: only what the store keeps of it from an earlier session |
 //! | `outbox-expect KIND [KEY=VALUE]` | The app sent KIND to the engine (`outbox-queued`, `ops-queued`, `drafts-changed`) within a second; other commands are passed over |
 //! | `toast-click LABEL` | Clicks the toast button labelled LABEL (`Undo`, `Open`) |
 //! | `quick-store-draft MESSAGE TEXT` | A closed reply draft to MESSAGE whose body is TEXT, in the store, as an earlier session's quick reply left it |
@@ -36,8 +37,8 @@ use sealwax_domain::compose::{Draft, DraftSource, ReplyKind};
 use sealwax_domain::model::{Address, DraftId};
 use sealwax_engine::api::{Event, SendError, SentCopyProblem, UncertainReason};
 use sealwax_infrastructure::store::{
-    DraftSaved, OutboxEntry, Prepared, SaveDraft, SendFailed, SendFailure, SendQueued, SendState,
-    SendTurn, Store,
+    DraftSaved, OutboxEntry, Prepared, SENT_COPY_RETRY, SaveDraft, SendFailed, SendFailure,
+    SendQueued, SendState, SendTurn, SentCopyDone, Store,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -322,6 +323,10 @@ async fn engine(harness: &Harness, args: &[String]) -> StepResult {
             )
             .await
         }
+        "sent-copy" if args.get(2).is_some_and(|reason| reason == "earlier") => {
+            let retry_at = now_ms() + SENT_COPY_RETRY.as_millis() as i64;
+            applied(store.sent_copy_failed(id, retry_at).recv().await)
+        }
         "sent-copy" => {
             let problem = match args.get(2).map(String::as_str) {
                 None => SentCopyProblem::Refused,
@@ -337,6 +342,12 @@ async fn engine(harness: &Harness, args: &[String]) -> StepResult {
             };
             setup::emit(harness, event).await
         }
+        "stored" => applied(
+            store
+                .sent_copy_done(id, SentCopyDone::Appended { uid: None })
+                .recv()
+                .await,
+        ),
         "failed" => {
             let name = args.get(2).ok_or("failed takes an error")?;
             let (error, failure) = send_error(name)?;

@@ -48,15 +48,12 @@ use sealwax_infrastructure::blobs::BlobStore;
 use sealwax_infrastructure::pgp::{Gpg, SealError};
 use sealwax_infrastructure::store::{
     DeletionTarget, DraftDeletion, DraftUpload, DueSend, DueSends, DueSentCopy, Failure, Prepared,
-    SendFailed, SendFailure, SendStarted, SentCopyDone,
+    SENT_COPY_RETRY, SendFailed, SendFailure, SendStarted, SentCopyDone,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
-
-/// Between attempts at a Sent copy the server or the account doesn't take.
-const SENT_COPY_RETRY: Duration = Duration::from_secs(30 * 60);
 
 /// Whether the account's server keeps its own copy of what it sends, so Sealwax appends none:
 /// Outlook.com and Microsoft 365 (and Gmail, for accounts added by hand). Hosts by suffix.

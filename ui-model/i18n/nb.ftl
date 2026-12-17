@@ -1383,15 +1383,18 @@ outbox-copy-no-folder = { $what } ble sendt, men kontoen har ingen Sendt-mappe �
 outbox-copy-quota = { $what } ble sendt, men postboksen er for full til en kopi.
 outbox-copy-refused = { $what } ble sendt, men tjeneren tar ikke imot en kopi.
 outbox-copy-unreadable = { $what } ble sendt, men kopien på denne datamaskinen kan ikke leses.
+outbox-copy-delayed = { $what } ble sendt, men kopien er ikke lagret i Sendt-mappen ennå.
 outbox-copy-banner = { $cause } Sealwax fortsetter å prøve.
 outbox-copy-heading = Hva med denne sendte meldingen?
 outbox-copy-body =
     { $cause } Mottakerne merker ikke noe til dette. Sealwax beholder meldingen og prøver igjen hver halvtime.
 
-    Prøv igjen gjør det nå. Lagre til fil … legger en kopi der du velger. Ikke behold sletter meldingen fra denne datamaskinen, og det finnes kanskje ingen annen kopi.
-outbox-copy-try-again = Prøv igjen
+    Prøv å lagre igjen gjør det nå. Det lagrer bare kopien og sender ikke meldingen på nytt. Lagre til fil … legger en kopi der du velger. Ikke behold sletter meldingen fra denne datamaskinen, og det finnes kanskje ingen annen kopi.
+outbox-copy-try-again = Prøv å lagre igjen
 outbox-copy-save = Lagre til fil …
 outbox-copy-discard = Ikke behold
+outbox-copy-position = Melding { $at } av { $count }
+outbox-copy-next = Neste melding
 
 ## Rules: a rule in one line, and the toasts and banner words of Apply Rules, Always Junk and Never Junk (app/src/rules/text.rs)
 

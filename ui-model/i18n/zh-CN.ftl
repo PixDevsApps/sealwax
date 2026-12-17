@@ -1366,15 +1366,18 @@ outbox-copy-no-folder = { $what }已发送，但该账户没有“已发送”�
 outbox-copy-quota = { $what }已发送，但邮箱空间不足，无法保存副本。
 outbox-copy-refused = { $what }已发送，但服务器拒绝保存副本。
 outbox-copy-unreadable = { $what }已发送，但无法读取这台电脑上保留的副本。
+outbox-copy-delayed = { $what }已发送，但副本尚未保存到“已发送”文件夹。
 outbox-copy-banner = { $cause }Sealwax 会继续尝试。
 outbox-copy-heading = 如何处理这封已发送的邮件？
 outbox-copy-body =
     { $cause }收件人不受影响。Sealwax 会保留这封邮件，并每半小时重试一次。
 
-    “重试”会立即再试一次。“保存到文件…”会将副本保存到你选择的位置。“不保留”会从这台电脑删除这封邮件，而且可能没有其他副本。
-outbox-copy-try-again = 重试
+    “重试保存”会立即再试一次，只保存副本，不会重新发送邮件。“保存到文件…”会将副本保存到你选择的位置。“不保留”会从这台电脑删除这封邮件，而且可能没有其他副本。
+outbox-copy-try-again = 重试保存
 outbox-copy-save = 保存到文件…
 outbox-copy-discard = 不保留
+outbox-copy-position = 第 { $at } 封，共 { $count } 封
+outbox-copy-next = 下一封
 
 ## 规则摘要、“应用规则”和垃圾邮件规则的提示与横幅（app/src/rules/text.rs）
 

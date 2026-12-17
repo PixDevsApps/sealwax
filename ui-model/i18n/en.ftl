@@ -748,7 +748,7 @@ triage-refused-empty-trash = { $count ->
 
 # A toast after Retry on the banner.
 app-reconnecting = Connecting again…
-# A toast after Try Again on the banner about folders that couldn't be synced.
+# A toast after Try Again on the banner about folders that couldn't be synced, and after Try Saving Again for a sent message's copy.
 app-trying-again = Trying again…
 # The heading above the message list while a search is shown.
 app-search-heading = Search
@@ -1731,6 +1731,8 @@ outbox-copy-no-folder = { $what } was sent, but the account has no Sent folder t
 outbox-copy-quota = { $what } was sent, but the mailbox is too full for a copy of it.
 outbox-copy-refused = { $what } was sent, but the server won't take a copy of it.
 outbox-copy-unreadable = { $what } was sent, but the copy kept on this computer can't be read.
+# The reason isn't known: it failed before Sealwax was last started.
+outbox-copy-delayed = { $what } was sent, but its copy hasn't been saved to the Sent folder yet.
 # { $cause } is one of the sentences above. The banner's text.
 outbox-copy-banner = { $cause } Sealwax keeps trying.
 outbox-copy-heading = What about this sent message?
@@ -1738,11 +1740,14 @@ outbox-copy-heading = What about this sent message?
 outbox-copy-body =
     { $cause } Its recipients aren't affected. Sealwax keeps the message and tries again every half hour.
 
-    Try Again does it now. Save to a File… keeps a copy where you choose. Don't Keep It deletes the message from this computer, and there may be no other copy.
+    Try Saving Again does it now. It only saves the copy and won't send the message again. Save to a File… keeps a copy where you choose. Don't Keep It deletes the message from this computer, and there may be no other copy.
 # The dialog's answers, as buttons.
-outbox-copy-try-again = Try Again
+outbox-copy-try-again = Try Saving Again
 outbox-copy-save = Save to a File…
 outbox-copy-discard = Don't Keep It
+# When several sent messages wait: above the dialog's text, and the button that shows the next of them.
+outbox-copy-position = Message { $at } of { $count }
+outbox-copy-next = Next Message
 
 ## Rules: a rule in one line, and the toasts and banner words of Apply Rules, Always Junk and Never Junk (app/src/rules/text.rs)
 

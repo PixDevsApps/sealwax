@@ -549,6 +549,8 @@ fn a_send_records_every_step_and_flags_its_source() {
         assert_eq!(copy.message_id, "d1@example.test");
         assert_eq!(copy.folder.as_ref().unwrap().folder, cx.sent);
         assert_eq!(copy.retry_from, None);
+        let entry = || store.outbox(None).recv_blocking().unwrap().remove(0);
+        assert!(!entry().copy_delayed(i64::MAX), "it hasn't failed");
         store
             .sent_copy_started(id, cx.sent, UIDVALIDITY, 5)
             .recv_blocking()
@@ -563,6 +565,17 @@ fn a_send_records_every_step_and_flags_its_source() {
             .unwrap();
         assert!(later.sent_copies.is_empty());
         assert_eq!(later.next, Some(NOW + 10_000));
+        // The user hears of it once it has failed for half an hour, or is put off for as long.
+        let long = NOW + SENT_COPY_RETRY.as_millis() as i64 + 10_000;
+        assert!(!entry().copy_delayed(NOW + 20_000));
+        assert!(entry().copy_delayed(long));
+        for (retry_at, delayed) in [(long, true), (NOW + 10_000, false)] {
+            store
+                .sent_copy_failed(id, retry_at)
+                .recv_blocking()
+                .unwrap();
+            assert_eq!(entry().copy_delayed(NOW + 20_000), delayed);
+        }
         store
             .sent_copy_started(id, cx.sent, UIDVALIDITY, 6)
             .recv_blocking()

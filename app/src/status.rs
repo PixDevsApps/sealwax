@@ -282,7 +282,7 @@ mod tests {
             },
             Attention::SentCopy {
                 what: "ola".to_owned(),
-                problem: SentCopyProblem::NoFolder,
+                problem: Some(SentCopyProblem::NoFolder),
             },
         ];
         assert_eq!(

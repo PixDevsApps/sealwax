@@ -127,7 +127,8 @@ impl Reader {
                 "SELECT o.draft, o.account_id, o.state, o.not_before, o.attempts, d.subject, \
                         o.started, EXISTS(SELECT 1 FROM meta \
                           WHERE key = 'restored_send:' || o.draft), \
-                        coalesce(o.sent_copy_blob, o.message_blob), o.revision \
+                        coalesce(o.sent_copy_blob, o.message_blob), o.revision, \
+                        nullif(o.copy_not_before, 0) \
                  FROM outbox o JOIN drafts d ON d.id = o.draft \
                  WHERE ?1 IS NULL OR o.account_id = ?1 ORDER BY o.queued, o.draft",
             )?
@@ -145,6 +146,7 @@ impl Reader {
                     sent_copy: row
                         .get::<_, Option<Vec<u8>>>(8)?
                         .and_then(|key| BlobKey::from_slice(&key)),
+                    copy_retry: row.get(10)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?)

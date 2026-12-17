@@ -24,6 +24,7 @@ use super::writer::compose::ComposeJob;
 use super::{Reply, Store, StoreVersion};
 use sealwax_domain::compose::Draft;
 use sealwax_domain::model::{AccountId, BlobKey, DraftId, FolderId, MessageId};
+use std::time::Duration;
 
 /// How long a draft that changed must stay unchanged before its Drafts-folder copy is replaced
 /// while its window is open (accepted at the M6 gate).
@@ -181,9 +182,26 @@ pub struct OutboxEntry {
     pub restored: bool,
     /// The message as it is kept for the Sent folder, once its send has started.
     pub sent_copy: Option<BlobKey>,
+    /// When its Sent copy is tried again (Unix ms), once storing it has failed.
+    pub copy_retry: Option<i64>,
 }
 
+/// Between attempts at a Sent copy the server or the account doesn't take.
+pub const SENT_COPY_RETRY: Duration = Duration::from_secs(30 * 60);
+
 impl OutboxEntry {
+    /// It was sent and its Sent copy has been failing for so long, or was put off for so long,
+    /// that the user should hear of it, also when the attempt was an earlier session's: one
+    /// just sent, or that a lost connection held up for a moment, isn't.
+    pub fn copy_delayed(&self, now: i64) -> bool {
+        let long = SENT_COPY_RETRY.as_millis() as i64;
+        self.state == SendState::Sent
+            && self
+                .copy_retry
+                .zip(self.started)
+                .is_some_and(|(retry, started)| retry.max(now).saturating_sub(started) >= long)
+    }
+
     pub fn turn(&self) -> SendTurn {
         SendTurn {
             draft: self.draft,
@@ -204,6 +222,7 @@ impl std::fmt::Debug for OutboxEntry {
             .field("started", &self.started)
             .field("restored", &self.restored)
             .field("sent_copy", &self.sent_copy.is_some())
+            .field("copy_retry", &self.copy_retry)
             .finish_non_exhaustive()
     }
 }

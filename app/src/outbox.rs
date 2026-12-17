@@ -12,7 +12,8 @@
 //!   Choose… asks the user to send it again, file it as sent, or take it back to a draft.
 //! - **Sent, but its copy isn't in the Sent folder**: the outbox holds the message, the
 //!   account keeps trying, and the window's banner lets the user try again at once, save the
-//!   message to a file, or let it go.
+//!   message to a file, or let it go, one message after another. One from an earlier session
+//!   shows too, by what the store recorded.
 //! - The offline banner's "N waiting" counts the sends waiting in the outbox too.
 //!
 //! The outbox is read off the GTK thread when the store says it changed. Nothing here logs a
@@ -37,7 +38,7 @@ use sealwax_infrastructure::store::{
     OutboxEntry, Resolution, SendRecorded, SendState, SendUndone, SentCopyDone, StoreError,
 };
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -66,9 +67,9 @@ struct Outbox {
     /// Why each send that may have gone out is uncertain, as the engine said this session;
     /// one from an earlier session has none.
     reasons: RefCell<HashMap<DraftId, UncertainReason>>,
-    /// Why a sent message's copy isn't in the Sent folder, as the engine last said this
-    /// session.
-    copies: RefCell<HashMap<DraftId, SentCopyProblem>>,
+    /// The sent messages whose copy isn't in the Sent folder: why, as the engine last said this
+    /// session, or nothing for one of an earlier session tried again.
+    copies: RefCell<HashMap<DraftId, Option<SentCopyProblem>>>,
     /// The outbox as last read.
     entries: RefCell<Vec<OutboxEntry>>,
     reading: Cell<bool>,
@@ -116,7 +117,7 @@ pub(crate) fn install(state: &Rc<AppState>) {
             }
             Event::SentCopyWaiting { draft, problem, .. } => {
                 tracing::info!(draft = draft.0, ?problem, "a Sent copy waits");
-                shared().copies.borrow_mut().insert(*draft, *problem);
+                shared().copies.borrow_mut().insert(*draft, Some(*problem));
                 read(&state);
             }
             _ => {}
@@ -232,16 +233,19 @@ pub(crate) fn uncertain() -> Vec<Unconfirmed> {
         .collect()
 }
 
-/// The sent messages whose copy isn't in the Sent folder, and why, oldest first.
-fn uncopied() -> Vec<(OutboxEntry, SentCopyProblem)> {
+/// The sent messages whose copy isn't in the Sent folder, oldest first, and why, when the
+/// engine said so this session.
+fn uncopied() -> Vec<(OutboxEntry, Option<SentCopyProblem>)> {
     let outbox = shared();
     let copies = outbox.copies.borrow();
+    let now = now_ms();
     outbox
         .entries
         .borrow()
         .iter()
         .filter(|entry| entry.state == SendState::Sent)
-        .filter_map(|entry| Some((entry.clone(), *copies.get(&entry.draft)?)))
+        .filter(|entry| copies.contains_key(&entry.draft) || entry.copy_delayed(now))
+        .map(|entry| (entry.clone(), copies.get(&entry.draft).copied().flatten()))
         .collect()
 }
 
@@ -694,7 +698,10 @@ pub(crate) fn decide_text(what: &str, cause: Cause) -> String {
 }
 
 /// What happened to `what`, a sent message whose copy isn't in the Sent folder.
-fn copy_cause(what: &str, problem: SentCopyProblem) -> String {
+fn copy_cause(what: &str, problem: Option<SentCopyProblem>) -> String {
+    let Some(problem) = problem else {
+        return tr!("outbox-copy-delayed", what = what);
+    };
     match problem {
         SentCopyProblem::NoFolder => tr!("outbox-copy-no-folder", what = what),
         SentCopyProblem::QuotaFull => tr!("outbox-copy-quota", what = what),
@@ -704,18 +711,68 @@ fn copy_cause(what: &str, problem: SentCopyProblem) -> String {
 }
 
 /// The banner's text for `what`.
-pub(crate) fn copy_banner(what: &str, problem: SentCopyProblem) -> String {
+pub(crate) fn copy_banner(what: &str, problem: Option<SentCopyProblem>) -> String {
     tr!("outbox-copy-banner", cause = copy_cause(what, problem))
 }
 
-/// The banner's Choose… for the first sent message whose copy isn't in the Sent folder: try
-/// again now, save it to a file, or let it go.
+/// The banner's Choose… for the sent messages whose copy isn't in the Sent folder, one after
+/// another: try again now, save it to a file, let it go, or the next one.
 pub(crate) fn decide_copy(state: &Rc<AppState>) {
-    let Some((entry, problem)) = uncopied().into_iter().next() else {
-        return;
-    };
+    let weak = Rc::downgrade(state);
+    glib::spawn_future_local(async move {
+        let mut dealt = HashSet::new();
+        let mut at = 0;
+        loop {
+            let mut waiting = uncopied();
+            waiting.retain(|(entry, _)| !dealt.contains(&entry.draft));
+            let Some(state) = weak.upgrade().filter(|_| !waiting.is_empty()) else {
+                return;
+            };
+            at %= waiting.len();
+            let (entry, problem) = &waiting[at];
+            let answer = ask_copy(&state, entry, *problem, (at + 1, waiting.len())).await;
+            // It may have been stored while the question was open.
+            let there = uncopied().iter().any(|(now, _)| now.draft == entry.draft);
+            if !there && matches!(answer.as_str(), "try-again" | "save" | "discard") {
+                let text = tr!("outbox-already-dealt");
+                state.show_toast(&toast(&text, Duration::from_secs(4)), false);
+                continue;
+            }
+            match answer.as_str() {
+                "try-again" => {
+                    dealt.insert(entry.draft);
+                    copy_again(&state, entry);
+                }
+                "discard" => {
+                    dealt.insert(entry.draft);
+                    discard_copy(&state, entry);
+                }
+                "save" => return save_copy(&state, entry),
+                // By the message: those before it may have gone meanwhile.
+                "next" => {
+                    let after = waiting[(at + 1) % waiting.len()].0.draft;
+                    let mut left = uncopied();
+                    left.retain(|(entry, _)| !dealt.contains(&entry.draft));
+                    at = left
+                        .iter()
+                        .position(|(entry, _)| entry.draft == after)
+                        .unwrap_or(at);
+                }
+                _ => return,
+            }
+        }
+    });
+}
+
+/// Asks what to do with `entry`, the message at `at.0` of the `at.1` that wait.
+async fn ask_copy(
+    state: &AppState,
+    entry: &OutboxEntry,
+    problem: Option<SentCopyProblem>,
+    at: (usize, usize),
+) -> String {
     let Some(window) = state.window() else {
-        return;
+        return String::new();
     };
     let name = state
         .mailbox()
@@ -725,35 +782,33 @@ pub(crate) fn decide_copy(state: &Rc<AppState>) {
         .map(|known| known.name)
         .unwrap_or_default();
     let what = described(&entry.subject, &name, entry.started, &now());
+    let several = at.1 > 1;
+    let mut body = tr!("outbox-copy-body", cause = copy_cause(&what, problem));
+    if several {
+        let position = tr!("outbox-copy-position", at = at.0, count = at.1);
+        body = format!("{position}\n\n{body}");
+    }
     let dialog = adw::AlertDialog::builder()
         .heading(tr!("outbox-copy-heading"))
-        .body(tr!("outbox-copy-body", cause = copy_cause(&what, problem)))
+        .body(body)
         .close_response("later")
         .default_response("later")
         .build();
     dialog.set_widget_name("sent-copy");
     dialog.add_response("later", &tr!("outbox-decide-later"));
+    if several {
+        dialog.add_response("next", &tr!("outbox-copy-next"));
+    }
     dialog.add_response("discard", &tr!("outbox-copy-discard"));
     dialog.add_response("save", &tr!("outbox-copy-save"));
     dialog.add_response("try-again", &tr!("outbox-copy-try-again"));
     dialog.set_response_appearance("discard", adw::ResponseAppearance::Destructive);
     dialog.set_response_appearance("try-again", adw::ResponseAppearance::Suggested);
-    let weak = Rc::downgrade(state);
-    dialog.connect_response(None, move |_, response| {
-        let Some(state) = weak.upgrade() else {
-            return;
-        };
-        match response {
-            "try-again" => copy_again(&state, &entry),
-            "save" => save_copy(&state, &entry),
-            "discard" => discard_copy(&state, &entry),
-            _ => {}
-        }
-    });
-    dialog.present(Some(window.window()));
+    let answer = dialog.choose_future(Some(window.window())).await;
+    answer.to_string()
 }
 
-/// Has the account try the Sent copy again now.
+/// Has the account try the Sent copy again now; it can be reached until it is stored.
 fn copy_again(state: &Rc<AppState>, entry: &OutboxEntry) {
     let (draft, account) = (entry.draft, entry.account);
     let Some(reply) = state
@@ -771,9 +826,10 @@ fn copy_again(state: &Rc<AppState>, entry: &OutboxEntry) {
         };
         match answer {
             Ok(_) => {
-                // The engine says so if it fails again.
-                shared().copies.borrow_mut().remove(&draft);
+                shared().copies.borrow_mut().entry(draft).or_default();
                 wake(&state, Command::OutboxQueued { account });
+                let trying = toast(&tr!("app-trying-again"), Duration::from_secs(4));
+                state.show_toast(&trying, false);
                 read(&state);
             }
             Err(error) => not_recorded(&state, &error),

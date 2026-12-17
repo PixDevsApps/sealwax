@@ -42,10 +42,11 @@ pub enum Attention {
         cause: Cause,
     },
     /// A message was sent, but its copy isn't in the Sent folder (`problem` says why): Sealwax
-    /// keeps it, and only the user's word lets it go. `what` names it, as above.
+    /// keeps it, and only the user's word lets it go. `what` names it, as above; without a
+    /// `problem`, the engine hasn't said why since Sealwax started.
     SentCopy {
         what: String,
-        problem: SentCopyProblem,
+        problem: Option<SentCopyProblem>,
     },
     /// The account's rules file can't run, so no rule runs until it is fixed (M9, ADR-020):
     /// `problem` says where and why ("Line 3, column 7: …").
