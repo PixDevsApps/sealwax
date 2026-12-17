@@ -24,7 +24,7 @@ use crate::test_hooks::{self, Log};
 use backend::Backend;
 #[cfg(feature = "test-hooks")]
 pub use card::Ending;
-pub(crate) use card::{Composer, Unkept};
+pub(crate) use card::{Composer, Held, Unkept};
 #[cfg(feature = "test-hooks")]
 use stand_in::StandIn;
 use gtk4 as gtk;
@@ -103,6 +103,8 @@ thread_local! {
     static KEYS_FOLLOWED: Cell<bool> = const { Cell::new(false) };
     /// [`ready_to_leave`] is at it.
     static LEAVING: Cell<bool> = const { Cell::new(false) };
+    /// The cards as they are while they are kept before the window or Sealwax goes.
+    static HELD: RefCell<Vec<Held>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Opens a composer card for `request` in the main window, shown first if it isn't, and puts
@@ -308,18 +310,33 @@ pub(crate) fn is_leaving() -> bool {
     LEAVING.get()
 }
 
+/// Lets nothing more reach any card until [`let_go`].
+fn hold_all() {
+    let held = composers().iter().map(Composer::hold).collect();
+    HELD.with(|cards| cards.replace(held));
+}
+
+fn let_go() {
+    drop(HELD.take());
+}
+
 /// Waits until every card and quick reply is saved, before `window` goes, and asks the user
-/// when one can't be or it takes long. Whether to go on; if not, everything is as it was.
+/// when one can't be or it takes long. Whether to go on, with [`save_all`]: the cards take
+/// nothing more then. If not, everything is as it was.
 pub(crate) async fn ready_to_leave(window: &adw::ApplicationWindow, leave: Leave) -> bool {
     if LEAVING.replace(true) {
         return false;
     }
     let ready = loop {
+        hold_all();
         match keep_or_ask(window, leave).await {
             Answer::Retry => {}
             answer => break answer == Answer::Go,
         }
     };
+    if !ready {
+        let_go();
+    }
     LEAVING.set(false);
     ready
 }
@@ -383,14 +400,16 @@ async fn keep_all() -> Result<(), Stuck> {
             return Err(Stuck { card, why });
         }
     }
-    if crate::compose_actions::keep_quick_texts().await {
-        Ok(())
-    } else {
-        Err(Stuck {
-            card: None,
-            why: Unkept::Draft,
-        })
+    // Again while there is more: a quick reply can be written in meanwhile.
+    while crate::compose_actions::is_quick_unsaved() {
+        if !crate::compose_actions::keep_quick_texts().await {
+            return Err(Stuck {
+                card: None,
+                why: Unkept::Draft,
+            });
+        }
     }
+    Ok(())
 }
 
 fn answered(response: &str) -> Answer {
@@ -442,6 +461,7 @@ pub(crate) async fn ask_unsaved(parent: &impl IsA<gtk::Widget>, leave: Leave) ->
 /// Saves every open draft and quick reply and lets the cards go; Quit waits for it (at most
 /// [`SAVE_ON_QUIT`]) before it destroys the windows.
 pub(crate) async fn save_all() {
+    hold_all();
     let saving = async {
         // All at once: one that takes long doesn't keep the others from being saved.
         let cards: Vec<_> = composers()
@@ -454,10 +474,14 @@ pub(crate) async fn save_all() {
         for card in cards {
             let _ = card.await;
         }
+        while crate::compose_actions::is_quick_unsaved()
+            && crate::compose_actions::keep_quick_texts().await
+        {}
     };
     if crate::mailbox::with_timeout(saving, SAVE_ON_QUIT).await.is_none() {
         tracing::warn!("composer: stopped waiting for the drafts to be saved");
     }
+    let_go();
 }
 
 /// The main window closing (into background mode, or for good) first saves the drafts its

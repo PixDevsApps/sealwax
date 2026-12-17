@@ -225,13 +225,13 @@ impl Drop for Claim {
     }
 }
 
-/// Send has the card: what goes out is what it held when Send was pressed, so nothing reaches
-/// its fields and its text until this is dropped (a refused send).
-struct Held(Rc<Inner>);
+/// What the card holds is being sent, or kept before it goes: nothing reaches its fields and its
+/// text until every one of these is dropped (a refused send, a window that stays).
+pub(crate) struct Held(Rc<Inner>);
 
 impl Held {
     fn new(inner: &Rc<Inner>) -> Self {
-        inner.held.set(true);
+        inner.held.set(inner.held.get() + 1);
         inner.root.set_can_target(false);
         Self(inner.clone())
     }
@@ -239,8 +239,9 @@ impl Held {
 
 impl Drop for Held {
     fn drop(&mut self) {
-        self.0.held.set(false);
-        self.0.root.set_can_target(true);
+        let others = self.0.held.get() - 1;
+        self.0.held.set(others);
+        self.0.root.set_can_target(others == 0);
     }
 }
 
@@ -358,8 +359,8 @@ struct Inner {
     timer: RefCell<Option<glib::SourceId>>,
     ending: Cell<Ending>,
     closing: Cell<bool>,
-    /// [`Held`] has the card.
-    held: Cell<bool>,
+    /// How many [`Held`] have the card.
+    held: Cell<usize>,
     /// The card's last save for a closing window or Quit runs; it goes on when they stop
     /// waiting for it.
     leaving: Cell<bool>,
@@ -471,7 +472,7 @@ impl Composer {
             timer: RefCell::new(None),
             ending: Cell::new(Ending::Open),
             closing: Cell::new(false),
-            held: Cell::new(false),
+            held: Cell::new(0),
             leaving: Cell::new(false),
             ran: RefCell::new(Vec::new()),
             theme_listener: Cell::new(None),
@@ -706,6 +707,11 @@ impl Composer {
     /// Lets the card's resources go without saving: its window is gone.
     pub(crate) fn release(&self) {
         self.inner.destroyed();
+    }
+
+    /// Keeps the card as it is until the answer is dropped.
+    pub(crate) fn hold(&self) -> Held {
+        Held::new(&self.inner)
     }
 
     /// Waits for what is still being added and saves the draft, for a card that is about to go
@@ -1298,6 +1304,7 @@ impl Inner {
             self.actions.set_applies(id, false);
         }
         self.actions.set_applies(ActionId::Send, false);
+        self.let_write(false);
 
         let styles = gio::SimpleActionGroup::new();
         let style = gio::SimpleAction::new("style", Some(glib::VariantTy::STRING));
@@ -1381,7 +1388,7 @@ impl Inner {
         hold.set_propagation_phase(gtk::PropagationPhase::Capture);
         let weak = Rc::downgrade(self);
         hold.connect_key_pressed(move |_, _, _, _| {
-            let held = weak.upgrade().is_some_and(|inner| inner.held.get());
+            let held = weak.upgrade().is_some_and(|inner| inner.held.get() > 0);
             match held {
                 true => glib::Propagation::Stop,
                 false => glib::Propagation::Proceed,
@@ -1407,7 +1414,7 @@ impl Inner {
             let weak = Rc::downgrade(self);
             field.connect_changed(move || {
                 if let Some(inner) = weak.upgrade() {
-                    inner.changed();
+                    inner.field_changed();
                     inner.refresh_keys();
                 }
             });
@@ -1425,7 +1432,7 @@ impl Inner {
         self.widgets.subject.connect_changed(move |_| {
             if let Some(inner) = weak.upgrade() {
                 inner.show_title();
-                inner.changed();
+                inner.field_changed();
             }
         });
         let weak = Rc::downgrade(self);
@@ -1434,7 +1441,7 @@ impl Inner {
                 inner.given.set(true);
                 inner.waiting.take();
                 inner.update_size();
-                inner.changed();
+                inner.field_changed();
             }
         });
         let weak = Rc::downgrade(self);
@@ -1797,6 +1804,16 @@ impl Inner {
         self.base.replace(Some(draft));
         self.show_protection(&protection);
         self.actions.set_applies(ActionId::Send, true);
+        self.let_write(true);
+    }
+
+    /// Whether the fields take anything: not before the draft is in them, which would replace it.
+    fn let_write(&self, on: bool) {
+        for field in [&self.widgets.to, &self.widgets.cc, &self.widgets.bcc] {
+            field.entry().set_editable(on);
+        }
+        self.widgets.subject.set_editable(on);
+        self.actions.set_applies(ActionId::AttachFile, on);
     }
 
     // Signing and encrypting (ADR-032).
@@ -2021,7 +2038,7 @@ impl Inner {
         let Some(sender) = self.senders.borrow().get(index).cloned() else {
             return;
         };
-        if index == self.sender.get() {
+        if index == self.sender.get() || self.held.get() > 0 {
             return;
         }
         self.sender.set(index);
@@ -2279,11 +2296,15 @@ impl Inner {
     }
 
     fn run(self: &Rc<Self>, id: ActionId) {
+        // These three see to it themselves.
+        let ends = [ActionId::Send, ActionId::DiscardDraft, ActionId::CloseComposer];
+        if self.held.get() > 0 && !ends.contains(&id) {
+            return;
+        }
         let editor = &self.editor;
         match id {
             ActionId::Send => {
-                let inner = self.clone();
-                glib::spawn_future_local(async move { inner.send().await });
+                self.send();
                 return;
             }
             ActionId::AttachFile => {
@@ -2383,10 +2404,23 @@ impl Inner {
 
     // Autosave.
 
+    /// A field or the attachments changed, perhaps before the body has loaded.
+    fn field_changed(self: &Rc<Self>) {
+        if self.base.borrow().is_some() {
+            self.note_change();
+        }
+    }
+
+    fn changed(self: &Rc<Self>) {
+        if self.loaded.get() {
+            self.note_change();
+        }
+    }
+
     /// The body or a field changed: save at most `MAX_BEHIND` after the first unsaved change,
     /// and `IDLE_SAVE` after the last.
-    fn changed(self: &Rc<Self>) {
-        if !self.loaded.get() || self.ending.get() != Ending::Open {
+    fn note_change(self: &Rc<Self>) {
+        if self.ending.get() != Ending::Open {
             return;
         }
         self.edited.set(self.edited.get() + 1);
@@ -2564,7 +2598,7 @@ impl Inner {
     /// Everything the card holds is in its draft, or why not.
     async fn keep(self: &Rc<Self>) -> Result<(), Unkept> {
         if self.base.borrow().is_none() {
-            // Nothing was prepared, so nothing could be written.
+            // Nothing was prepared, and nothing is written before ([`Inner::let_write`]).
             return Ok(());
         }
         self.files_in().await?;
@@ -2778,6 +2812,9 @@ impl Inner {
     /// Files dropped on the window: images over the body go inline, everything else is
     /// attached.
     fn drop_files(self: &Rc<Self>, paths: Vec<PathBuf>, over_body: bool) {
+        if self.base.borrow().is_none() {
+            return;
+        }
         let images = over_body
             && self.loaded.get()
             && paths.iter().all(|path| {
@@ -2879,7 +2916,7 @@ impl Inner {
 
     // Send, discard and close.
 
-    async fn send(self: Rc<Self>) {
+    fn send(self: &Rc<Self>) {
         let Some(id) = self.id.get() else {
             return;
         };
@@ -2887,10 +2924,19 @@ impl Inner {
             return;
         }
         // One Send at a time: a second could queue again what Undo has just taken back.
-        let Some(_claim) = self.claim() else {
+        let Some(claim) = self.claim() else {
             return;
         };
-        let _held = Held::new(&self);
+        // From here, not from when the task runs: what goes out is what the card holds now.
+        let held = Held::new(self);
+        let inner = self.clone();
+        glib::spawn_future_local(async move {
+            let (_claim, _held) = (claim, held);
+            inner.send_held(id).await;
+        });
+    }
+
+    async fn send_held(self: &Rc<Self>, id: DraftId) {
         self.wait_while(&self.saving).await;
         let Some(draft) = self.to_send().await else {
             return;

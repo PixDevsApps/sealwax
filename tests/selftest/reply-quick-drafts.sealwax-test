@@ -125,3 +125,41 @@ sleep 1800
 assert-stand-in sent 2
 composer-slow-prepare 0
 assert-conversation criticals 0
+
+# Sent, and the window closed and opened again while it is prepared: the new window finds the
+# draft that kept it, but it goes once, and its box empties then.
+action win.quick-reply
+type "Only once."
+wait-until assert-stand-in quick-draft trip-6 "Only once."
+quick-store-draft trip-6 "Only once."
+background true
+composer-slow-prepare 4000
+key <Control>Return
+close-window
+wait-until assert-window false
+action app.show-main-window
+wait-until assert-window true
+conversation-show trip-6
+wait-until assert-quick-reply text "Only once."
+action win.quick-reply
+key <Control>Return
+wait-until assert-stand-in sent 3
+wait-until assert-quick-reply text ""
+sleep 4500
+assert-stand-in sent 3
+assert-quick-reply text ""
+
+# The first save takes long, and the user would rather keep the window open: the text is kept
+# all the same, and so is what is typed after it.
+action win.quick-reply
+type "Slowly"
+close-window
+wait-until assert-dialog "Still saving"
+composer-leave-answer saving stay
+assert-window true
+action win.quick-reply
+type " but surely"
+wait-until assert-stand-in quick-draft trip-6 "Slowly but surely"
+composer-slow-prepare 0
+close-window
+wait-until assert-window false

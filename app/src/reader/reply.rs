@@ -217,14 +217,21 @@ pub(super) type QuickFinder = Rc<dyn Fn(MessageId) -> Local<Option<String>>>;
 /// The addresses the account of a folder sends from.
 type OwnAddresses = Box<dyn Fn(FolderId) -> Vec<String>>;
 
+thread_local! {
+    /// The messages whose quick reply is on its way to the send seam: one at a time each, also
+    /// when the conversation, or a new window, shows it again meanwhile.
+    static SENDING: RefCell<HashSet<MessageId>> = RefCell::default();
+}
+
+fn is_sending(message: MessageId) -> bool {
+    SENDING.with_borrow(|sending| sending.contains(&message))
+}
+
 /// The reader's side of replying: the quick replies' texts, and where requests go.
 #[derive(Default)]
 pub(super) struct Quick {
     /// What each message's quick reply holds, while it holds anything.
     texts: RefCell<HashMap<MessageId, String>>,
-    /// The messages whose quick reply is on its way to the send seam: one at a time each, also
-    /// when the conversation was left and shows again meanwhile.
-    sending: RefCell<HashSet<MessageId>>,
     on_compose: RefCell<Vec<ComposeListener>>,
     on_unsubscribe: RefCell<Vec<MessageListener>>,
     send: RefCell<Option<QuickSend>>,
@@ -451,6 +458,12 @@ impl Reader {
     /// and queued with Undo send). Without one, Send keeps the text.
     pub fn set_quick_send(&self, send: impl Fn(MessageId, String) -> Local<bool> + 'static) {
         self.inner.quick.send.replace(Some(Rc::new(send)));
+    }
+
+    /// The quick reply to `message` was sent with `text`, or (`taken` is false) wasn't, perhaps
+    /// from a window that has closed since.
+    pub(crate) fn quick_reply_sent(&self, message: MessageId, text: &str, taken: bool) {
+        self.inner.quick_reply_sent(message, text, taken);
     }
 
     /// Runs `listener` with every change of a quick reply's text and the message it answers
@@ -707,7 +720,7 @@ impl Inner {
         let keymap = self.keymap.borrow().clone();
         let (label, known) = self.quick_label(key, target, &message, &mine);
         let quick = QuickReply::new(target, &label, &text, &keymap);
-        quick.set_sending(self.quick.sending.borrow().contains(&target));
+        quick.set_sending(is_sending(target));
         if !known {
             self.label_quick_reply_later(&quick);
         }
@@ -1022,7 +1035,7 @@ impl Inner {
         let Some(quick) = self.shown_quick() else {
             return;
         };
-        if quick.sending.get() {
+        if is_sending(quick.target()) {
             return;
         }
         let (message, text) = (quick.target(), quick.text());
@@ -1048,7 +1061,7 @@ impl Inner {
         let Some(quick) = self.shown_quick() else {
             return;
         };
-        if !quick.has_text() || quick.sending.get() {
+        if !quick.has_text() || is_sending(quick.target()) {
             return;
         }
         let Some(send) = self.quick.send.borrow().clone() else {
@@ -1056,37 +1069,44 @@ impl Inner {
             return;
         };
         let (target, text) = (quick.target(), quick.text());
-        quick.set_sending(true);
-        self.quick.sending.borrow_mut().insert(target);
+        SENDING.with_borrow_mut(|sending| sending.insert(target));
+        for quick in self.quicks_of(target) {
+            quick.set_sending(true);
+        }
         self.quick_changed();
         let taken = send(target, text.clone());
         let inner = Rc::downgrade(self);
         glib::spawn_future_local(async move {
             let taken = taken.await;
-            let Some(inner) = inner.upgrade() else {
-                return;
-            };
-            inner.quick.sending.borrow_mut().remove(&target);
-            let quicks = inner.quicks_of(target);
-            for quick in &quicks {
-                quick.set_sending(false);
-                if taken && quick.text() == text {
-                    quick.set_text("");
-                }
+            SENDING.with_borrow_mut(|sending| sending.remove(&target));
+            if let Some(inner) = inner.upgrade() {
+                inner.quick_reply_sent(target, &text, taken);
             }
-            if taken && quicks.is_empty() {
-                let mut texts = inner.quick.texts.borrow_mut();
-                let sent = texts.get(&target).is_none_or(|held| *held == text);
-                if sent {
-                    texts.remove(&target);
-                }
-                drop(texts);
-                if sent {
-                    inner.quick_text_is(target, "");
-                }
-            }
-            inner.quick_changed();
         });
+    }
+
+    /// The quick reply to `target` was sent with `text`, or (`taken` is false) wasn't: its box
+    /// can be written in again, and is empty once its text is gone.
+    fn quick_reply_sent(&self, target: MessageId, text: &str, taken: bool) {
+        let quicks = self.quicks_of(target);
+        for quick in &quicks {
+            quick.set_sending(false);
+            if taken && quick.text() == text {
+                quick.set_text("");
+            }
+        }
+        if taken && quicks.is_empty() {
+            let mut texts = self.quick.texts.borrow_mut();
+            let sent = texts.get(&target).is_none_or(|held| *held == text);
+            if sent {
+                texts.remove(&target);
+            }
+            drop(texts);
+            if sent {
+                self.quick_text_is(target, "");
+            }
+        }
+        self.quick_changed();
     }
 
     /// Escape in the quick reply: the focus goes to the message it answers, else the selected

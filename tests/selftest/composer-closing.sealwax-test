@@ -145,6 +145,32 @@ wait-until assert-window false
 assert-composer count 0
 wait-until assert-composer db last open false
 
+# While the window waits nothing more reaches any card, not only the one that is being kept.
+action app.show-main-window
+wait-until assert-window true
+composer-open new
+composer-wait
+composer-focus subject
+composer-type "Kept"
+composer-open new
+composer-wait
+composer-hold-files on
+composer-attach $TMP/report.bin
+composer-pick 0
+composer-focus subject
+close-window
+composer-type "lost"
+assert-composer subject "Kept"
+wait-until assert-dialog "Still saving"
+composer-leave-answer saving stay
+composer-focus subject
+composer-type "!"
+composer-hold-files off
+close-window
+wait-until assert-window false
+action app.show-main-window
+wait-until assert-window true
+
 # A quick reply's last words are kept too, before the window goes and not a moment later.
 composer-open new
 composer-wait
@@ -154,3 +180,24 @@ close-window
 wait-until assert-window false
 composer-quick-draft plans
 assert-composer db last html "Quick words"
+
+# While a draft is being prepared nothing can be written that it would replace.
+action app.show-main-window
+wait-until assert-window true
+composer-backend stand-in
+composer-slow-prepare 1500
+composer-open reply
+composer-focus subject
+composer-type "early"
+composer-drop window $TMP/report.bin
+assert-composer loaded false
+assert-composer subject ""
+composer-wait
+assert-composer subject "Re: The quarterly figures"
+assert-composer attachments 0
+composer-focus subject
+composer-key End
+composer-type " late"
+assert-composer subject "Re: The quarterly figures late"
+composer-slow-prepare 0
+composer-close

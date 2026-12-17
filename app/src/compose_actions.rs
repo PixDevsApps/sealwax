@@ -86,7 +86,11 @@ pub(crate) fn connect_reader(reader: &Reader, window: &Window) {
         let app = weak.upgrade();
         Box::pin(async move {
             match app {
-                Some(app) => send_quick(&app, message, text).await,
+                Some(app) => {
+                    let taken = send_quick(&app, message, text.clone()).await;
+                    quick_sent(&app, message, &text, taken).await;
+                    taken
+                }
                 None => false,
             }
         })
@@ -377,6 +381,18 @@ async fn send_quick(app: &SealwaxApplication, message: MessageId, text: String) 
     }
 }
 
+/// The quick reply to `message` was sent with `text`, or wasn't: the window it was sent from may
+/// be gone, and the one shown now may have found the same text in its draft.
+async fn quick_sent(app: &SealwaxApplication, message: MessageId, text: &str, taken: bool) {
+    let keeper = KEEPER.with(|keeper| keeper.borrow().clone());
+    if taken && let Some(keeper) = keeper {
+        keeper.sent(message, text).await;
+    }
+    if let Some(reader) = app.state().reader() {
+        reader.quick_reply_sent(message, text, taken);
+    }
+}
+
 /// How long the quick reply's text rests before it is saved as a draft, and the most it waits
 /// while the typing goes on (PRD C5: at most 5 s behind the typing).
 pub(crate) const QUICK_SAVE_IDLE: Duration = Duration::from_secs(2);
@@ -392,6 +408,8 @@ struct Kept {
     timer: Option<glib::SourceId>,
     first_unsaved: Option<Instant>,
     busy: bool,
+    /// What was last sent from it: not to be found again.
+    sent: Option<String>,
 }
 
 thread_local! {
@@ -403,7 +421,10 @@ thread_local! {
 pub(crate) async fn quick_text_kept(message: MessageId, text: &str) -> bool {
     let keeper = KEEPER.with(|keeper| keeper.borrow().clone());
     match keeper {
-        Some(keeper) => keeper.save_now(message, text).await,
+        Some(keeper) => {
+            keeper.save_now(message).await
+                && (keeper.kept.borrow().get(&message)).is_some_and(|entry| entry.saved == text)
+        }
         None => false,
     }
 }
@@ -420,8 +441,8 @@ pub(crate) async fn keep_quick_texts() -> bool {
         return true;
     };
     let mut kept = true;
-    for (message, text) in keeper.unsaved() {
-        kept &= keeper.save_now(message, &text).await;
+    for message in keeper.unsaved() {
+        kept &= keeper.save_now(message).await;
     }
     kept
 }
@@ -448,12 +469,12 @@ struct QuickDrafts {
 }
 
 impl QuickDrafts {
-    fn unsaved(&self) -> Vec<(MessageId, String)> {
+    fn unsaved(&self) -> Vec<MessageId> {
         self.kept
             .borrow()
             .iter()
-            .filter(|(_, entry)| entry.text != entry.saved)
-            .map(|(message, entry)| (*message, entry.text.clone()))
+            .filter(|(_, entry)| entry.busy || entry.text != entry.saved)
+            .map(|(message, _)| *message)
             .collect()
     }
 
@@ -480,7 +501,8 @@ impl QuickDrafts {
         }));
     }
 
-    async fn save_now(self: &Rc<Self>, message: MessageId, text: &str) -> bool {
+    /// Saves what the quick reply holds once no save is running; `false` when it can't be.
+    async fn save_now(self: &Rc<Self>, message: MessageId) -> bool {
         loop {
             let busy = {
                 let mut kept = self.kept.borrow_mut();
@@ -495,9 +517,7 @@ impl QuickDrafts {
                 entry.busy
             };
             if !busy {
-                let saved = self.save(message).await;
-                let kept = self.kept.borrow();
-                return saved && kept.get(&message).is_some_and(|entry| entry.saved == text);
+                return self.save(message).await;
             }
             glib::timeout_future(Duration::from_millis(50)).await;
         }
@@ -513,7 +533,17 @@ impl QuickDrafts {
     }
 
     /// Saves what the quick reply holds, unless a save is running; `false` when it isn't saved.
+    /// In a task of its own: whoever waits for it may stop waiting, and it still ends.
     async fn save(self: &Rc<Self>, message: MessageId) -> bool {
+        let keeper = self.clone();
+        let saved = glib::spawn_future_local(async move { keeper.save_held(message).await });
+        saved.await.unwrap_or(false)
+    }
+
+    async fn save_held(self: &Rc<Self>, message: MessageId) -> bool {
+        let Some(app) = self.app.upgrade() else {
+            return false;
+        };
         let (text, draft) = {
             let mut kept = self.kept.borrow_mut();
             let Some(entry) = kept.get_mut(&message) else {
@@ -524,9 +554,6 @@ impl QuickDrafts {
             }
             entry.busy = true;
             (entry.text.clone(), entry.draft.clone())
-        };
-        let Some(app) = self.app.upgrade() else {
-            return false;
         };
         let saved = keep(&app, message, &text, draft).await;
         let done = saved.is_ok();
@@ -549,6 +576,23 @@ impl QuickDrafts {
         done
     }
 
+    /// The quick reply to `message` was sent with `text`: the draft that kept it goes, unless it
+    /// holds something else by now.
+    async fn sent(self: &Rc<Self>, message: MessageId, text: &str) {
+        if !self.kept.borrow().contains_key(&message) {
+            self.find(message).await;
+        }
+        let holds = {
+            let mut kept = self.kept.borrow_mut();
+            let entry = kept.entry(message).or_default();
+            entry.sent = Some(text.to_owned());
+            entry.text == text
+        };
+        if holds {
+            self.changed(message, "");
+        }
+    }
+
     /// What the quick reply held for `message` before this session: the text of its draft,
     /// when the draft's body is the quick reply's plain text.
     fn find(self: &Rc<Self>, message: MessageId) -> crate::reader::Local<Option<String>> {
@@ -565,6 +609,9 @@ impl QuickDrafts {
             let text = typed_text(&stored.draft.html)?;
             let mut kept = keeper.kept.borrow_mut();
             let entry = kept.entry(message).or_default();
+            if entry.sent.as_ref() == Some(&text) {
+                return None;
+            }
             if entry.draft.is_none() && entry.text.is_empty() {
                 entry.draft = Some((stored.id, stored.revision, stored.draft));
                 entry.text = text.clone();
