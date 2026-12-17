@@ -108,12 +108,15 @@ fn shown(conversation: &Conversation) -> Vec<MessageId> {
 #[test]
 fn oldest_first_by_date_then_id_with_each_folders_role() {
     let fx = local();
+    let visitor = vec![Address::new("Visitor", "visitor@example.test")];
+    let mut form = mail(fx.sent, 1, "b", Some("a"), 20);
+    form.headers.reply_to = visitor.clone();
     // Arrival order isn't date order: a first sync goes newest first.
     let ids = ingest(
         &fx.store,
         vec![
             mail(fx.inbox, 3, "c", Some("b"), 30),
-            mail(fx.sent, 1, "b", Some("a"), 20),
+            form,
             mail(fx.inbox, 1, "a", None, 10),
             mail(fx.inbox, 2, "tie", Some("a"), 30),
             mail(fx.inbox, 4, "alone", None, 15),
@@ -125,6 +128,8 @@ fn oldest_first_by_date_then_id_with_each_folders_role() {
     assert_eq!(shown(&found), [a, b, c.min(tie), c.max(tie)]);
     assert_eq!(found.messages[1].role, FolderRole::Sent);
     assert_eq!(found.messages[0].role, FolderRole::Inbox);
+    assert_eq!(found.messages[1].reply_to, visitor);
+    assert!(found.messages[0].reply_to.is_empty());
     assert_eq!(found.messages[0].summary.snippet, "snippet a");
     assert!(found.left_out.is_empty());
     assert!(

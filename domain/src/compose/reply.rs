@@ -346,7 +346,11 @@ pub fn recipients(
     };
     let own = |address: &Address| identity::is_own(senders, &address.email);
     let reply_to = valid(&headers.reply_to);
-    let sent_by_me = headers.from.iter().any(own) && reply_to.iter().all(own);
+    let sent_by_me = is_own_message(
+        headers.from.iter().map(|from| from.email.as_str()),
+        &headers.reply_to,
+        |email| identity::is_own(senders, email),
+    );
     let primary = if sent_by_me {
         valid(&headers.to)
     } else if !reply_to.is_empty() {
@@ -483,15 +487,29 @@ pub fn everyone(headers: &Headers, mine: &[String]) -> Vec<Address> {
     to.into_iter().chain(cc).collect()
 }
 
+/// Whether a message `from` these addresses, with `reply_to` in its Reply-To, is one the user
+/// sent: from an address of theirs (`own`), and answered nowhere else. A website's contact form
+/// writes from its owner's address with the visitor in Reply-To: that one the user received.
+pub fn is_own_message<'a>(
+    from: impl IntoIterator<Item = &'a str>,
+    reply_to: &[Address],
+    own: impl Fn(&str) -> bool,
+) -> bool {
+    from.into_iter().any(&own)
+        && reply_to
+            .iter()
+            .filter(|address| crate::address::is_sendable(&address.email))
+            .all(|address| own(&address.email))
+}
+
 /// The message a quick reply answers, of `messages` oldest first: the latest that isn't the
-/// user's own (`sender` among `mine`) and isn't a draft; when every message is the user's own,
-/// the latest that isn't a draft; `None` when there are only drafts.
-pub fn reply_target<'a, T>(
-    messages: &'a [T],
-    mine: &[String],
-    sender: impl Fn(&T) -> &str,
+/// user's own (`is_own`: [`is_own_message`]) and isn't a draft; when every message is the user's
+/// own, the latest that isn't a draft; `None` when there are only drafts.
+pub fn reply_target<T>(
+    messages: &[T],
+    is_own: impl Fn(&T) -> bool,
     is_draft: impl Fn(&T) -> bool,
-) -> Option<&'a T> {
+) -> Option<&T> {
     let candidates: Vec<&T> = messages
         .iter()
         .filter(|message| !is_draft(message))
@@ -499,11 +517,7 @@ pub fn reply_target<'a, T>(
     candidates
         .iter()
         .rev()
-        .find(|message| {
-            !mine
-                .iter()
-                .any(|own| crate::address::same(own, sender(message)))
-        })
+        .find(|message| !is_own(message))
         .or(candidates.last())
         .copied()
 }

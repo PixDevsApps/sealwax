@@ -26,7 +26,7 @@ use sealwax_ui_model::actions::ActionId;
 use sealwax_domain::compose::ReplyKind;
 use sealwax_domain::compose::reply as compose_reply;
 use sealwax_ui_model::keymap::Keymap;
-use sealwax_domain::model::{Address, FolderRole, MessageId, MessageSummary};
+use sealwax_domain::model::{Address, FolderRole, MessageId};
 use sealwax_infrastructure::store::ConversationMessage;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -112,25 +112,41 @@ pub(super) fn reply_all_label(everyone: &[Address]) -> Option<String> {
 pub(super) fn reply_target(messages: &[ConversationMessage], mine: &[String]) -> Option<MessageId> {
     compose_reply::reply_target(
         messages,
-        mine,
-        |message| &message.summary.sender_email,
+        |message| is_mine(message, mine),
         |message| message.role == FolderRole::Drafts,
     )
     .map(|message| message.summary.id)
 }
 
-fn is_mine(summary: &MessageSummary, mine: &[String]) -> bool {
-    mine.iter()
-        .any(|address| sealwax_domain::address::same(address, &summary.sender_email))
+fn is_mine(message: &ConversationMessage, mine: &[String]) -> bool {
+    let own = |email: &str| {
+        mine.iter()
+            .any(|address| sealwax_domain::address::same(address, email))
+    };
+    compose_reply::is_own_message(
+        [message.summary.sender_email.as_str()],
+        &message.reply_to,
+        own,
+    )
 }
 
-/// "Reply to Tomas Berg" (the sender's name, else the address); just "Reply" for the user's own
-/// message, whose reply goes to its recipients or its Reply-To (`compose::reply::recipients`),
-/// which the summary doesn't hold.
-pub(super) fn reply_label(summary: &MessageSummary, mine: &[String]) -> String {
-    if is_mine(summary, mine) {
+/// "Reply to Tomas Berg": whom Reply answers (`compose::reply::recipients`), the Reply-To's
+/// addresses or the sender, by name, else by address; just "Reply" for the user's own message,
+/// whose reply goes to its recipients, which the conversation doesn't hold.
+pub(super) fn reply_label(message: &ConversationMessage, mine: &[String]) -> String {
+    if is_mine(message, mine) {
         return tr!("reader-quick-reply");
     }
+    let reply_to: Vec<Address> = message
+        .reply_to
+        .iter()
+        .filter(|address| sealwax_domain::address::is_sendable(&address.email))
+        .cloned()
+        .collect();
+    if let Some(label) = reply_all_label(&reply_to) {
+        return label;
+    }
+    let summary = &message.summary;
     let name = summary.sender_name.trim();
     let name = if name.is_empty() {
         summary.sender_email.trim()
@@ -637,15 +653,13 @@ impl Inner {
                 }
                 let messages = page_messages(page);
                 let target = reply_target(&messages, &mine)?;
-                let summary = messages
-                    .iter()
-                    .find(|message| message.summary.id == target)?
-                    .summary
-                    .clone();
-                Some((target, summary))
+                let message = messages
+                    .into_iter()
+                    .find(|message| message.summary.id == target)?;
+                Some((target, message))
             })
             .flatten();
-        let Some((target, summary)) = target else {
+        let Some((target, message)) = target else {
             return;
         };
         let text = self
@@ -656,7 +670,7 @@ impl Inner {
             .cloned()
             .unwrap_or_default();
         let keymap = self.keymap.borrow().clone();
-        let (label, known) = self.quick_label(key, target, &summary, &mine);
+        let (label, known) = self.quick_label(key, target, &message, &mine);
         let quick = QuickReply::new(target, &label, &text, &keymap);
         if !known {
             self.label_quick_reply_later(&quick);
@@ -848,15 +862,13 @@ impl Inner {
                 if target == quick.target() {
                     return None;
                 }
-                let summary = messages
-                    .iter()
-                    .find(|message| message.summary.id == target)?
-                    .summary
-                    .clone();
-                Some((quick, target, summary))
+                let message = messages
+                    .into_iter()
+                    .find(|message| message.summary.id == target)?;
+                Some((quick, target, message))
             })
             .flatten();
-        if let Some((quick, target, summary)) = change {
+        if let Some((quick, target, message)) = change {
             let text = self
                 .quick
                 .texts
@@ -864,7 +876,7 @@ impl Inner {
                 .get(&target)
                 .cloned()
                 .unwrap_or_default();
-            let (label, known) = self.quick_label(key, target, &summary, &mine);
+            let (label, known) = self.quick_label(key, target, &message, &mine);
             quick.retarget(target, &label, &text);
             if !known {
                 self.label_quick_reply_later(&quick);
@@ -882,10 +894,10 @@ impl Inner {
         &self,
         key: u64,
         target: MessageId,
-        summary: &MessageSummary,
+        message: &ConversationMessage,
         mine: &[String],
     ) -> (String, bool) {
-        let sender = reply_label(summary, mine);
+        let sender = reply_label(message, mine);
         if !self.reply_all.get() {
             return (sender, true);
         }
@@ -1067,7 +1079,7 @@ impl Inner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sealwax_domain::model::{Flags, FolderId, Headers, ThreadId};
+    use sealwax_domain::model::{Flags, FolderId, Headers, MessageSummary, ThreadId};
 
     fn message(id: i64, from: &str, role: FolderRole) -> ConversationMessage {
         ConversationMessage {
@@ -1086,6 +1098,7 @@ mod tests {
                 subscription: false,
                 pinned: false,
             },
+            reply_to: Vec::new(),
             role,
             copies: Vec::new(),
         }
@@ -1179,6 +1192,17 @@ mod tests {
         let drafts = [message(1, "alex@example.test", FolderRole::Drafts)];
         assert_eq!(reply_target(&drafts, &mine), None);
         assert_eq!(reply_target(&[], &mine), None);
+        // A contact form's message, from the user's own address with the visitor in Reply-To,
+        // was received; with the user's own in Reply-To it was sent.
+        let form = |reply_to: &str| {
+            let mut form = message(3, "alex@example.test", inbox);
+            form.reply_to = vec![Address::new("Visitor", reply_to)];
+            [message(1, "ingrid@example.test", inbox), form]
+        };
+        let target = reply_target(&form("visitor@example.test"), &mine);
+        assert_eq!(target, Some(MessageId(3)));
+        let target = reply_target(&form("ALEX@example.test"), &mine);
+        assert_eq!(target, Some(MessageId(1)));
         // Without the user's addresses, the latest.
         assert_eq!(reply_target(&conversation, &[]), Some(MessageId(3)));
     }
@@ -1186,13 +1210,18 @@ mod tests {
     #[test]
     fn labels_name_whom_the_reply_goes_to() {
         let mine = vec!["alex@example.test".to_owned()];
-        let mut summary = message(1, "tomas@example.test", FolderRole::Inbox).summary;
-        assert_eq!(reply_label(&summary, &mine), "Reply to tomas@example.test");
-        summary.sender_name = "Tomas Berg".into();
-        assert_eq!(reply_label(&summary, &mine), "Reply to Tomas Berg");
-        summary.sender_email = "alex@example.test".into();
-        assert_eq!(reply_label(&summary, &mine), "Reply");
-        let nobody = message(2, "", FolderRole::Inbox).summary;
+        let mut received = message(1, "tomas@example.test", FolderRole::Inbox);
+        assert_eq!(reply_label(&received, &mine), "Reply to tomas@example.test");
+        received.summary.sender_name = "Tomas Berg".into();
+        assert_eq!(reply_label(&received, &mine), "Reply to Tomas Berg");
+        received.summary.sender_email = "alex@example.test".into();
+        assert_eq!(reply_label(&received, &mine), "Reply");
+        // The Reply-To is whom the reply goes to, whoever the message is from.
+        received.reply_to = vec![Address::new("Visitor", "visitor@example.test")];
+        assert_eq!(reply_label(&received, &mine), "Reply to Visitor");
+        received.summary.sender_email = "noreply@example.test".into();
+        assert_eq!(reply_label(&received, &mine), "Reply to Visitor");
+        let nobody = message(2, "", FolderRole::Inbox);
         assert_eq!(reply_label(&nobody, &mine), "Reply");
     }
 

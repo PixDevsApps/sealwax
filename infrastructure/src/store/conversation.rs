@@ -7,13 +7,15 @@
 
 use super::reader::ReadJob;
 use super::{Reply, Store, Versioned, overlay};
-use sealwax_domain::model::{FolderRole, MessageId, MessageSummary, ThreadId};
+use sealwax_domain::model::{Address, FolderRole, MessageId, MessageSummary, ThreadId};
 use std::collections::HashMap;
 
 /// One message as the conversation shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConversationMessage {
     pub summary: MessageSummary,
+    /// Its Reply-To, where it has one.
+    pub reply_to: Vec<Address>,
     /// The role of the folder it is in.
     pub role: FolderRole,
     /// Other stored copies of it (the same Message-ID in other folders), left out.
@@ -62,6 +64,7 @@ pub(crate) struct Row {
     pub(crate) stored_flags: u32,
     pub(crate) role: FolderRole,
     pub(crate) message_id: Option<String>,
+    pub(crate) reply_to: Vec<Address>,
 }
 
 /// Which copy of a message the conversation shows: the one the user selected, else by the role
@@ -151,6 +154,7 @@ pub(crate) fn assemble(
 fn plain(row: Row) -> ConversationMessage {
     ConversationMessage {
         summary: row.summary,
+        reply_to: row.reply_to,
         role: row.role,
         copies: Vec::new(),
     }
@@ -194,6 +198,7 @@ mod tests {
             stored_flags: 0,
             role,
             message_id: message_id.map(str::to_owned),
+            reply_to: Vec::new(),
         }
     }
 

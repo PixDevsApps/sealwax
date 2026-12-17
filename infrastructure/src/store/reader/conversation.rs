@@ -3,6 +3,7 @@
 //! what shows.
 
 use super::{Reader, version};
+use crate::store::codec;
 use crate::store::conversation::{Conversation, Row, assemble};
 use crate::store::views::{SUMMARY_COLUMNS, summary_row};
 use crate::store::{StoreError, Versioned};
@@ -27,7 +28,7 @@ impl Reader {
             });
         };
         let sql = format!(
-            "SELECT {SUMMARY_COLUMNS}, m.flags, f.role, m.message_id \
+            "SELECT {SUMMARY_COLUMNS}, m.flags, f.role, m.message_id, m.reply_to \
              FROM messages m INDEXED BY messages_thread \
              JOIN threads t ON t.id = m.thread_id JOIN folders f ON f.id = m.folder_id \
              WHERE m.thread_id = ?1 ORDER BY m.date, m.id"
@@ -40,6 +41,7 @@ impl Reader {
                     stored_flags: row.get(13)?,
                     role: FolderRole::parse(&row.get::<_, String>(14)?),
                     message_id: row.get(15)?,
+                    reply_to: codec::decode_addresses(&row.get::<_, String>(16)?),
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;

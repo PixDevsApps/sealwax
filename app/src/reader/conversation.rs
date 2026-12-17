@@ -468,6 +468,7 @@ mod tests {
                 subscription: false,
                 pinned: false,
             },
+            reply_to: Vec::new(),
             role: FolderRole::Inbox,
             copies: Vec::new(),
         }

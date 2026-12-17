@@ -523,7 +523,8 @@ proptest! {
 fn the_quick_reply_answers_the_latest_message_from_someone_else() {
     let mine = vec!["Me@Example.test".to_owned()];
     let target = |messages: &[(u8, &'static str, bool)], mine: &[String]| {
-        reply_target(messages, mine, |m| m.1, |m| m.2).map(|m| m.0)
+        let own = |email: &str| mine.iter().any(|own| crate::address::same(own, email));
+        reply_target(messages, |m| is_own_message([m.1], &[], own), |m| m.2).map(|m| m.0)
     };
     let conversation = [
         (1, "kari@example.test", false),

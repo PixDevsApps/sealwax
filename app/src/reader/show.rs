@@ -30,6 +30,7 @@ impl Inner {
                 selected: id,
                 messages: vec![ConversationMessage {
                     summary: attached.detail.summary,
+                    reply_to: attached.detail.headers.reply_to,
                     role: FolderRole::Other,
                     copies: Vec::new(),
                 }],
