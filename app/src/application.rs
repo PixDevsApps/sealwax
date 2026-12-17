@@ -745,10 +745,25 @@ impl AppState {
             || (id.scope() == Scope::Composer && crate::composer::card::runs(id))
     }
 
+    /// Quit as the user chooses it: everything written is saved first, and Sealwax stays when
+    /// something can't be and the user would rather keep it.
+    pub(crate) fn ask_to_quit(self: &Rc<Self>, app: &SealwaxApplication) {
+        let Some(window) = self.window().filter(|_| composer::is_writing()) else {
+            self.quit(app);
+            return;
+        };
+        let (app, state) = (app.clone(), self.clone());
+        glib::spawn_future_local(async move {
+            if composer::ready_to_leave(window.window(), composer::Leave::Quit).await {
+                state.quit(&app);
+            }
+        });
+    }
+
     /// Quits the application: the one path for signals, the exit timer and the Quit action.
     /// Open composer windows save their drafts first (`composer::save_all`), and a backup under
-    /// way stops; the Quit action has asked about that (`backup::ask_before_quit`). So does
-    /// reading one, which is easily done again.
+    /// way stops; the Quit action has asked about both (`backup::ask_before_quit`,
+    /// [`AppState::ask_to_quit`]). So does reading one, which is easily done again.
     pub fn quit(&self, app: &SealwaxApplication) {
         if self.quitting.replace(true) {
             return;
@@ -764,9 +779,9 @@ impl AppState {
         };
         let backup = crate::backup::stop();
         let restore = crate::restore::stop();
-        if backup.is_some() || restore.is_some() || crate::composer::is_open() {
+        if backup.is_some() || restore.is_some() || composer::is_writing() {
             glib::spawn_future_local(async move {
-                crate::composer::save_all().await;
+                composer::save_all().await;
                 if let Some(backup) = backup {
                     backup.await;
                 }
@@ -1050,7 +1065,7 @@ impl AppState {
             if let (Some(app), Some(state)) = (weak_app.upgrade(), weak.upgrade())
                 && !crate::backup::ask_before_quit(&app, &state)
             {
-                state.quit(&app);
+                state.ask_to_quit(&app);
             }
         });
         for (id, file) in [

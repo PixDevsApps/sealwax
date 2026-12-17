@@ -1,0 +1,156 @@
+# A card, the main window and Sealwax go only when everything written is kept: files and images
+# still on their way into a draft are waited for, what can't be added or saved brings the card
+# back and is said, and the user decides. The store backend. Every name, address and text is
+# fictional.
+# Run: tools/headless.sh 43 target/debug/sealwax-selftest --self-test tests/selftest/composer-closing.sealwax-test
+
+desktop tiling
+resize 1440 900
+triage-account Work work
+composer-backend store
+composer-make-file $TMP/report.bin 4000
+
+# Closed while its only file is still being added: nothing was typed, and the draft has it.
+composer-open new
+composer-wait
+composer-hold-files on
+composer-attach $TMP/report.bin
+composer-close
+sleep 300
+assert-composer count 1
+composer-hold-files off
+wait-until assert-composer count 0
+assert-composer db last parts 1
+
+# The same before the page has handed the image over, and Send doesn't go without it.
+composer-open new
+composer-wait
+composer-type "ola@example.org,"
+assert-composer eval "(() => { const own = FileReader.prototype.readAsDataURL; const held = []; FileReader.prototype.readAsDataURL = function (file) { held.push([this, file]); }; window.letGo = () => { FileReader.prototype.readAsDataURL = own; held.forEach(([reader, file]) => own.call(reader, file)); return 'gone'; }; return 'held'; })()" held
+composer-drop-image photo.png
+composer-action send
+wait-until assert-composer toast "Wait until the attachments are added"
+assert-composer outbox 0
+composer-close
+sleep 300
+assert-composer count 1
+assert-composer eval "window.letGo()" gone
+wait-until assert-composer count 0
+assert-composer db last parts 1
+assert-composer db last html "cid:"
+
+# An image being stored.
+composer-open new
+composer-wait
+composer-hold-files on
+composer-drop-image photo.png
+composer-close
+sleep 300
+assert-composer count 1
+composer-hold-files off
+wait-until assert-composer count 0
+assert-composer db last parts 1
+
+# An untouched card goes at once, and so does one whose file was taken out again.
+composer-open new
+composer-wait
+composer-hold-files on
+composer-attach $TMP/report.bin
+composer-focus body
+composer-insert "Without it"
+composer-remove-attachment 0
+composer-close
+wait-until assert-composer count 0
+assert-composer db last parts 0
+assert-composer db last html "Without it"
+
+# A file that can't be read: the card comes back and names it. Closing again is fine then.
+composer-open new
+composer-wait
+composer-focus body
+composer-insert "See the file"
+composer-attach $TMP/gone.bin
+composer-close
+sleep 300
+composer-hold-files off
+wait-until assert-composer toast "Couldn't attach gone.bin"
+assert-composer count 1
+assert-dialog none
+assert-composer html-has "See the file"
+composer-close
+wait-until assert-composer count 0
+assert-composer db last html "See the file"
+
+# Words that can't be saved: the card comes back, and Try Again closes it once they can be.
+composer-open new
+composer-wait
+composer-focus body
+composer-insert "Only here"
+composer-hold-read fail
+composer-close
+wait-until assert-dialog "Draft wasn't saved"
+assert-composer count 1
+composer-leave-answer unsaved retry
+wait-until assert-dialog "Draft wasn't saved"
+composer-hold-read off
+composer-leave-answer unsaved retry
+wait-until assert-composer count 0
+assert-composer db last html "Only here"
+
+# The main window stays too, with the last card as with the first.
+composer-open new
+composer-wait
+composer-focus body
+composer-insert "First"
+composer-open new
+composer-wait
+composer-focus body
+composer-insert "Second"
+composer-hold-read fail
+close-window
+wait-until assert-dialog "Draft wasn't saved"
+composer-leave-answer unsaved stay
+assert-window true
+assert-composer count 2
+composer-focus body
+composer-insert " more"
+assert-composer eval "document.body.innerText.includes('Second more')" true
+
+# So does Sealwax, and it can be asked again.
+action app.quit
+wait-until assert-dialog "Draft wasn't saved"
+composer-leave-answer unsaved stay
+assert-window true
+action app.quit
+wait-until assert-dialog "Draft wasn't saved"
+composer-hold-read off
+composer-leave-answer unsaved stay
+
+# What takes long is said after three seconds; the card can be written in again after Keep
+# Open, and the question goes by itself once everything is saved.
+composer-hold-files on
+composer-attach $TMP/report.bin
+close-window
+wait-until assert-dialog "Still saving"
+assert-window true
+composer-leave-answer saving stay
+composer-focus body
+composer-insert " again"
+assert-composer html-has "Second more again"
+background true
+close-window
+wait-until assert-dialog "Still saving"
+composer-hold-files off
+wait-until assert-window false
+assert-composer count 0
+wait-until assert-composer db last open false
+
+# A quick reply's last words are kept too, before the window goes and not a moment later.
+composer-open new
+composer-wait
+composer-store-message plans inbox
+composer-quick-text plans "Quick words"
+close-window
+wait-until assert-window false
+composer-quick-draft plans
+assert-composer db last html "Quick words"

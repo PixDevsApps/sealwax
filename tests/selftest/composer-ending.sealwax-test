@@ -50,8 +50,9 @@ composer-hold-read fail
 composer-focus body
 composer-insert " The last words."
 composer-close
-wait-until assert-composer toast "Draft not saved"
+wait-until assert-dialog "Draft wasn't saved"
 assert-composer count 1
+composer-leave-answer unsaved stay
 composer-hold-read off
 wait-until assert-composer db current html "The last words."
 composer-close

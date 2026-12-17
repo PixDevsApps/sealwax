@@ -11,14 +11,15 @@
 //!
 //! The card shows at once; the draft fills it when the backend has prepared it. It is saved
 //! 1.5 s after the typing stops and at least every 4 s while it goes on (PRD C5: at most 5 s
-//! behind), and when the card closes; the card hides at once and goes when that last save is
-//! done, holding the application.
+//! behind), and when the card closes; the card hides at once and goes when what was still being
+//! added to it has come and that last save is done, holding the application. When either fails
+//! it comes back and says so.
 
-use super::attachments::{self, Tray};
-use super::backend::{Backend, Prepared, Refusal, Sender, id_domain};
+use super::attachments::{self, Added, Tray};
+use super::backend::{Backend, Local, Prepared, Refusal, Sender, id_domain};
 use super::editor::{BlockState, Editor, EditorEngine, EditorEvent, InlineImage};
 use super::recipients::{LABEL_WIDTH, RecipientField};
-use super::{ComposeRequest, chooser_answer};
+use super::{Answer, ComposeRequest, Leave, chooser_answer};
 use crate::actions::{self, ActionSet, ScopedShortcuts};
 use crate::application::SealwaxApplication;
 use crate::test_hooks::Log;
@@ -38,7 +39,7 @@ use sealwax_domain::model::{AccountId, DraftId, MessageId};
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
 /// The draft is saved this long after the last edit…
@@ -243,6 +244,60 @@ impl Drop for Held {
     }
 }
 
+/// Why a card that should go keeps its draft: [`Composer::keep`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Unkept {
+    /// Files or images couldn't be added; the card has said which.
+    Files,
+    /// The draft couldn't be saved: the words are only in the card.
+    Draft,
+}
+
+/// Something on its way into the draft, counted in `what` until this is dropped.
+struct Coming {
+    inner: Weak<Inner>,
+    what: fn(&Inner) -> &Cell<usize>,
+}
+
+impl Coming {
+    fn new(inner: &Rc<Inner>, what: fn(&Inner) -> &Cell<usize>) -> Self {
+        what(inner).set(what(inner).get() + 1);
+        Self {
+            inner: Rc::downgrade(inner),
+            what,
+        }
+    }
+}
+
+impl Drop for Coming {
+    fn drop(&mut self) {
+        if let Some(inner) = self.inner.upgrade() {
+            let count = (self.what)(&inner);
+            count.set(count.get().saturating_sub(1));
+            inner.waiting.take();
+        }
+    }
+}
+
+/// The card waits for what is still being added to it: what couldn't be added is said when this
+/// is dropped, once the card is back, and not in a card that is hidden.
+struct Gathering<'a>(&'a Inner);
+
+impl<'a> Gathering<'a> {
+    fn new(inner: &'a Inner) -> Self {
+        inner.not_added.replace(Some(Vec::new()));
+        Self(inner)
+    }
+}
+
+impl Drop for Gathering<'_> {
+    fn drop(&mut self) {
+        for text in self.0.not_added.take().unwrap_or_default() {
+            self.0.toast(&text);
+        }
+    }
+}
+
 struct Inner {
     app: glib::WeakRef<SealwaxApplication>,
     root: gtk::Box,
@@ -296,7 +351,8 @@ struct Inner {
     /// Send, Discard or the closing of the card is under way: one at a time, and no save by
     /// the timer meanwhile.
     claimed: Cell<bool>,
-    /// Who waits for the running save, or for the claim: dropped when it is done.
+    /// Who waits for the running save, the claim, or what is being added: dropped when any of
+    /// them is done, to look again.
     waiting: RefCell<Vec<async_channel::Sender<()>>>,
     /// Counts the edits, so that what was read is known to be what the card holds.
     edited: Cell<u64>,
@@ -312,6 +368,15 @@ struct Inner {
     theme_listener: Cell<Option<ListenerId>>,
     /// Images taken from the clipboard or a drop, by the helper's token, not yet stored.
     adopting: RefCell<HashSet<String>>,
+    /// What is being got ready outside the tray, which counts its own: images for the body, the
+    /// user's key ([`Coming`]).
+    files: Cell<usize>,
+    /// HTML signatures being read and put into the body.
+    signatures: Cell<usize>,
+    /// While the card waits to go: what couldn't be added meanwhile ([`Gathering`]).
+    not_added: RefCell<Option<Vec<String>>>,
+    /// Files were added before the editor was there to count it as an edit.
+    given: Cell<bool>,
     /// The card's resources are let go (`finish`).
     released: Cell<bool>,
     /// A new draft: closed before anything was typed, it is discarded rather than kept.
@@ -413,6 +478,10 @@ impl Composer {
             ran: RefCell::new(Vec::new()),
             theme_listener: Cell::new(None),
             adopting: RefCell::new(HashSet::new()),
+            files: Cell::new(0),
+            signatures: Cell::new(0),
+            not_added: RefCell::new(None),
+            given: Cell::new(false),
             released: Cell::new(false),
             fresh: Cell::new(false),
             restored: Cell::new(false),
@@ -639,6 +708,19 @@ impl Composer {
     /// Lets the card's resources go without saving: its window is gone.
     pub(crate) fn release(&self) {
         self.inner.destroyed();
+    }
+
+    /// Waits for what is still being added and saves the draft, for a card that is about to go
+    /// and may stay: `Ok` when all it holds is in its draft. Nothing reaches its fields
+    /// meanwhile.
+    pub(crate) async fn keep(&self) -> Result<(), Unkept> {
+        let inner = &self.inner;
+        let _claim = inner.claim_next().await;
+        if inner.ending.get() != Ending::Open {
+            return Ok(());
+        }
+        let _held = Held::new(inner);
+        inner.keep().await
     }
 
     /// Saves the draft now and lets the card go: for Quit, and for its window closing. Asked
@@ -1351,6 +1433,8 @@ impl Inner {
         let weak = Rc::downgrade(self);
         self.widgets.tray.connect_changed(move || {
             if let Some(inner) = weak.upgrade() {
+                inner.given.set(true);
+                inner.waiting.take();
                 inner.update_size();
                 inner.changed();
             }
@@ -1884,24 +1968,19 @@ impl Inner {
         let Some(from) = self.collect_fields().map(|draft| draft.from.email) else {
             return;
         };
+        let _coming = Coming::new(&self, |inner| &inner.files);
         let (fingerprint, key) =
             match crate::pgp::own_public_key(from, self.configured_key()).await {
                 Ok(found) => found,
                 Err(why) => {
-                    self.toast(&why);
+                    self.not_added(why);
                     return;
                 }
             };
         let name = sealwax_domain::compose::protect::public_key_name(&fingerprint);
-        let weak = Rc::downgrade(&self);
-        self.widgets.tray.add(
+        self.add_file(
             &name,
             attachments::add_bytes(blobs, name.clone(), "application/pgp-keys".to_owned(), key),
-            move |name, _| {
-                if let Some(inner) = weak.upgrade() {
-                    inner.toast(&tr!("composer-attach-failed", name = name));
-                }
-            },
         );
     }
 
@@ -1993,8 +2072,10 @@ impl Inner {
         let read = self
             .backend
             .html_signature(path, id_domain(&sender.address.email));
+        let coming = Coming::new(self, |inner| &inner.signatures);
         let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move {
+            let _coming = coming;
             let read = read.await;
             let Some(inner) = weak.upgrade() else {
                 return;
@@ -2007,22 +2088,23 @@ impl Inner {
                     for (content_id, image) in signature.images {
                         inner.editor.add_part(content_id, image);
                     }
-                    match signature.styled {
+                    let script = match signature.styled {
                         Some((styled, part)) => {
                             inner.styled_signature.replace(Some(part));
-                            inner.editor.eval_detached(&format!(
+                            format!(
                                 "sealwaxComposer.setStyledSignature({})",
                                 super::js::literal(&styled)
-                            ));
+                            )
                         }
                         None => {
                             inner.styled_signature.replace(None);
-                            inner.editor.eval_detached(&format!(
+                            format!(
                                 "sealwaxComposer.setSignature({})",
                                 super::js::literal(&signature.block.html)
-                            ));
+                            )
                         }
-                    }
+                    };
+                    let _ = inner.editor.eval(&script).await;
                     inner.changed();
                 }
                 Err(why) => {
@@ -2063,18 +2145,12 @@ impl Inner {
                 data,
             } => {
                 let Some(blobs) = self.backend.blobs() else {
-                    self.toast(&tr!("composer-attachments-store-closed"));
+                    self.not_added(tr!("composer-attachments-store-closed"));
                     return;
                 };
-                let weak = Rc::downgrade(self);
-                self.widgets.tray.add(
+                self.add_file(
                     &name.clone(),
                     attachments::add_base64(blobs, name, mime_type, data),
-                    move |name, _| {
-                        if let Some(inner) = weak.upgrade() {
-                            inner.toast(&tr!("composer-attach-failed", name = name));
-                        }
-                    },
                 );
             }
             EditorEvent::Transfer { kind, mode, stats } => {
@@ -2086,11 +2162,26 @@ impl Inner {
                     "composer: a paste or drop was cleaned"
                 );
             }
-            EditorEvent::Problem(problem) => tracing::info!("composer: {problem}"),
-            EditorEvent::Crashed => {
+            EditorEvent::Reading => {
+                self.waiting.take();
+            }
+            EditorEvent::NotRead { name, problem } => {
+                tracing::info!("composer: {problem}");
+                self.not_added(if name.is_empty() {
+                    tr!("composer-image-failed")
+                } else {
+                    tr!("composer-attach-failed", name = name)
+                });
+            }
+            EditorEvent::Crashed { reading } => {
                 self.loaded.set(false);
                 self.stopped.set(true);
-                self.toast(&tr!("composer-editor-stopped"));
+                if reading {
+                    self.not_added(tr!("composer-editor-stopped"));
+                } else {
+                    self.toast(&tr!("composer-editor-stopped"));
+                }
+                self.waiting.take();
             }
         }
     }
@@ -2255,6 +2346,15 @@ impl Inner {
         self.widgets.toasts.add_toast(crate::window::plain_toast(text));
     }
 
+    /// Says that a file or an image couldn't be added: now, or when the card that waits for it
+    /// to go stays.
+    fn not_added(&self, text: String) {
+        match &mut *self.not_added.borrow_mut() {
+            Some(texts) => texts.push(text),
+            None => self.toast(&text),
+        }
+    }
+
     // Autosave.
 
     /// The body or a field changed: save at most `MAX_BEHIND` after the first unsaved change,
@@ -2362,7 +2462,11 @@ impl Inner {
     }
 
     async fn wait_while(&self, busy: &Cell<bool>) {
-        while busy.get() {
+        self.wait_until(|| !busy.get()).await;
+    }
+
+    async fn wait_until(&self, done: impl Fn() -> bool) {
+        while !done() {
             let (sender, done) = async_channel::bounded(1);
             self.waiting.borrow_mut().push(sender);
             // Nothing is sent: the sender is dropped when what runs is done.
@@ -2394,12 +2498,55 @@ impl Inner {
         if self.ending.get() != Ending::Open {
             return;
         }
+        if self.is_adding() {
+            // The words first: whoever waits for this may not wait for the files too.
+            self.save_last().await;
+        }
+        let _ = self.files_in().await;
         self.save_last().await;
         if let Some(id) = self.id.get() {
             self.backend.close(id);
         }
         self.ending.set(Ending::Closed);
         self.finish();
+    }
+
+    /// Whether files, images or a signature are still on their way into the draft.
+    fn is_adding(&self) -> bool {
+        self.is_adding_files() || self.signatures.get() > 0
+    }
+
+    fn is_adding_files(&self) -> bool {
+        self.widgets.tray.busy() > 0 || self.files.get() > 0 || self.editor.is_reading()
+    }
+
+    /// Waits until nothing is still being added; `Err` when some of it couldn't be, which the
+    /// card has said then.
+    async fn files_in(&self) -> Result<(), Unkept> {
+        let gathering = Gathering::new(self);
+        self.editor.caught_up().await;
+        while self.is_adding() {
+            self.wait_until(|| !self.is_adding()).await;
+            // What was read in the page may have become an image to store.
+            self.editor.caught_up().await;
+        }
+        let failed = self.not_added.borrow().as_ref().is_some_and(|texts| !texts.is_empty());
+        drop(gathering);
+        if failed { Err(Unkept::Files) } else { Ok(()) }
+    }
+
+    /// Everything the card holds is in its draft, or why not.
+    async fn keep(self: &Rc<Self>) -> Result<(), Unkept> {
+        if self.base.borrow().is_none() {
+            // Nothing was prepared, so nothing could be written.
+            return Ok(());
+        }
+        self.files_in().await?;
+        if self.save_last().await {
+            Ok(())
+        } else {
+            Err(Unkept::Draft)
+        }
     }
 
     /// The last save, before the card goes, with what was typed while an earlier one ran.
@@ -2501,27 +2648,36 @@ impl Inner {
     // Images and attachments.
 
     fn store_image(self: &Rc<Self>, token: String, mime_type: String, data: String, name: String) {
-        let Some(blobs) = self.backend.blobs() else {
-            self.toast(&tr!("composer-images-store-closed"));
-            return;
-        };
         if !self.adopting.borrow_mut().insert(token.clone()) {
             return;
         }
+        let coming = Coming::new(self, |inner| &inner.files);
+        let blobs = self.backend.blobs();
         let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move {
-            let stored = gio::spawn_blocking(move || {
-                let bytes = glib::base64_decode(&data);
-                let size = bytes.len() as u64;
-                blobs.put(&bytes).map(|blob| (blob, size))
-            })
-            .await;
+            let _coming = coming;
+            let stored = match blobs {
+                Some(blobs) => {
+                    attachments::gate().await;
+                    let stored = gio::spawn_blocking(move || {
+                        let bytes = glib::base64_decode(&data);
+                        let size = bytes.len() as u64;
+                        blobs.put(&bytes).map(|blob| (blob, size)).ok()
+                    });
+                    stored
+                        .await
+                        .ok()
+                        .flatten()
+                        .ok_or_else(|| tr!("composer-image-failed"))
+                }
+                None => Err(tr!("composer-images-store-closed")),
+            };
             let Some(inner) = weak.upgrade() else {
                 return;
             };
             inner.adopting.borrow_mut().remove(&token);
             match stored {
-                Ok(Ok((blob, size))) => {
+                Ok((blob, size)) => {
                     let content_id = format!("{token}@{}", inner.domain.borrow());
                     inner.editor.add_part(
                         content_id.clone(),
@@ -2532,11 +2688,15 @@ impl Inner {
                             name,
                         },
                     );
-                    inner.editor.adopt(&token, &content_id);
+                    inner.editor.adopt(&token, &content_id).await;
                     inner.update_size();
                     inner.changed();
                 }
-                _ => inner.toast(&tr!("composer-image-failed")),
+                Err(why) => {
+                    inner.editor.forget_image(&token).await;
+                    inner.not_added(why);
+                    inner.changed();
+                }
             }
         });
     }
@@ -2575,17 +2735,18 @@ impl Inner {
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            let weak = Rc::downgrade(self);
-            self.widgets.tray.add(
-                &name,
-                attachments::add_path(blobs.clone(), path),
-                move |name, _| {
-                    if let Some(inner) = weak.upgrade() {
-                        inner.toast(&tr!("composer-attach-failed", name = name));
-                    }
-                },
-            );
+            self.add_file(&name, attachments::add_path(blobs.clone(), path));
         }
+    }
+
+    /// A card for the file `name` while `adding` stores it.
+    fn add_file(self: &Rc<Self>, name: &str, adding: Local<Added>) {
+        let weak = Rc::downgrade(self);
+        self.widgets.tray.add(name, adding, move |name, _| {
+            if let Some(inner) = weak.upgrade() {
+                inner.not_added(tr!("composer-attach-failed", name = name));
+            }
+        });
     }
 
     /// Files dropped on the window: images over the body go inline, everything else is
@@ -2614,7 +2775,9 @@ impl Inner {
         for path in paths {
             let weak = Rc::downgrade(self);
             let adding = attachments::add_path(blobs.clone(), path);
+            let coming = Coming::new(self, |inner| &inner.files);
             glib::spawn_future_local(async move {
+                let _coming = coming;
                 let added = adding.await;
                 let Some(inner) = weak.upgrade() else {
                     return;
@@ -2632,14 +2795,17 @@ impl Inner {
                                 name: part.name.clone(),
                             },
                         );
-                        inner.editor.eval_detached(&format!(
+                        let script = format!(
                             "sealwaxComposer.insertImage({}, {})",
                             super::js::literal(&content_id),
                             super::js::literal(&part.name)
-                        ));
+                        );
+                        if inner.editor.eval(&script).await.is_err() {
+                            inner.not_added(tr!("composer-image-failed"));
+                        }
                         inner.update_size();
                     }
-                    Err(_) => inner.toast(&tr!("composer-image-failed")),
+                    Err(_) => inner.not_added(tr!("composer-image-failed")),
                 }
             });
         }
@@ -2749,11 +2915,13 @@ impl Inner {
             self.widgets.to.entry().grab_focus();
             return None;
         }
-        if self.widgets.tray.busy() > 0 {
+        self.wait_until(|| self.signatures.get() == 0).await;
+        let (draft, body) = self.collect().await?;
+        // Asked after the body is read: the page has said by then what it is still reading.
+        if self.is_adding_files() {
             self.toast(&tr!("composer-wait-attachments"));
             return None;
         }
-        let (draft, body) = self.collect().await?;
         match body {
             Body::Read => {}
             Body::Lost => {
@@ -2822,7 +2990,8 @@ impl Inner {
                 .iter()
                 .all(|field| field.is_empty())
             && self.widgets.subject.text().trim().is_empty()
-            && self.widgets.tray.parts().is_empty();
+            && self.widgets.tray.parts().is_empty()
+            && !self.is_adding_files();
         if !empty {
             let dialog = adw::AlertDialog::builder()
                 .heading(tr!("composer-discard-heading"))
@@ -2952,8 +3121,8 @@ impl Inner {
         });
     }
 
-    /// The Close button: the card hides at once and goes once its draft is saved, or
-    /// discarded when nothing was typed into a new one.
+    /// The Close button: the card hides at once and goes once its files are in and its draft is
+    /// saved, or discarded when nothing was put into a new one. When that fails it comes back.
     fn close(self: &Rc<Self>) {
         if self.ending.get() != Ending::Open || self.closing.replace(true) {
             return;
@@ -2963,34 +3132,48 @@ impl Inner {
         let hold = self.app.upgrade().map(|app| app.hold());
         let inner = self.clone();
         glib::spawn_future_local(async move {
-            let _claim = inner.claim_next().await;
-            if inner.ending.get() != Ending::Open {
-                // A Send or Discard that was under way ended the card.
-                return;
-            }
-            let untouched = inner.fresh.get() && inner.last_edit.get().is_none();
-            match inner.id.get() {
-                Some(id) if untouched => {
-                    if inner.backend.discard(id).await.is_err() {
-                        inner.backend.close(id);
-                    }
+            let kept = inner.close_kept().await;
+            if let Err(why) = kept {
+                inner.closing.set(false);
+                inner.root.set_visible(true);
+                // Quit or the closing window asks for itself.
+                if why == Unkept::Draft
+                    && !super::is_leaving()
+                    && super::ask_unsaved(&inner.root, Leave::Card).await == Answer::Retry
+                {
+                    inner.close();
                 }
-                Some(id) => {
-                    if inner.base.borrow().is_some() && !inner.save_last().await {
-                        // The words are only here: the card comes back with them.
-                        inner.closing.set(false);
-                        inner.root.set_visible(true);
-                        inner.toast(&tr!("composer-draft-not-saved"));
-                        return;
-                    }
-                    inner.backend.close(id);
-                }
-                None => {}
             }
-            inner.ending.set(Ending::Closed);
-            inner.finish();
             drop(hold);
         });
+    }
+
+    async fn close_kept(self: &Rc<Self>) -> Result<(), Unkept> {
+        let _claim = self.claim_next().await;
+        if self.ending.get() != Ending::Open {
+            // A Send or Discard that was under way ended the card.
+            return Ok(());
+        }
+        self.editor.caught_up().await;
+        let untouched = self.fresh.get()
+            && self.last_edit.get().is_none()
+            && !self.given.get()
+            && !self.is_adding_files();
+        match self.id.get() {
+            Some(id) if untouched => {
+                if self.backend.discard(id).await.is_err() {
+                    self.backend.close(id);
+                }
+            }
+            Some(id) => {
+                self.keep().await?;
+                self.backend.close(id);
+            }
+            None => {}
+        }
+        self.ending.set(Ending::Closed);
+        self.finish();
+        Ok(())
     }
 
     /// Lets the card go: its draft was sent, discarded or saved and closed.

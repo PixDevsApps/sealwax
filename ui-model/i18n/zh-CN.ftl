@@ -1163,6 +1163,17 @@ composer-unsafe-sandbox = 无法安全打开编辑器：WebKit 在此 Flatpak �
 # { $time } 是时间，如 14:32。
 composer-draft-saved = 草稿已于 { $time } 保存
 composer-draft-not-saved = 草稿未保存
+# 关闭邮件、窗口或退出 Sealwax 时草稿无法保存的对话框。此时尚未关闭任何内容。
+composer-unsaved-heading = 草稿未保存
+composer-unsaved-body = Sealwax 无法保存您写的内容。内容只在这里，因此保持打开。
+composer-unsaved-stay = 继续编辑
+composer-unsaved-retry = 重试
+composer-unsaved-close = 仍然关闭
+composer-unsaved-quit = 仍然退出
+# 关闭窗口或退出时保存耗时较长的对话框；全部保存后会自动消失。
+composer-saving-heading = 仍在保存
+composer-saving-body = 草稿仍在保存，或文件仍在添加。
+composer-saving-stay = 保持打开
 # { $size } 是含附件的邮件大小，{ $limit } 是服务器上限，如 26.2 MB。
 composer-too-large-warning = 邮件含附件共 { $size }，超过此账户服务器的发送上限 { $limit }
 composer-lacking-warning = 以下附件无法下载，未包含在这封邮件中：{ $names }。请在 Sealwax 联网后重新转发，以包含这些附件。

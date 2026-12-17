@@ -305,29 +305,45 @@
     }
   };
 
-  const insertFiles = async (files, report) => {
+  // Files and images being read here: Sealwax waits for them before it sends or closes.
+  let reading = 0;
+  const readingDone = async (work) => {
+    reading += 1;
+    post({ type: 'reading', count: reading });
+    try {
+      await work();
+    } finally {
+      reading -= 1;
+      post({ type: 'reading', count: reading });
+    }
+  };
+  const notRead = (name, message) => post({ type: 'unread', name, message });
+
+  const insertFiles = (files, report) => readingDone(async () => {
     for (const file of files) {
-      if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) {
-        if (file.size > MAX_IMAGE) {
-          post({ type: 'error', message: 'a dropped file was too large to read here' });
-          continue;
-        }
-        const url = await readAsDataUrl(file);
+      const image = /^image\/(png|jpeg|gif|webp)$/.test(file.type);
+      if (file.size > MAX_IMAGE) {
+        notRead(image ? '' : file.name, 'a pasted or dropped file over 10 MB was not added');
+        continue;
+      }
+      let url;
+      try {
+        url = await readAsDataUrl(file);
+      } catch (error) {
+        notRead(image ? '' : file.name, 'a pasted or dropped file could not be read');
+        continue;
+      }
+      if (!image) {
         post({ type: 'file', name: file.name, mime: file.type, data: String(url).replace(/^data:[^,]*,/, '') });
         report.attachments += 1;
         continue;
       }
-      if (file.size > MAX_IMAGE) {
-        post({ type: 'error', message: 'an image over 10 MB was not inserted' });
-        continue;
-      }
-      const url = await readAsDataUrl(file);
       const name = file.name ? ` data-name="${escapeAttribute(file.name.slice(0, 200))}"` : '';
       document.execCommand('insertHTML', false, `<img src="${url}" data-cid="${token()}"${name}>`);
       report.images += 1;
     }
     offerImages();
-  };
+  });
 
   const insertCleaned = (html, report) => {
     const cleaned = clean(html, false);
@@ -386,23 +402,30 @@
   // inserts <img src="blob:…">, which the CSP keeps from loading. The helper reads those (the
   // content filter lets only blob:, cid:, data: and about: through) into data: images, which
   // then become parts.
-  const adoptBlobImages = async () => {
-    for (const image of Array.from(document.querySelectorAll('img[src^="blob:"]'))) {
-      try {
-        const blob = await (await fetch(image.getAttribute('src'))).blob();
-        if (!/^image\/(png|jpeg|gif|webp)$/.test(blob.type) || blob.size > MAX_IMAGE) {
-          post({ type: 'error', message: 'a pasted image of another type or over 10 MB was removed' });
-          image.remove();
-          continue;
-        }
-        image.setAttribute('src', await readAsDataUrl(blob));
-        image.setAttribute('data-cid', token());
-      } catch (error) {
-        post({ type: 'error', message: 'a pasted image could not be read' });
-        image.remove();
-      }
+  const adoptBlobImages = () => {
+    const images = Array.from(document.querySelectorAll('img[src^="blob:"]'));
+    if (!images.length) {
+      offerImages();
+      return;
     }
-    offerImages();
+    readingDone(async () => {
+      for (const image of images) {
+        try {
+          const blob = await (await fetch(image.getAttribute('src'))).blob();
+          if (!/^image\/(png|jpeg|gif|webp)$/.test(blob.type) || blob.size > MAX_IMAGE) {
+            notRead('', 'a pasted image of another type or over 10 MB was removed');
+            image.remove();
+            continue;
+          }
+          image.setAttribute('src', await readAsDataUrl(blob));
+          image.setAttribute('data-cid', token());
+        } catch (error) {
+          notRead('', 'a pasted image could not be read');
+          image.remove();
+        }
+      }
+      offerImages();
+    });
   };
   document.addEventListener('input', (event) => {
     if (event.inputType === 'insertFromPaste' || event.inputType === 'insertFromDrop') {
@@ -667,6 +690,16 @@
         }
       }
       return adopted;
+    },
+    // An image Sealwax couldn't store goes, so that nothing refers to a part that isn't there.
+    forget: (id) => {
+      for (const image of Array.from(document.querySelectorAll('img[data-cid]'))) {
+        if (image.getAttribute('data-cid') === id) {
+          image.remove();
+        }
+      }
+      offered.delete(id);
+      return true;
     },
     selectText: (needle) => select(needle, false, 0),
     selectLink: () => {

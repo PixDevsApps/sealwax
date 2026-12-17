@@ -146,10 +146,12 @@ pub(crate) enum EditorEvent {
         mode: String,
         stats: Option<CleanStats>,
     },
-    /// The helper refused something; for the log, never with content.
-    Problem(String),
-    /// The web process ended.
-    Crashed,
+    /// How many pastes and drops the helper is still reading changed ([`Editor::is_reading`]).
+    Reading,
+    /// A file (`name`) or an image (no name) the helper couldn't read, and why, for the log.
+    NotRead { name: String, problem: String },
+    /// The web process ended, with files it was still `reading`.
+    Crashed { reading: bool },
 }
 
 /// The body serialised for the draft: cleaned HTML whose images are `cid:` references, and
@@ -424,6 +426,8 @@ struct State {
     block: RefCell<BlockState>,
     typing: Cell<u32>,
     history: Cell<(bool, bool)>,
+    /// Pastes and drops the helper is reading.
+    reading: Cell<u32>,
     /// Navigations, new windows, dialogs and other things the body tried and the view refused.
     refused: Cell<u32>,
     /// Loads that started for anything but the draft's own parts and the editor page.
@@ -493,6 +497,7 @@ impl Editor {
                 block: RefCell::new(BlockState::default()),
                 typing: Cell::new(0),
                 history: Cell::new((false, false)),
+                reading: Cell::new(0),
                 refused: Cell::new(0),
                 remote: Cell::new(0),
             }),
@@ -632,6 +637,27 @@ impl Editor {
         })
     }
 
+    /// Whether the helper is still reading what was pasted or dropped, as of the last
+    /// [`Editor::caught_up`].
+    pub(crate) fn is_reading(&self) -> bool {
+        self.state.reading.get() > 0
+    }
+
+    /// Returns once the page has taken every key and paste sent to it so far and Sealwax has
+    /// heard what it said of them: its messages arrive in order, before this answer.
+    pub(crate) async fn caught_up(&self) {
+        if self.is_ready() {
+            let _ = self.eval("true").await;
+        }
+    }
+
+    /// Takes out the image of the helper's `token`, which couldn't be stored.
+    pub(crate) async fn forget_image(&self, token: &str) {
+        let _ = self
+            .eval(&format!("sealwaxComposer.forget({})", js::literal(token)))
+            .await;
+    }
+
     pub(crate) async fn is_empty(&self) -> bool {
         self.eval("sealwaxComposer.isEmpty()")
             .await
@@ -639,12 +665,14 @@ impl Editor {
     }
 
     /// Shows the stored image for the helper's `token` through `cid:`.
-    pub(crate) fn adopt(&self, token: &str, content_id: &str) {
-        self.eval_detached(&format!(
-            "sealwaxComposer.adopt({}, {})",
-            js::literal(token),
-            js::literal(content_id)
-        ));
+    pub(crate) async fn adopt(&self, token: &str, content_id: &str) {
+        let _ = self
+            .eval(&format!(
+                "sealwaxComposer.adopt({}, {})",
+                js::literal(token),
+                js::literal(content_id)
+            ))
+            .await;
     }
 
     /// Selects the whole link under the cursor, so Unlink takes all of it.
@@ -809,7 +837,8 @@ impl Editor {
             move |_, reason| {
                 tracing::warn!(?reason, "composer: the web process ended");
                 state.ready.set(false);
-                state.emit(EditorEvent::Crashed);
+                let reading = state.reading.replace(0) > 0;
+                state.emit(EditorEvent::Crashed { reading });
             }
         ));
     }
@@ -888,7 +917,14 @@ fn parse_event(value: &Value, state: &State) -> Option<EditorEvent> {
             mode: js::string(value, "mode"),
             stats: js::get(value, "stats").map(|stats| CleanStats::from_value(&stats)),
         },
-        "error" => EditorEvent::Problem(js::string(value, "message")),
+        "reading" => {
+            state.reading.set(js::number(value, "count") as u32);
+            EditorEvent::Reading
+        }
+        "unread" => EditorEvent::NotRead {
+            name: js::string(value, "name"),
+            problem: js::string(value, "message"),
+        },
         _ => return None,
     })
 }

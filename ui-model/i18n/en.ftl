@@ -1502,6 +1502,17 @@ composer-unsafe-sandbox = The composer can't open safely: in this Flatpak WebKit
 # The footer, right of the Send button: when the draft was last saved. { $time } is the time of day, such as 14:32.
 composer-draft-saved = Draft saved { $time }
 composer-draft-not-saved = Draft not saved
+# The dialog when a draft can't be saved as its card, the window or Sealwax is closed. Nothing has closed yet.
+composer-unsaved-heading = Draft wasn't saved
+composer-unsaved-body = Sealwax couldn't save what you wrote. It is only here, so this stays open.
+composer-unsaved-stay = Keep Editing
+composer-unsaved-retry = Try Again
+composer-unsaved-close = Close Anyway
+composer-unsaved-quit = Quit Anyway
+# The dialog when saving takes long as the window or Sealwax is closed; it goes by itself once everything is saved.
+composer-saving-heading = Still saving
+composer-saving-body = A draft is still being saved, or a file is still being added to it.
+composer-saving-stay = Keep Open
 # A warning in the footer. { $size } is the message's size and { $limit } the most the server takes, such as 26.2 MB.
 composer-too-large-warning = Too large to send: { $size } with attachments; this account's server takes at most { $limit }
 # In the composer's footer, on a forward. { $names } are file names; { $count } is how many.

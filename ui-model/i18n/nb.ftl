@@ -1188,6 +1188,15 @@ composer-unsafe-filter = Skrivevinduet kan ikke åpnes trygt: innholdsfilteret b
 composer-unsafe-sandbox = Skrivevinduet kan ikke åpnes trygt: i denne Flatpak-en kan ikke WebKit holde det i en egen sandkasse.
 composer-draft-saved = Utkast lagret { $time }
 composer-draft-not-saved = Utkast ikke lagret
+composer-unsaved-heading = Utkastet ble ikke lagret
+composer-unsaved-body = Sealwax kunne ikke lagre det du skrev. Det finnes bare her, så dette blir stående åpent.
+composer-unsaved-stay = Fortsett å skrive
+composer-unsaved-retry = Prøv igjen
+composer-unsaved-close = Lukk likevel
+composer-unsaved-quit = Avslutt likevel
+composer-saving-heading = Lagrer fortsatt
+composer-saving-body = Et utkast lagres fortsatt, eller en fil er fortsatt på vei inn i det.
+composer-saving-stay = Hold åpent
 composer-too-large-warning = For stor til å sendes: { $size } med vedlegg; tjeneren til denne kontoen tar høyst { $limit }
 composer-lacking-warning = { $count ->
     [one] Dette vedlegget kunne ikke lastes ned og er ikke med i meldingen: { $names }. Videresend på nytt når Sealwax er tilkoblet, for å få det med.

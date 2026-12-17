@@ -401,6 +401,24 @@ pub(crate) async fn quick_text_kept(message: MessageId, text: &str) -> bool {
     }
 }
 
+/// Whether a quick reply's last words aren't in its draft yet.
+pub(crate) fn is_quick_unsaved() -> bool {
+    let keeper = KEEPER.with(|keeper| keeper.borrow().clone());
+    keeper.is_some_and(|keeper| !keeper.unsaved().is_empty())
+}
+
+/// Saves what every quick reply holds now; `false` when one couldn't be.
+pub(crate) async fn keep_quick_texts() -> bool {
+    let Some(keeper) = KEEPER.with(|keeper| keeper.borrow().clone()) else {
+        return true;
+    };
+    let mut kept = true;
+    for (message, text) in keeper.unsaved() {
+        kept &= keeper.save_now(message, &text).await;
+    }
+    kept
+}
+
 /// The quick reply to `message` holds `text` now, as when it is typed (`selftest`).
 #[cfg(feature = "test-hooks")]
 pub(crate) fn quick_text(message: MessageId, text: &str) {
@@ -423,6 +441,15 @@ struct QuickDrafts {
 }
 
 impl QuickDrafts {
+    fn unsaved(&self) -> Vec<(MessageId, String)> {
+        self.kept
+            .borrow()
+            .iter()
+            .filter(|(_, entry)| entry.text != entry.saved)
+            .map(|(message, entry)| (*message, entry.text.clone()))
+            .collect()
+    }
+
     fn changed(self: &Rc<Self>, message: MessageId, text: &str) {
         let mut kept = self.kept.borrow_mut();
         let entry = kept.entry(message).or_default();

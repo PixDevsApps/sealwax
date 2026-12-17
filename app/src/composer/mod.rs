@@ -6,7 +6,8 @@
 //!
 //! Everything a card needs from outside goes through [`backend::Backend`]: the store's
 //! ([`use_store`], at startup; a self-test build may pick its in-memory stand-in). Quit, and the
-//! main window closing, save every open draft first ([`save_all`], [`keep_drafts_on_close`]).
+//! main window closing, save every open draft and quick reply first and ask when one can't be
+//! ([`ready_to_leave`]); a signal's Quit doesn't ask ([`save_all`]).
 
 pub(crate) mod attachments;
 pub(crate) mod backend;
@@ -23,13 +24,14 @@ use crate::test_hooks::{self, Log};
 use backend::Backend;
 #[cfg(feature = "test-hooks")]
 pub use card::Ending;
-pub(crate) use card::Composer;
+pub(crate) use card::{Composer, Unkept};
 #[cfg(feature = "test-hooks")]
 use stand_in::StandIn;
 use gtk4 as gtk;
 use gtk4::glib;
 use gtk4::prelude::*;
 use libadwaita as adw;
+use libadwaita::prelude::*;
 use sealwax_domain::compose::ReplyKind;
 use sealwax_domain::mailto::Mailto;
 use sealwax_domain::model::{AccountId, DraftId, MessageId};
@@ -85,7 +87,8 @@ impl fmt::Debug for ComposeRequest {
     }
 }
 
-/// How long Quit waits for the open drafts to be saved before it goes anyway.
+/// How long Quit and the closing window wait for the open drafts to be saved before they ask
+/// whether to go anyway; a Quit that can't ask goes.
 pub(crate) const SAVE_ON_QUIT: Duration = Duration::from_secs(3);
 
 thread_local! {
@@ -98,6 +101,8 @@ thread_local! {
     #[cfg(feature = "test-hooks")]
     static CHOOSER: RefCell<Option<Vec<PathBuf>>> = const { RefCell::new(None) };
     static KEYS_FOLLOWED: Cell<bool> = const { Cell::new(false) };
+    /// [`ready_to_leave`] is at it.
+    static LEAVING: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Opens a composer card for `request` in the main window, shown first if it isn't, and puts
@@ -272,29 +277,208 @@ fn forget(root: &gtk::Box) {
     OPEN.with(|open| open.borrow_mut().retain(|composer| composer.root() != root));
 }
 
-/// Saves every open draft and lets the cards go; Quit waits for it (at most [`SAVE_ON_QUIT`])
-/// before it destroys the windows.
+/// Whether something written may not be in the store yet: a card is open, or a quick reply's
+/// last words aren't saved.
+pub(crate) fn is_writing() -> bool {
+    is_open() || crate::compose_actions::is_quick_unsaved()
+}
+
+/// What is about to go, with what is written in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Leave {
+    /// One card.
+    Card,
+    /// The main window.
+    Window,
+    /// Sealwax.
+    Quit,
+}
+
+/// The user's answer when a draft couldn't be saved, or still isn't.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Answer {
+    Stay,
+    Retry,
+    /// Go without it.
+    Go,
+}
+
+/// Whether the window is closing, or Sealwax quitting, as far as the drafts go.
+pub(crate) fn is_leaving() -> bool {
+    LEAVING.get()
+}
+
+/// Waits until every card and quick reply is saved, before `window` goes, and asks the user
+/// when one can't be or it takes long. Whether to go on; if not, everything is as it was.
+pub(crate) async fn ready_to_leave(window: &adw::ApplicationWindow, leave: Leave) -> bool {
+    if LEAVING.replace(true) {
+        return false;
+    }
+    let ready = loop {
+        match keep_or_ask(window, leave).await {
+            Answer::Retry => {}
+            answer => break answer == Answer::Go,
+        }
+    };
+    LEAVING.set(false);
+    ready
+}
+
+async fn keep_or_ask(window: &adw::ApplicationWindow, leave: Leave) -> Answer {
+    enum Step {
+        Kept(Result<(), Stuck>),
+        Answered(Answer),
+    }
+    let (steps, next) = async_channel::unbounded();
+    let kept = steps.clone();
+    let keeping = glib::spawn_future_local(async move {
+        let _ = kept.send(Step::Kept(keep_all().await)).await;
+    });
+    let step = match crate::mailbox::with_timeout(next.recv(), SAVE_ON_QUIT).await {
+        Some(step) => step,
+        None => {
+            let dialog = still_saving(leave);
+            dialog.connect_response(None, move |_, answer| {
+                let _ = steps.try_send(Step::Answered(answered(answer)));
+            });
+            dialog.present(Some(window));
+            let step = next.recv().await;
+            dialog.force_close();
+            step
+        }
+    };
+    match step {
+        Ok(Step::Kept(Ok(()))) => Answer::Go,
+        Ok(Step::Kept(Err(Stuck { card, why }))) => {
+            if let Some(card) = &card {
+                card.show(true);
+            }
+            match why {
+                // The card says which.
+                Unkept::Files => Answer::Stay,
+                Unkept::Draft => ask_unsaved(window, leave).await,
+            }
+        }
+        Ok(Step::Answered(answer)) => {
+            // The cards can be written in again; a save under way still ends.
+            keeping.abort();
+            answer
+        }
+        Err(_) => Answer::Stay,
+    }
+}
+
+/// What keeps the window or Sealwax from going.
+struct Stuck {
+    /// `None` for a quick reply.
+    card: Option<Composer>,
+    why: Unkept,
+}
+
+/// Keeps what the cards and the quick replies hold, or the first that couldn't be.
+async fn keep_all() -> Result<(), Stuck> {
+    for card in composers() {
+        if let Err(why) = card.keep().await {
+            let card = Some(card);
+            return Err(Stuck { card, why });
+        }
+    }
+    if crate::compose_actions::keep_quick_texts().await {
+        Ok(())
+    } else {
+        Err(Stuck {
+            card: None,
+            why: Unkept::Draft,
+        })
+    }
+}
+
+fn answered(response: &str) -> Answer {
+    match response {
+        "retry" => Answer::Retry,
+        "go" => Answer::Go,
+        _ => Answer::Stay,
+    }
+}
+
+fn leave_anyway(dialog: &adw::AlertDialog, leave: Leave) {
+    let label = match leave {
+        Leave::Card => return,
+        Leave::Window => tr!("composer-unsaved-close"),
+        Leave::Quit => tr!("composer-unsaved-quit"),
+    };
+    dialog.add_response("go", &label);
+    dialog.set_response_appearance("go", adw::ResponseAppearance::Destructive);
+}
+
+fn still_saving(leave: Leave) -> adw::AlertDialog {
+    let dialog = adw::AlertDialog::builder()
+        .heading(tr!("composer-saving-heading"))
+        .body(tr!("composer-saving-body"))
+        .default_response("stay")
+        .close_response("stay")
+        .build();
+    dialog.set_widget_name("composer-saving-dialog");
+    dialog.add_response("stay", &tr!("composer-saving-stay"));
+    leave_anyway(&dialog, leave);
+    dialog
+}
+
+/// Says that a draft couldn't be saved and is still where it was written.
+pub(crate) async fn ask_unsaved(parent: &impl IsA<gtk::Widget>, leave: Leave) -> Answer {
+    let dialog = adw::AlertDialog::builder()
+        .heading(tr!("composer-unsaved-heading"))
+        .body(tr!("composer-unsaved-body"))
+        .default_response("stay")
+        .close_response("stay")
+        .build();
+    dialog.set_widget_name("composer-unsaved-dialog");
+    dialog.add_response("stay", &tr!("composer-unsaved-stay"));
+    leave_anyway(&dialog, leave);
+    dialog.add_response("retry", &tr!("composer-unsaved-retry"));
+    answered(&dialog.choose_future(Some(parent)).await)
+}
+
+/// Saves every open draft and quick reply and lets the cards go; Quit waits for it (at most
+/// [`SAVE_ON_QUIT`]) before it destroys the windows.
 pub(crate) async fn save_all() {
-    save(composers()).await;
+    let saving = async {
+        // All at once: one that takes long doesn't keep the others from being saved.
+        let cards: Vec<_> = composers()
+            .into_iter()
+            .map(|composer| {
+                glib::spawn_future_local(async move { composer.save_and_release().await })
+            })
+            .collect();
+        crate::compose_actions::keep_quick_texts().await;
+        for card in cards {
+            let _ = card.await;
+        }
+    };
+    if crate::mailbox::with_timeout(saving, SAVE_ON_QUIT).await.is_none() {
+        tracing::warn!("composer: stopped waiting for the drafts to be saved");
+    }
 }
 
 /// The main window closing (into background mode, or for good) first saves the drafts its
-/// cards hold and lets them go, at most [`SAVE_ON_QUIT`]; Quit has saved them already.
+/// cards hold and lets them go, and stays open when the user would rather have it so
+/// ([`ready_to_leave`]); Quit has saved them already.
 pub(crate) fn keep_drafts_on_close(window: &adw::ApplicationWindow) {
-    window.connect_close_request(|window| {
-        let held: Vec<Composer> = composers()
-            .into_iter()
-            .filter(|composer| composer.window().as_ref() == Some(window))
-            .collect();
-        if held.is_empty() {
+    let ready = Rc::new(Cell::new(false));
+    window.connect_close_request(move |window| {
+        if ready.get() || !is_writing() {
             return glib::Propagation::Proceed;
         }
         let hold = window.application().map(|app| app.hold());
-        let target = window.downgrade();
+        let (target, ready) = (window.downgrade(), ready.clone());
         glib::spawn_future_local(async move {
-            save(held).await;
-            if let Some(window) = target.upgrade() {
+            if let Some(window) = target.upgrade()
+                && ready_to_leave(&window, Leave::Window).await
+            {
+                save_all().await;
+                ready.set(true);
                 window.close();
+                ready.set(false);
             }
             drop(hold);
         });
@@ -309,18 +493,6 @@ pub(crate) fn keep_drafts_on_close(window: &adw::ApplicationWindow) {
             }
         }
     });
-}
-
-async fn save(composers: Vec<Composer>) {
-    let saving = async move {
-        for composer in composers {
-            composer.save_and_release().await;
-        }
-    };
-    let saved = crate::mailbox::with_timeout(saving, SAVE_ON_QUIT).await;
-    if saved.is_none() {
-        tracing::warn!("composer: Quit stopped waiting for the drafts to be saved");
-    }
 }
 
 /// `keys.toml` changes reach every open composer.

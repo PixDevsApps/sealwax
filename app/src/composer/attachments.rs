@@ -20,6 +20,26 @@ use std::rc::Rc;
 /// What a file became: a part of the draft, or why it couldn't be added.
 pub(crate) type Added = Result<DraftPart, String>;
 
+thread_local! {
+    static HOLD: RefCell<Option<async_channel::Receiver<()>>> = const { RefCell::new(None) };
+}
+
+/// Passed before anything is stored for a draft; a self-test can close it ([`hold`]).
+pub(super) async fn gate() {
+    let wait = HOLD.with_borrow(Clone::clone);
+    if let Some(wait) = wait {
+        let _ = wait.recv().await;
+    }
+}
+
+/// Files wait at the [`gate`] until the returned sender is dropped.
+#[cfg(feature = "test-hooks")]
+pub(crate) fn hold() -> async_channel::Sender<()> {
+    let (sender, receiver) = async_channel::bounded(1);
+    HOLD.set(Some(receiver));
+    sender
+}
+
 /// Reads `path`, finds its type and stores it; runs off the GTK thread.
 fn store_file(blobs: &BlobStore, path: &std::path::Path) -> Added {
     let name = path
@@ -64,6 +84,7 @@ fn store_bytes(blobs: &BlobStore, name: &str, mime_type: Option<&str>, bytes: Ve
 /// Stores `path` off the GTK thread.
 pub(crate) fn add_path(blobs: BlobStore, path: PathBuf) -> Local<Added> {
     Box::pin(async move {
+        gate().await;
         gio::spawn_blocking(move || store_file(&blobs, &path))
             .await
             .unwrap_or_else(|_| Err("the worker failed".to_owned()))
@@ -73,6 +94,7 @@ pub(crate) fn add_path(blobs: BlobStore, path: PathBuf) -> Local<Added> {
 /// Stores base64 `data` (a file dropped on the body) off the GTK thread.
 pub(crate) fn add_base64(blobs: BlobStore, name: String, mime_type: String, data: String) -> Local<Added> {
     Box::pin(async move {
+        gate().await;
         gio::spawn_blocking(move || {
             let bytes = glib::base64_decode(&data);
             store_bytes(&blobs, &name, Some(&mime_type), bytes)
@@ -90,6 +112,7 @@ pub(crate) fn add_bytes(
     bytes: Vec<u8>,
 ) -> Local<Added> {
     Box::pin(async move {
+        gate().await;
         gio::spawn_blocking(move || store_bytes(&blobs, &name, Some(&mime_type), bytes))
             .await
             .unwrap_or_else(|_| Err("the worker failed".to_owned()))

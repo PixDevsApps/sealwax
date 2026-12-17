@@ -44,6 +44,8 @@
 //! | `composer-identity LABEL NAME ADDRESS` | An identity every account can send from |
 //! | `composer-from N` | Picks sender N on the From chip |
 //! | `composer-close` | Closes the card as its Close button does |
+//! | `composer-leave-answer unsaved\|saving stay\|retry\|go` | Answers the open dialog of a card, window or Quit that can't save |
+//! | `composer-hold-files on\|off` | Files and images wait before they are stored, or go on |
 //! | `composer-hold-read MS\|fail\|off` | Reading the body takes MS more, fails, or works again |
 //! | `composer-insert-behind TEXT` | Inserts TEXT once the page is free, without waiting for it |
 //! | `composer-quick-text NAME TEXT` | The quick reply to the stored message NAME holds TEXT |
@@ -145,6 +147,8 @@ pub(super) const COMMANDS: &[(&str, usize, usize)] = &[
     ("composer-style", 1, 1),
     ("composer-link", 2, 2),
     ("composer-discard-answer", 1, 1),
+    ("composer-leave-answer", 2, 2),
+    ("composer-hold-files", 1, 1),
     ("composer-clipboard", 1, 2),
     ("composer-canary", 0, 0),
     ("composer-make-file", 2, 2),
@@ -200,6 +204,8 @@ thread_local! {
     static MESSAGES: RefCell<Vec<(String, MessageId)>> = const { RefCell::new(Vec::new()) };
     /// The draft of the composer `composer-close` closed last.
     static LAST_ID: Cell<Option<DraftId>> = const { Cell::new(None) };
+    /// While `composer-hold-files on` keeps files from being stored.
+    static HELD_FILES: RefCell<Option<async_channel::Sender<()>>> = const { RefCell::new(None) };
     static CANARY: RefCell<Option<Canary>> = const { RefCell::new(None) };
     static RAN_SEEN: Cell<usize> = const { Cell::new(0) };
     static RELEASES: RefCell<Option<Watched>> = const { RefCell::new(None) };
@@ -464,6 +470,19 @@ pub(super) async fn step(harness: &Harness, command: &str, args: &[String]) -> S
         "composer-discard-answer" => {
             let dialog = dialog(&composer()?, "composer-discard-dialog")?;
             respond(&dialog, arg(0))?;
+            settle(harness).await;
+            Ok(())
+        }
+        "composer-leave-answer" => {
+            let name = format!("composer-{}-dialog", arg(0));
+            let dialog = dialog(&composer()?, &name)?;
+            respond(&dialog, arg(1))?;
+            settle(harness).await;
+            Ok(())
+        }
+        "composer-hold-files" => {
+            let held = (arg(0) == "on").then(composer::attachments::hold);
+            HELD_FILES.with(|files| files.replace(held));
             settle(harness).await;
             Ok(())
         }

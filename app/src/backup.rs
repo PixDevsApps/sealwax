@@ -147,7 +147,7 @@ pub(crate) fn ask_before_quit(app: &SealwaxApplication, state: &Rc<AppState>) ->
     let (app, weak) = (app.downgrade(), Rc::downgrade(state));
     dialog.connect_response(Some("stop"), move |_, _| {
         if let (Some(app), Some(state)) = (app.upgrade(), weak.upgrade()) {
-            state.quit(&app);
+            state.ask_to_quit(&app);
         }
     });
     dialog.present(Some(window.window()));
