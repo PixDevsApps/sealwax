@@ -1,6 +1,8 @@
 //! Passwords and OAuth refresh tokens. They live only in the Secret Service keyring, or in
 //! memory for the session when no keyring answers; nothing secret is written anywhere else.
 
+use futures_util::StreamExt;
+use oo7::zbus;
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::{Arc, Mutex};
@@ -11,6 +13,9 @@ pub type Secret = Zeroizing<Vec<u8>>;
 
 /// How long to wait for the Secret Service before falling back to memory.
 const OPEN_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The Secret Service's name on the session bus.
+const SERVICE: &str = "org.freedesktop.secrets";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SecretKind {
@@ -113,7 +118,8 @@ impl SecretStore for MemoryStore {
 /// The Secret Service (gnome-keyring on Omarchy), or the portal's file keyring when sandboxed.
 ///
 /// A session with the Secret Service ends with its daemon, so a call that fails for that opens
-/// the keyring again and is repeated once.
+/// the keyring again and is repeated once. Its prompt may stay open for as long as the user
+/// needs, and ends with the daemon too.
 pub struct KeyringStore {
     /// Locked while the keyring is opened again, so that calls failing together do it once.
     keyring: tokio::sync::Mutex<Arc<oo7::Keyring>>,
@@ -223,7 +229,59 @@ async fn connect() -> Result<Arc<oo7::Keyring>, SecretError> {
         .map_err(keyring_error)
 }
 
+/// Runs `call` with the unlocked keyring, for as long as the daemon is there.
 async fn attempt<T, F>(
+    keyring: &Arc<oo7::Keyring>,
+    call: &impl Fn(Arc<oo7::Keyring>) -> F,
+) -> Result<T, SecretError>
+where
+    F: Future<Output = Result<T, oo7::Error>>,
+{
+    let gone = daemon_gone().await;
+    tokio::select! {
+        biased;
+        result = unlock_and_call(keyring, call) => result,
+        () = gone => Err(SecretError::Lost("the Secret Service left the bus".to_owned())),
+    }
+}
+
+/// Ends when the Secret Service that runs now, or one started later, leaves the bus or is
+/// replaced. oo7 waits for a prompt's answer without a limit, and doesn't see that its daemon is
+/// gone. Watching starts before this returns, so nothing that happens later is missed.
+async fn daemon_gone() -> impl Future<Output = ()> {
+    let watching = async {
+        let bus = zbus::Connection::session().await?;
+        let names = zbus::fdo::DBusProxy::new(&bus).await?;
+        names
+            .receive_name_owner_changed_with_args(&[(0, SERVICE)])
+            .await
+    };
+    let changes = match tokio::time::timeout(OPEN_TIMEOUT, watching).await {
+        Ok(Ok(changes)) => Some(changes),
+        // Without a bus there is no Secret Service either, and its calls say so themselves.
+        Ok(Err(error)) => {
+            tracing::warn!(%error, "the Secret Service can't be watched");
+            None
+        }
+        Err(_) => {
+            tracing::warn!("the Secret Service can't be watched: the bus doesn't answer");
+            None
+        }
+    };
+    async move {
+        let Some(mut changes) = changes else {
+            return std::future::pending().await;
+        };
+        // A change without an old owner is a daemon that starts.
+        while let Some(change) = changes.next().await {
+            if change.args().is_ok_and(|args| args.old_owner().is_some()) {
+                return;
+            }
+        }
+    }
+}
+
+async fn unlock_and_call<T, F>(
     keyring: &Arc<oo7::Keyring>,
     call: &impl Fn(Arc<oo7::Keyring>) -> F,
 ) -> Result<T, SecretError>

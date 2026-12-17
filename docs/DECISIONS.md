@@ -753,6 +753,8 @@ A Secret Service session ends with its daemon, and Sealwax opened one per run: a
 - **`KeyringStore` opens the keyring again** when a call fails with any Secret Service error except a dismissed prompt, and repeats the call once. Every such error counts, because a lost session shows in different ways depending on the call. Calls that fail together share one new session, and every call is safe to repeat.
 - **A failure is named:** `LoginFailure::Keyring` and `BodyError::Keyring` take the place of `Other`, so the reader and the password and sign-in steps point to the keyring instead of the mail server. The account still counts as offline and tries again by itself.
 
+**2026-12-17, the unlock prompt:** while a call runs, `KeyringStore` also watches the Secret Service's name on the bus (`NameOwnerChanged`). A daemon that goes away with its unlock prompt open never answers the prompt, so its leaving ends the call as a lost session, which is then opened again and repeated once, as above. The prompt itself has no time limit: the user may need minutes to type the password.
+
 ### ADR-008 amendment — Google dropped (2026-10-07)
 
 **Status:** Accepted — user decision, 2026-10-07 ("Also drop Gmail guidance"). Supersedes the amendment above's "kept for 1.x" and its "the existing preset".

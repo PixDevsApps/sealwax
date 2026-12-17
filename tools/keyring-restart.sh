@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The keyring's daemon restarted under a running Sealwax: engine/tests/keyring_restart.rs against
-# the real gnome-keyring-daemon, on a private bus that can't start any service, with a home,
-# a runtime folder and a keyring of its own. Nothing of the user's session or keyring is reached.
+# the real gnome-keyring-daemon and a stand-in that opens a prompt, one test after the other, on a
+# private bus that can't start any service, with a home, a runtime folder and a keyring of its own.
+# Nothing of the user's session or keyring is reached.
 # Usage: tools/keyring-restart.sh. Run by tools/ci.sh --ui.
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
@@ -27,7 +28,7 @@ if ! env -i PATH="$PATH" LC_ALL=C.UTF-8 HOME="$base/home" XDG_RUNTIME_DIR="$base
     XDG_CACHE_HOME="$base/home/cache" XDG_STATE_HOME="$base/home/state" \
     SEALWAX_KEYRING_TEST="$base" RUST_BACKTRACE=1 \
     dbus-run-session --config-file="$PWD/tools/headless-dbus.conf" -- \
-    timeout --kill-after=5 300 "$binary" --ignored --nocapture >"$log" 2>&1; then
+    timeout --kill-after=5 300 "$binary" --ignored --nocapture --test-threads=1 >"$log" 2>&1; then
     cat "$log" >&2
     echo "keyring-restart: failed; see $log" >&2
     exit 1
