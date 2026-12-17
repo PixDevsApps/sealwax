@@ -196,6 +196,28 @@ struct RowChange {
     after: Option<(u32, bool)>,
 }
 
+/// The highest message and draft ids whose rows went while this writer ran. SQLite gives a new
+/// row the highest id there is plus one, so the newest row's id would come again once that row
+/// is gone, and whatever the app still holds by it (a quick reply's text, the images allowed)
+/// would pass to another message. Inserts take [`NEXT_MESSAGE`] and [`NEXT_DRAFT`] instead.
+const IDS_GIVEN: &str = "\
+    CREATE TEMP TABLE ids_given(message INTEGER NOT NULL, draft INTEGER NOT NULL);
+    INSERT INTO ids_given VALUES (0, 0);
+    CREATE TEMP TRIGGER message_id_given AFTER DELETE ON main.messages
+      WHEN old.id > (SELECT message FROM ids_given)
+      BEGIN UPDATE ids_given SET message = old.id; END;
+    CREATE TEMP TRIGGER draft_id_given AFTER DELETE ON main.drafts
+      WHEN old.id > (SELECT draft FROM ids_given)
+      BEGIN UPDATE ids_given SET draft = old.id; END;";
+
+/// The id of the next row of `messages`, as an SQL expression.
+const NEXT_MESSAGE: &str = "1 + max((SELECT coalesce(max(id), 0) FROM messages), \
+                                    (SELECT message FROM temp.ids_given))";
+
+/// The id of the next row of `drafts`.
+const NEXT_DRAFT: &str = "1 + max((SELECT coalesce(max(id), 0) FROM drafts), \
+                                  (SELECT draft FROM temp.ids_given))";
+
 pub(crate) struct Writer {
     conn: Connection,
     state: State,
@@ -271,6 +293,7 @@ impl Writer {
         checkpoint_frames: u32,
     ) -> Result<Self, StoreError> {
         conn.wal_hook(Some(record_wal_frames))?;
+        conn.execute_batch(IDS_GIVEN)?;
         let accounts = conn
             .prepare("SELECT id, account_id FROM folders")?
             .query_map([], |row| {
@@ -1205,14 +1228,14 @@ fn insert_message(
     )?;
     let sender = headers.from.first();
     let id = MessageId(
-        tx.prepare_cached(
-            "INSERT INTO messages(folder_id, uid, thread_id, message_id, in_reply_to, refs, \
+        tx.prepare_cached(&format!(
+            "INSERT INTO messages(id, folder_id, uid, thread_id, message_id, in_reply_to, refs, \
                date, sent_date, from_name, from_addr, to_addrs, cc_addrs, reply_to, subject, \
                snippet, list_id, flags, keywords, has_attachments, body_kind, size, body_state, \
                blob_key, thread_index, list_unsubscribe, one_click, from_domain) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
-               ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27) RETURNING id",
-        )?
+             VALUES ({NEXT_MESSAGE}, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, \
+               ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27) RETURNING id"
+        ))?
         .query_row(
             params![
                 message.folder.0,

@@ -71,7 +71,7 @@ pub(crate) fn put(message: MessageId, part: u32, data: &[u8]) {
     });
 }
 
-/// Drops the parts of `messages` (gone from the store: their ids may be used again).
+/// Drops the parts of `messages` (gone from the store: their bytes are no use to anyone).
 pub(crate) fn forget(messages: &[MessageId]) {
     if messages.is_empty() {
         return;

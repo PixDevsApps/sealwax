@@ -1333,3 +1333,41 @@ fn an_encrypted_draft_stays_on_this_computer() {
     assert_eq!(due.uploads.len(), 1, "Encrypt off: it uploads again");
     assert!(due.uploads[0].message.protection.sign);
 }
+
+#[test]
+fn the_id_of_a_row_that_is_gone_is_not_given_again() {
+    let cx = server();
+    let store = &cx.store;
+    let first = arrive(
+        store,
+        cx.drafts,
+        vec![
+            drafts_message(cx.drafts, 10, "a@example.test"),
+            drafts_message(cx.drafts, 11, "b@example.test"),
+        ],
+    );
+    store.remove(vec![first[1]]).recv_blocking().unwrap();
+    let next = arrive(
+        store,
+        cx.drafts,
+        vec![drafts_message(cx.drafts, 12, "c@example.test")],
+    );
+    assert!(next[0] > first[1], "{:?} after {:?}", next[0], first[1]);
+
+    let one = save(store, None, draft(cx.account, 1), false);
+    store.discard_draft(one).recv_blocking().unwrap();
+    let two = save(store, None, draft(cx.account, 2), false);
+    assert!(two > one, "{two:?} after {one:?}");
+    // Nor does what was held by the old id reach the new row.
+    let mut late = draft(cx.account, 1);
+    late.subject = "Late".into();
+    let saved = store.save_draft(SaveDraft {
+        id: Some(one),
+        draft: late,
+        open: false,
+        now: NOW,
+    });
+    assert_eq!(saved.recv_blocking().unwrap(), DraftSaved::Gone);
+    let kept = store.draft(two).recv_blocking().unwrap().unwrap();
+    assert_eq!(kept.draft.subject, "Draft 2");
+}

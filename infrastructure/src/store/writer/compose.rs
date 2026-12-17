@@ -5,7 +5,7 @@
 
 use super::ops::queue_in;
 use super::overlay::{RowPlan, row};
-use super::{State, Writer};
+use super::{NEXT_DRAFT, State, Writer};
 use crate::store::api::{ChangeEvent, StoreVersion};
 use crate::store::compose::{
     self, COPY_PENDING, COPY_STARTED, QUEUED, SENDING, SENT, UNCERTAIN, failure_code, kind_code,
@@ -816,14 +816,15 @@ impl Writer {
                 id
             }
             None => DraftId(
-                tx.prepare_cached(
-                    "INSERT INTO drafts(account_id, message_id, revision, created, saved, open, \
+                tx.prepare_cached(&format!(
+                    "INSERT INTO drafts(id, account_id, message_id, revision, created, saved, open, \
                        from_name, from_addr, to_addrs, cc_addrs, bcc_addrs, subject, html, \
                        in_reply_to, refs, source_message, source_message_id, source_kind, pgp, \
                        pgp_keys) \
-                     VALUES (?1, ?2, 1, ?3, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, \
-                       (SELECT id FROM messages WHERE id = ?14), ?15, ?16, ?17, ?18) RETURNING id",
-                )?
+                     VALUES ({NEXT_DRAFT}, ?1, ?2, 1, ?3, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, \
+                       ?12, ?13, (SELECT id FROM messages WHERE id = ?14), ?15, ?16, ?17, ?18) \
+                     RETURNING id"
+                ))?
                 .query_row(
                     params![
                         draft.account.0,

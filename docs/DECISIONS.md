@@ -1459,6 +1459,20 @@ Built on the user's "Start item 5's small 1.0.x fixes, one commit each, as PLAN.
 
 **Consequence:** after a restart the banner comes back with the next attempt, up to half an hour later, not at once.
 
+### ADR-015 amendment — what is synced to the disk before its reply (2026-12-17)
+
+**Status:** accepted with the audit of 1.8.1 (the user's word, 2026-12-17).
+
+**Decision:** the store's commits use `synchronous=NORMAL` and reach the disk at the next checkpoint, so a power cut may undo the last of them. Three now wait for the disk, since a server or the next start acts on them in a way that can't be taken back: a send's start (as before), Undo of a send, and a POP3 download's batch, whose mail an account with `leave_on_server = false` deletes from the server next. `infrastructure/tests/synced.rs` counts the syncs.
+
+### ADR-015 amendment — ids aren't given again (2026-12-17)
+
+**Status:** accepted with the audit of 1.8.1 (the user's word, 2026-12-17).
+
+**Context:** SQLite gives a new row the highest id there is plus one. Once the newest message or draft was gone, the next one took its id, and with it what the app held by that id: a quick reply's unsent text, the remote images allowed, a draft's editor.
+
+**Decision:** the writer keeps the highest message and draft id whose row went since the store opened (a temporary table and two temporary triggers) and gives the next row an id above it. No schema change: what the app holds by id doesn't outlive the session. **Alternative:** `AUTOINCREMENT`, which needs both tables rebuilt in a migration.
+
 ## ADR-016 — Conversation threading (2026-10-04)
 
 **Status:** Proposed.
