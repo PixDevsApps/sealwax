@@ -28,6 +28,17 @@ assert-files card 0 name report.pdf
 files-click 0 open
 wait-until assert-files opened 1
 assert-files opened-bytes "%PDF-1.4\n% a fictional report\n"
+# Save keeps to the message it was clicked in, whatever the reader shows when the chooser closes.
+files-answer chooser open
+files-click 0 save
+files-show pgp-signed
+wait-until assert-files message pgp-signed
+wait-until assert-files shows "The meeting moved to Friday."
+files-answer chooser close
+wait-until assert-files saved-text $TMP/files-saved/report.pdf "a fictional report"
+files-show pgp-encrypted
+wait-until assert-files message pgp-encrypted
+wait-until assert-files cards 1
 
 # PGP/MIME signed: checked.
 files-show pgp-signed

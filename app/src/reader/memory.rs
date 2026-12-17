@@ -15,7 +15,7 @@ use sealwax_domain::message;
 use sealwax_domain::model::{Flags, FolderId, MessageDetail, MessageId, MessageSummary, ThreadId};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 /// How deep attached messages may be opened inside each other.
 pub(super) const MAX_DEPTH: usize = 16;
@@ -39,6 +39,31 @@ pub(super) struct Memory {
     /// The stored message the first attached message came from.
     enclosing: Cell<Option<MessageId>>,
     next: Cell<i64>,
+}
+
+/// Where an attachment card's part number points: fixed when the card is built, so the number is
+/// never looked up in another message's parts.
+pub(super) enum Source {
+    /// The message as the store or the server has it.
+    Stored,
+    /// Bytes the reader holds only while it shows them.
+    Shown(Weak<Vec<u8>>),
+}
+
+/// A [`Source`] held for as long as an Open or a Save runs.
+pub(super) enum Held {
+    Stored,
+    Shown(Rc<Vec<u8>>),
+}
+
+impl Source {
+    /// `None` when the bytes went with the conversation they were shown in.
+    pub(super) fn hold(&self) -> Option<Held> {
+        match self {
+            Source::Stored => Some(Held::Stored),
+            Source::Shown(bytes) => bytes.upgrade().map(Held::Shown),
+        }
+    }
 }
 
 /// Whether `id` is an attached message's, not a stored one's.
@@ -66,11 +91,19 @@ impl Memory {
     }
 
     /// The bytes `id`'s attachment parts are read from, when they aren't the stored message's.
-    pub(super) fn parts_of(&self, id: MessageId) -> Option<Rc<Vec<u8>>> {
+    fn parts_of(&self, id: MessageId) -> Option<Rc<Vec<u8>>> {
         if let Some(content) = self.content.borrow().get(&id) {
             return Some(content.clone());
         }
         self.attached(id).map(|attached| attached.raw)
+    }
+
+    /// What the cards of `id`, built now, read their parts from.
+    pub(super) fn source_of(&self, id: MessageId) -> Source {
+        match self.parts_of(id) {
+            Some(bytes) => Source::Shown(Rc::downgrade(&bytes)),
+            None => Source::Stored,
+        }
     }
 
     /// An attached message's own bytes, for Show Original, Save as .eml and Print.
@@ -240,7 +273,15 @@ mod tests {
         memory.remember_content(MessageId(3), Some(b"content".to_vec()));
         assert!(memory.parts_of(MessageId(3)).is_some());
         assert!(memory.original_of(MessageId(3)).is_none());
+        let source = memory.source_of(MessageId(3));
+        assert!(matches!(memory.source_of(MessageId(4)), Source::Stored));
+        let held = source.hold();
         memory.forget_content();
         assert!(memory.parts_of(MessageId(3)).is_none());
+        // A save under way keeps its bytes; without one the card has nothing to read, and never
+        // the stored message's parts instead.
+        assert!(matches!(&held, Some(Held::Shown(bytes)) if bytes.as_slice() == b"content"));
+        drop(held);
+        assert!(source.hold().is_none());
     }
 }

@@ -14,10 +14,13 @@
 //! | `files-add-text NAME` | Stores a sample as a large message's text parts: its attachments and inline parts empty, their sections recorded, `BodyState::Text` |
 //! | `files-hooks` | Opens attachments under `$TMP/files-open` and records them; Save answers `$TMP/files-saved/<name>`, Download all `$TMP/files-folder`; Open With writes under `$TMP/open-with` |
 //! | `files-answer save\|folder PATH\|cancel` | The next answers of the Save or the folder chooser |
+//! | `files-answer chooser open\|close` | The choosers stay open until they are closed |
 //! | `files-click N open\|save\|cancel\|retry` | A real click on card N's button (scrolled into view first) |
 //! | `files-click download-all\|attached-back\|show-images\|always\|hide [NAME]` | A real click on that button of the selected message's card, or of NAME's |
 //! | `files-click original-save\|original-save-rest\|original-retry\|original-close` | A real click on that button of the Show Original dialog |
-//! | `files-print PATH` | Print through the registry, into a PDF at PATH; waits until it is written |
+//! | `files-sandbox missing\|there` | The reader is told WebKit's sandbox is missing, as in a Flatpak without it |
+//! | `files-crash` | Ends the web process of the selected message's body, as a crash would |
+//! | `files-print PATH [refused]` | Print through the registry, into a PDF at PATH; waits until it is written, or `refused` |
 //! | `assert-files message NAME` | The reader's selected message is the sample NAME |
 //! | `assert-files cards N` | The selected message has N attachment cards |
 //! | `assert-files card N name\|size\|danger\|open\|busy\|failure\|warning VALUE` | What card N shows (`failure`, `warning`: its text contains VALUE; `failure none`) |
@@ -70,7 +73,9 @@ pub(super) const COMMANDS: &[(&str, usize, usize)] = &[
     ("files-hooks", 0, 0),
     ("files-answer", 2, 2),
     ("files-click", 1, 2),
-    ("files-print", 1, 1),
+    ("files-print", 1, 2),
+    ("files-sandbox", 1, 1),
+    ("files-crash", 0, 0),
     ("assert-files", 2, 4),
 ];
 
@@ -88,6 +93,9 @@ struct Hooks {
     opened: Rc<RefCell<Vec<PathBuf>>>,
     save: Rc<RefCell<Option<Option<PathBuf>>>>,
     folder: Rc<RefCell<Option<Option<PathBuf>>>>,
+    /// While a chooser stays open: dropping the sender closes it.
+    open: RefCell<Option<async_channel::Sender<()>>>,
+    closed: Rc<RefCell<Option<async_channel::Receiver<()>>>>,
 }
 
 thread_local! {
@@ -225,6 +233,17 @@ pub(super) async fn step(harness: &Harness, command: &str, args: &[String]) -> S
         "files-show" => show(harness, arg(0)).await,
         "files-add-text" => add_text(harness, arg(0)).await,
         "files-hooks" => install_hooks(harness),
+        "files-answer" if arg(0) == "chooser" => {
+            let hooks = hooks()?;
+            if arg(1) == "open" {
+                let (open, closed) = async_channel::bounded(1);
+                hooks.open.replace(Some(open));
+                hooks.closed.replace(Some(closed));
+            } else {
+                hooks.open.take();
+            }
+            Ok(())
+        }
         "files-answer" => {
             let answer = match arg(1) {
                 "cancel" => None,
@@ -239,7 +258,16 @@ pub(super) async fn step(harness: &Harness, command: &str, args: &[String]) -> S
             Ok(())
         }
         "files-click" => click(harness, args).await,
-        "files-print" => print(harness, Path::new(arg(0))).await,
+        "files-sandbox" => {
+            crate::webview::refuse_web_views(arg(0) == "missing");
+            Ok(())
+        }
+        "files-crash" => {
+            let view = reader(harness)?.web_view().ok_or("no web view")?;
+            webkit6::prelude::WebViewExt::terminate_web_process(&view);
+            Ok(())
+        }
+        "files-print" => print(harness, Path::new(arg(0)), args.len() > 1).await,
         "assert-files" => check(harness, args).await,
         other => Err(format!("unknown command {other}")),
     }
@@ -432,15 +460,25 @@ fn install_hooks(harness: &Harness) -> StepResult {
     }
     let save = hooks.save.clone();
     let pick = hooks.folder.clone();
-    reader.set_file_chooser(move |choice| match choice {
-        FileChoice::Save { suggested } => save
-            .borrow_mut()
-            .take()
-            .unwrap_or_else(|| Some(saved.join(suggested))),
-        FileChoice::Folder => pick
-            .borrow_mut()
-            .take()
-            .unwrap_or_else(|| Some(folder.clone())),
+    let closed = hooks.closed.clone();
+    reader.set_file_chooser(move |choice| {
+        let answer = match choice {
+            FileChoice::Save { suggested } => save
+                .borrow_mut()
+                .take()
+                .unwrap_or_else(|| Some(saved.join(suggested))),
+            FileChoice::Folder => pick
+                .borrow_mut()
+                .take()
+                .unwrap_or_else(|| Some(folder.clone())),
+        };
+        let closed = closed.borrow_mut().take();
+        Box::pin(async move {
+            if let Some(closed) = closed {
+                let _ = closed.recv().await;
+            }
+            answer
+        })
     });
     HOOKS.with(|current| current.replace(Some(hooks)));
     Ok(())
@@ -536,8 +574,8 @@ async fn click(harness: &Harness, args: &[String]) -> StepResult {
     click_widget(harness, &widget).await
 }
 
-/// `files-print PATH`: Print through the registry into a PDF.
-async fn print(harness: &Harness, path: &Path) -> StepResult {
+/// `files-print PATH [refused]`: Print through the registry into a PDF.
+async fn print(harness: &Harness, path: &Path, refused: bool) -> StepResult {
     let reader = reader(harness)?;
     let _ = std::fs::remove_file(path);
     reader.set_print_target(Some(path.to_owned()));
@@ -551,11 +589,7 @@ async fn print(harness: &Harness, path: &Path) -> StepResult {
         glib::timeout_future(Duration::from_millis(20)).await;
     }
     reader.set_print_target(None);
-    if path.exists() {
-        Ok(())
-    } else {
-        Err(format!("no PDF at {}", path.display()))
-    }
+    equal("a PDF was written", path.exists(), !refused)
 }
 
 fn mode(path: &Path) -> Result<u32, String> {

@@ -838,6 +838,7 @@ reader-reason-keyring = 无法从密钥环读取账户的密码或登录凭据
 reader-reason-download = 下载失败
 reader-reason-not-downloaded = 邮件尚未下载
 reader-reason-unreadable = 无法从邮件中读取数据
+reader-reason-closed = 邮件已不在阅读窗格中打开
 
 ## 邮件中的引用文字
 
@@ -1031,6 +1032,7 @@ export-print-store-closed = 邮件存储尚未打开
 export-print-gone = 此邮件已不在这里
 export-print-no-filter = 带格式的视图不可用
 export-print-no-view = 所有邮件视图均在使用中
+export-print-no-sandbox = 在此 Flatpak 中，WebKit 无法在独立沙箱中处理它
 export-print-layout = 无法排版
 export-print-header = 无法添加邮件头部
 export-print-refused = 打印机拒绝了此任务

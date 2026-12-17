@@ -206,6 +206,31 @@ files-print $TMP/print-html.pdf
 assert-files pdf $TMP/print-html.pdf "This week in design systems"
 assert-files pdf $TMP/print-html.pdf "Northwind"
 
+# Without WebKit's sandbox nothing is printed, plain text neither; back with it, both are.
+files-sandbox missing
+setup-dismiss-toasts
+files-print $TMP/print-refused.pdf refused
+assert-toast "Couldn't print the message: WebKit can't keep it in a sandbox of its own in this Flatpak."
+setup-dismiss-toasts
+list-select 0
+wait-until assert-files message attachments
+wait-until assert-files cards 3
+files-print $TMP/print-refused.pdf refused
+setup-dismiss-toasts
+files-sandbox there
+files-print $TMP/print-again.pdf
+assert-files pdf $TMP/print-again.pdf "Invoice #2041"
+
+# A message that took its view down twice is shown as text, and printed as text.
+list-select 5
+wait-until assert-files message newsletter
+files-crash
+sleep 1500
+files-crash
+wait-until assert-files shows "This message is shown as text: its formatted view isn't available."
+files-print $TMP/print-crashed.pdf
+assert-files pdf $TMP/print-crashed.pdf "type and spacing in one place, and"
+
 # Show Original and Save as .eml of a message stored whole: the stored bytes.
 list-select 0
 wait-until assert-files message attachments

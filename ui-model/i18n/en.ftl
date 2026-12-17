@@ -1147,6 +1147,7 @@ reader-reason-keyring = the account's password or sign-in couldn't be read from 
 reader-reason-download = it couldn't be downloaded
 reader-reason-not-downloaded = the message hasn't been downloaded yet
 reader-reason-unreadable = it couldn't be read from the message
+reader-reason-closed = the message is no longer open in the reader
 
 ## Quoted text in a message
 
@@ -1349,6 +1350,7 @@ export-print-store-closed = the mail store isn't open
 export-print-gone = it is no longer here
 export-print-no-filter = its formatted view isn't available
 export-print-no-view = every message view is in use
+export-print-no-sandbox = WebKit can't keep it in a sandbox of its own in this Flatpak
 export-print-layout = it couldn't be laid out
 export-print-header = its header couldn't be added
 export-print-refused = the printer refused it

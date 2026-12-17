@@ -109,6 +109,7 @@ impl Inner {
             inner: self.clone(),
         };
         let notice = self.remote.notice(id, &sender, remote_images);
+        self.memory.remember_content(id, prepared.content.clone());
         let widgets = page::card(&reader, &header, &prepared.attachments, notice);
         let draft = self
             .with_page(key, |page| {
@@ -307,7 +308,6 @@ impl Inner {
                 .body
                 .append(&protection::left_out_note(left_out));
         }
-        self.memory.remember_content(id, prepared.content.clone());
         match prepared.body {
             Body::Html {
                 html,
@@ -315,8 +315,7 @@ impl Inner {
                 remote_images,
                 parts,
             } => {
-                let crashes = self.crashed.borrow().get(&id).copied().unwrap_or(0);
-                if crashes >= 2 || self.filter.borrow().is_none() {
+                if self.crashes_views(id) || self.filter.borrow().is_none() {
                     self.text_fallback(card, &html, &tr!("reader-text-fallback")).await;
                     return;
                 }
@@ -404,12 +403,14 @@ impl Inner {
         }
     }
 
+    /// Whether message `id` took its view down often enough to go into none again (ADR-011).
+    pub(super) fn crashes_views(&self, id: MessageId) -> bool {
+        self.crashed.borrow().get(&id).is_some_and(|count| *count >= 2)
+    }
+
     /// The HTML as text, when no WebView may show it, under `notice`.
     async fn text_fallback(&self, card: &mut Card, html: &str, notice: &str) {
-        let html = html.to_owned();
-        let text = gio::spawn_blocking(move || sealwax_domain::message::html_to_text(&html))
-            .await
-            .unwrap_or_default();
+        let text = html_as_text(html.to_owned()).await;
         card.widgets.body.append(&page::notice(notice));
         let text = plain::plain_text(&text);
         card.widgets.body.append(&text);
@@ -853,6 +854,13 @@ impl Inner {
             self.schedule();
         }
     }
+}
+
+/// The text of `html`, worked out off the GTK thread.
+pub(super) async fn html_as_text(html: String) -> String {
+    gio::spawn_blocking(move || sealwax_domain::message::html_to_text(&html))
+        .await
+        .unwrap_or_default()
 }
 
 /// Puts `item`'s row back in place of its card; a focus in the card goes to the row. Returns

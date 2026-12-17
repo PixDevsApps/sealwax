@@ -12,6 +12,7 @@
 
 use super::attached;
 use super::files::{self, Failure};
+use super::memory::{Held, Source};
 use super::{Inner, Reader, format};
 use crate::window::panes::icon;
 use gtk4 as gtk;
@@ -37,6 +38,8 @@ enum Action {
 struct Card {
     reader: Weak<Inner>,
     message: MessageId,
+    /// What the attachment's part number is of.
+    source: Source,
     attachment: Attachment,
     name: String,
     root: gtk::Box,
@@ -247,6 +250,7 @@ impl Card {
         let card = Rc::new(Card {
             reader: Rc::downgrade(&reader.inner),
             message,
+            source: reader.inner.memory.source_of(message),
             attachment: attachment.clone(),
             name,
             root,
@@ -383,6 +387,11 @@ impl Card {
         self.last.set(Some(action));
         let generation = self.next_generation();
         self.idle();
+        // Held before the chooser: the reader may show another conversation while it is open.
+        let Some(source) = self.source.hold() else {
+            self.failed(&download_failure(Failure::Closed));
+            return;
+        };
         let target = match action {
             Action::Save => match files::choose_save(&inner, &tr!("attachment-save-title"), &self.name).await {
                 Some(file) => Some(file),
@@ -393,7 +402,8 @@ impl Card {
         if self.generation.get() != generation {
             return;
         }
-        let bytes = files::attachment(&inner, self.message, &self.attachment, || self.busy()).await;
+        let bytes =
+            files::attachment(&inner, self.message, source, &self.attachment, || self.busy()).await;
         if self.generation.get() != generation {
             return;
         }
@@ -405,7 +415,11 @@ impl Card {
                     ?failure,
                     "reader: an attachment wasn't there"
                 );
-                self.failed(&download_failure(failure));
+                let text = download_failure(failure);
+                if target.is_some() && self.root.root().is_none() {
+                    files::toast(&inner, &text);
+                }
+                self.failed(&text);
                 return;
             }
         };
@@ -475,16 +489,23 @@ async fn download_all_cards(button: gtk::Button, cards: Vec<Rc<Card>>) {
     let Some(inner) = cards.first().and_then(|card| card.reader.upgrade()) else {
         return;
     };
+    let sources: Vec<Option<Held>> = cards.iter().map(|card| card.source.hold()).collect();
     let Some(folder) = files::choose_folder(&inner, &tr!("attachment-folder-title")).await else {
         return;
     };
     button.set_sensitive(false);
     let mut ready = Vec::new();
-    for card in &cards {
+    for (card, source) in cards.iter().zip(sources) {
         let generation = card.next_generation();
         card.last.set(Some(Action::Save));
         card.idle();
-        match files::attachment(&inner, card.message, &card.attachment, || card.busy()).await {
+        let Some(source) = source else {
+            card.failed(&download_failure(Failure::Closed));
+            continue;
+        };
+        match files::attachment(&inner, card.message, source, &card.attachment, || card.busy())
+            .await
+        {
             Ok(bytes) if card.generation.get() == generation => {
                 card.idle();
                 ready.push((card.name.clone(), bytes));
@@ -547,7 +568,7 @@ fn download_failure(failure: Failure) -> String {
     };
     match failure {
         Failure::Download(_) => tr!("attachment-download-failed", reason = reason),
-        Failure::NotDownloaded | Failure::Unreadable => {
+        Failure::NotDownloaded | Failure::Unreadable | Failure::Closed => {
             tr!("attachment-get-failed", reason = reason)
         }
     }

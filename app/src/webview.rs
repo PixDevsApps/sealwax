@@ -90,12 +90,27 @@ pub(crate) fn start_flatpak_check() {
 /// sandbox check passed, and in a development build whatever it said. Waits for the check
 /// without blocking (SECURITY.md, layer 8).
 pub(crate) async fn web_views_allowed() -> bool {
+    #[cfg(feature = "test-hooks")]
+    if REFUSED.with(std::cell::Cell::get) {
+        return false;
+    }
     if !sealwax_infrastructure::sandbox::is_flatpak() {
         return true;
     }
     let check = sandbox_check_once();
     let _ = check.done.recv().await;
     allowed(check.outcome.get(), cfg!(debug_assertions))
+}
+
+#[cfg(feature = "test-hooks")]
+thread_local! {
+    static REFUSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Answers [`web_views_allowed`] as a Flatpak whose check failed does, for tests.
+#[cfg(feature = "test-hooks")]
+pub(crate) fn refuse_web_views(refuse: bool) {
+    REFUSED.with(|refused| refused.set(refuse));
 }
 
 /// The check's outcome as an answer: unknown (the check didn't run) counts as failed.

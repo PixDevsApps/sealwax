@@ -923,6 +923,7 @@ reader-reason-keyring = kontoens passord eller pålogging kunne ikke leses fra n
 reader-reason-download = den kunne ikke lastes ned
 reader-reason-not-downloaded = meldingen er ikke lastet ned ennå
 reader-reason-unreadable = den kunne ikke leses fra meldingen
+reader-reason-closed = meldingen er ikke lenger åpen
 
 ## Quoted text in a message
 
@@ -1078,6 +1079,7 @@ export-print-store-closed = e-postlageret er ikke åpent
 export-print-gone = den finnes ikke lenger her
 export-print-no-filter = den formaterte visningen er ikke tilgjengelig
 export-print-no-view = alle meldingsvisningene er i bruk
+export-print-no-sandbox = WebKit kan ikke holde den i en egen sandkasse i denne Flatpak-pakken
 export-print-layout = den lot seg ikke legge ut
 export-print-header = toppteksten lot seg ikke legge til
 export-print-refused = skriveren avviste den

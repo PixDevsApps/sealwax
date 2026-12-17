@@ -190,8 +190,16 @@ async fn print_message(
     id: MessageId,
     target: Option<PathBuf>,
 ) -> Result<(), String> {
+    // As for the card: no message goes into a view without WebKit's sandbox, plain ones neither.
+    if !crate::webview::web_views_allowed().await {
+        return Err(tr!("export-print-no-sandbox"));
+    }
     let (detail, body) = read(inner, id).await?;
     let (html, parts) = match body {
+        Body::Html { html, .. } if inner.crashes_views(id) => (
+            plain_document(&super::cards::html_as_text(html).await),
+            InlineParts::default(),
+        ),
         Body::Html { html, parts, .. } => (html, parts),
         Body::Plain(text) => (plain_document(&text), InlineParts::default()),
         Body::Empty => (plain_document(""), InlineParts::default()),

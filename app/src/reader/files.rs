@@ -12,6 +12,7 @@
 //! Open With folder when the first reader of a run does; the runtime folder is also emptied at
 //! logout.
 
+use super::memory::Held;
 use super::{Inner, Reader};
 use crate::engine_link::{EngineLink, Subscription};
 use crate::part_cache;
@@ -31,12 +32,15 @@ use std::fs::{DirBuilder, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 type Waiter = async_channel::Sender<Result<Vec<u8>, BodyError>>;
 type Opener = Rc<dyn Fn(&Path)>;
-type Chooser = Rc<dyn Fn(&FileChoice) -> Option<PathBuf>>;
+/// A chooser's answer, once it is closed; `None` when it was cancelled.
+pub(super) type Chosen = Pin<Box<dyn Future<Output = Option<PathBuf>>>>;
+type Chooser = Rc<dyn Fn(&FileChoice) -> Chosen>;
 
 /// What a file chooser asks; a headless run's chooser answers it with a scratch path.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,6 +60,8 @@ pub(super) enum Failure {
     NotDownloaded,
     /// The stored message doesn't hold the part.
     Unreadable,
+    /// The message was decrypted or opened for a conversation the reader no longer shows.
+    Closed,
 }
 
 impl Failure {
@@ -70,6 +76,7 @@ impl Failure {
             Failure::Download(BodyError::Other) => tr!("reader-reason-download"),
             Failure::NotDownloaded => tr!("reader-reason-not-downloaded"),
             Failure::Unreadable => tr!("reader-reason-unreadable"),
+            Failure::Closed => tr!("reader-reason-closed"),
         }
     }
 }
@@ -249,7 +256,7 @@ impl Reader {
     /// Answers the Save and folder choosers instead of GTK's file dialog (`None` cancels): for
     /// tests and headless runs.
     #[cfg(feature = "test-hooks")]
-    pub fn set_file_chooser(&self, chooser: impl Fn(&FileChoice) -> Option<PathBuf> + 'static) {
+    pub fn set_file_chooser(&self, chooser: impl Fn(&FileChoice) -> Chosen + 'static) {
         self.inner.files.chooser.replace(Some(Rc::new(chooser)));
     }
 
@@ -338,15 +345,16 @@ async fn fetch_original(inner: &Inner, message: MessageId) -> Result<Vec<u8>, Bo
     answer.recv().await.unwrap_or(Err(BodyError::Other))
 }
 
-/// The decoded bytes of `attachment` of `message`: from the stored message, or downloaded by
+/// The decoded bytes of `attachment` of `message`: from what `source` holds, the stored message, or downloaded by
 /// its section when the message is stored as its text parts (`downloading` runs first).
 pub(super) async fn attachment(
     inner: &Inner,
     message: MessageId,
+    source: Held,
     attachment: &Attachment,
     downloading: impl FnOnce(),
 ) -> Result<Vec<u8>, Failure> {
-    if let Some(bytes) = inner.memory.parts_of(message) {
+    if let Held::Shown(bytes) = source {
         let bytes = bytes.to_vec();
         let index = attachment.part;
         return gio::spawn_blocking(move || message::part(&bytes, index).map(|part| part.data))
@@ -424,6 +432,7 @@ pub(super) async fn choose_save(inner: &Inner, title: &str, suggested: &str) -> 
         return chooser(&FileChoice::Save {
             suggested: suggested.to_owned(),
         })
+        .await
         .map(|path| gio::File::for_path(&path));
     }
     if headless() {
@@ -443,7 +452,7 @@ pub(super) async fn choose_save(inner: &Inner, title: &str, suggested: &str) -> 
 pub(super) async fn choose_folder(inner: &Inner, title: &str) -> Option<PathBuf> {
     let chooser = inner.files.chooser.borrow().clone();
     if let Some(chooser) = chooser {
-        return chooser(&FileChoice::Folder);
+        return chooser(&FileChoice::Folder).await;
     }
     if headless() {
         tracing::warn!("reader: a headless (Broadway) run opens no folder chooser");
