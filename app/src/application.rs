@@ -216,6 +216,7 @@ impl SealwaxApplication {
             activations: Cell::new(0),
             background: RefCell::new(None),
             hidden: RefCell::new(None),
+            unasked: RefCell::new(None),
             quitting: Cell::new(false),
             theme: OnceCell::new(),
             prefs: OnceCell::new(),
@@ -294,6 +295,9 @@ pub struct AppState {
     /// Started with `--background`: held until a main window shows, whatever `[background]`
     /// says (ML-084).
     hidden: RefCell<Option<gio::ApplicationHoldGuard>>,
+    /// Started through its service file with `[background]` off: held until the request comes
+    /// ([`Self::wait_to_be_asked`]).
+    unasked: RefCell<Option<gio::ApplicationHoldGuard>>,
     quitting: Cell<bool>,
     theme: OnceCell<Rc<ThemeController>>,
     prefs: OnceCell<Rc<Preferences>>,
@@ -656,6 +660,28 @@ impl AppState {
             .collect()
     }
 
+    /// Whether nothing has asked Sealwax for anything yet: a start through its service file,
+    /// whose request comes as a message of its own.
+    pub(crate) fn is_unasked(&self) -> bool {
+        self.activations.get() == 0 && !self.is_hidden_start()
+    }
+
+    /// Keeps Sealwax running until it is asked for a window or to run without one, for as long
+    /// as `wait` at the most; then it quits.
+    pub(crate) fn wait_to_be_asked(self: &Rc<Self>, app: &SealwaxApplication, wait: Duration) {
+        self.unasked.replace(Some(app.hold()));
+        let (app, weak) = (app.downgrade(), Rc::downgrade(self));
+        glib::timeout_add_local_once(wait, move || {
+            if let (Some(app), Some(state)) = (app.upgrade(), weak.upgrade())
+                && state.unasked.take().is_some()
+                && app.windows().is_empty()
+            {
+                tracing::info!("nothing asked for a window; quitting");
+                state.quit(&app);
+            }
+        });
+    }
+
     /// How many launches and activations showed the window.
     #[cfg(feature = "test-hooks")]
     pub fn activations(&self) -> u32 {
@@ -669,6 +695,7 @@ impl AppState {
             if self.background.borrow().is_none() {
                 self.background.replace(Some(app.hold()));
             }
+            self.unasked.take();
         } else {
             self.background.take();
         }
@@ -780,6 +807,7 @@ impl AppState {
         }
         self.background.take();
         self.hidden.take();
+        self.unasked.take();
         let app = app.clone();
         let finish = move || {
             for window in app.windows() {
@@ -998,6 +1026,7 @@ impl AppState {
     fn start_hidden(self: &Rc<Self>, app: &SealwaxApplication) {
         if app.windows().is_empty() && self.hidden.borrow().is_none() {
             self.hidden.replace(Some(app.hold()));
+            self.unasked.take();
             tracing::info!("started without a window");
             background::ask_desktop(app, self);
         }
@@ -3077,6 +3106,8 @@ impl AppState {
     /// Shows the window. The first time, after the gate (if any), with the first frame logged.
     fn present(self: &Rc<Self>, window: &Window) {
         self.activations.set(self.activations.get() + 1);
+        // The window is the application's from here on and keeps it running.
+        self.unasked.take();
         if window.window().is_visible() {
             window.present();
             return;

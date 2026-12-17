@@ -7,7 +7,9 @@
 //! - **The hold** follows `[background] enabled` in `config.toml`, applied live: on, the
 //!   application holds itself (`AppState::set_background`), so closing the last window leaves
 //!   the process, the engine, IDLE and any open composers running; off, closing the last window
-//!   quits, and turning it off while no window is open quits now, through Quit.
+//!   quits, and turning it off while no window is open quits now, through Quit. A Sealwax
+//!   started through its service file has no window yet either: its request comes as a message
+//!   of its own, often after `config.toml` is read, and is waited for ([`REQUEST_WAIT`]).
 //! - **The notice:** the first time the last window closes into background mode, a desktop
 //!   notification says that Sealwax keeps running and how to quit it. Once per user: a marker in
 //!   Sealwax's state folder remembers it across restarts. Clicking it shows the main window; a
@@ -46,6 +48,10 @@ pub(crate) const SHOW_WINDOW_ACTION: &str = "show-main-window";
 /// frame, as a user would, so a self-test can watch a Sealwax of its own close into background
 /// mode.
 pub(crate) const CLOSE_AFTER_ENV: &str = "SEALWAX_CLOSE_WINDOW_AFTER_MS";
+
+/// How long a Sealwax started through its service file waits for the request it was started
+/// for, with background mode off: what GApplication gives a service nothing holds.
+const REQUEST_WAIT: Duration = Duration::from_secs(10);
 
 /// A notice as sent: its id and texts.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -139,10 +145,14 @@ fn apply(app: &SealwaxApplication, state: &Rc<AppState>) {
         return;
     }
     tracing::info!(on, "background mode");
+    // Off before anything was asked of this Sealwax: the request for a window is on its way.
+    if !on && app.windows().is_empty() && state.is_unasked() {
+        state.wait_to_be_asked(app, REQUEST_WAIT);
+    }
     state.set_background(app, on);
     // Off with no window open: nothing keeps Sealwax but the hold just released, so it quits
     // the usual way (a `--background` start waits for its first window instead).
-    if !on && app.windows().is_empty() && !state.is_hidden_start() {
+    if !on && app.windows().is_empty() && !state.is_hidden_start() && !state.is_unasked() {
         tracing::info!("background mode turned off with no window open; quitting");
         state.quit(app);
     }

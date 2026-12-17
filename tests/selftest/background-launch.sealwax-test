@@ -1,0 +1,78 @@
+# Started by the bus with background mode off (issue #67): a launcher starts Sealwax through its
+# service file (`DBusActivatable`), so `--gapplication-service` runs with no window and the
+# request to show one comes as a message of its own, before or after the settings are read. The
+# window shows either way. Each Sealwax has its own id and XDG folders under $TMP on a private
+# bus; every name and address is fictional, the account's servers a closed port on 127.0.0.1.
+# Run: tools/headless.sh 58 target/debug/sealwax-selftest --self-test tests/selftest/background-launch.sealwax-test
+
+desktop tiling
+write-file $TMP/activated/config/sealwax-devel/config.toml "[background]\nenabled = false\n"
+write-file $TMP/activated/config/sealwax-devel/accounts.toml "[[account]]\nkey = \"kari\"\nname = \"Kari Nordmann\"\naddress = \"kari@example.test\"\n\n[account.imap]\nhost = \"127.0.0.1\"\nport = 1\n\n[account.smtp]\nhost = \"127.0.0.1\"\nport = 1\n"
+
+# The launcher's way: the bus starts the service and hands it Activate.
+test-bus-start
+test-bus-activate
+wait-until assert-file-contains $TMP/testbus/daemon.err first-frame
+wait-until assert-file-contains $TMP/testbus/daemon.err "background mode on=false"
+sleep 500
+assert-bus-owner true
+assert-file-lacks $TMP/testbus/daemon.err "quitting"
+test-bus-signal TERM
+wait-until assert-bus-owner false
+test-bus-stop
+
+# The request comes long after the settings were read.
+write-file $TMP/activated/late/config/sealwax-devel/config.toml "[background]\nenabled = false\n"
+test-bus-start
+test-bus-spawn late --gapplication-service
+wait-until assert-file-contains $TMP/late.err "background mode on=false"
+sleep 1000
+assert-running late true
+assert-file-lacks $TMP/late.err first-frame
+test-bus-activate
+wait-until assert-file-contains $TMP/late.err first-frame
+assert-running late true
+test-bus-signal TERM
+wait-process late 0
+test-bus-stop
+
+# `--background` as the late request: no window, and it stays until one has shown.
+write-file $TMP/activated/hidden/config/sealwax-devel/config.toml "[background]\nenabled = false\n"
+test-bus-start
+test-bus-spawn hidden --gapplication-service
+wait-until assert-file-contains $TMP/hidden.err "background mode on=false"
+test-bus-spawn asks --background
+wait-process asks 0
+wait-until assert-file-contains $TMP/hidden.err "started without a window"
+sleep 11000
+assert-running hidden true
+assert-file-lacks $TMP/hidden.err first-frame
+test-bus-signal TERM
+wait-process hidden 0
+test-bus-stop
+
+# Nothing asks: it quits by itself after ten seconds.
+write-file $TMP/activated/unasked/config/sealwax-devel/config.toml "[background]\nenabled = false\n"
+test-bus-start
+test-bus-spawn unasked --gapplication-service
+wait-until assert-file-contains $TMP/unasked.err "background mode on=false"
+sleep 2000
+assert-running unasked true
+wait-process unasked 0
+assert-file-contains $TMP/unasked.err "nothing asked for a window; quitting"
+assert-file-lacks $TMP/unasked.err first-frame
+test-bus-stop
+
+# From a terminal: where the service file is installed, the bus starts the service for that too,
+# and the command line hands it its request and exits.
+test-bus-start
+test-bus-spawn terminal
+wait-process terminal 0
+wait-until assert-file-contains $TMP/testbus/daemon.err first-frame
+wait-until assert-file-contains $TMP/testbus/daemon.err "background mode on=false"
+sleep 500
+assert-bus-owner true
+assert-file-lacks $TMP/testbus/daemon.err "quitting"
+test-bus-signal TERM
+wait-until assert-bus-owner false
+test-bus-stop
