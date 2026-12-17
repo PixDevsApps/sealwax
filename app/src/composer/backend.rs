@@ -64,6 +64,8 @@ pub(crate) struct Prepared {
     /// It was waiting to be sent in the backup this Sealwax was restored from (ADR-036), so it
     /// may have been sent since.
     pub restored: bool,
+    /// The names of the attachments a forward should have and couldn't get.
+    pub lacking: Vec<String>,
 }
 
 /// An address the user has written to or heard from, for the suggestions.

@@ -42,6 +42,8 @@
 //! | `composer-identity LABEL NAME ADDRESS` | An identity every account can send from |
 //! | `composer-from N` | Picks sender N on the From chip |
 //! | `composer-close` | Closes the card as its Close button does |
+//! | `composer-crash` | Ends the page's web process, as a crash would |
+//! | `composer-store-copy` | Stores the newest composer's draft as a message in the first account's Drafts folder, as its upload would, under the name `copy` |
 //! | `composer-save-all` | Saves every open draft as Quit does |
 //! | `composer-edit-for MS EVERY` | Types a character through the helper every EVERY ms for MS ms |
 //! | `composer-measure-attach PATH` | Attaches PATH and reports how long the GTK thread went without a turn |
@@ -74,7 +76,8 @@
 //! | `assert-composer suggestions N`, `selected N` | Suggestions shown, the selected one |
 //! | `assert-composer attachments N`, `attachment N name\|size TEXT` | The footer's cards |
 //! | `assert-composer parts N` | Inline images in the draft |
-//! | `assert-composer warning TEXT\|none` | The size warning contains TEXT |
+//! | `assert-composer warning TEXT\|none` | The footer's warning (the size, missing attachments) contains TEXT |
+//! | `assert-composer problem TEXT` | The card has no draft and says why: TEXT is in it |
 //! | `assert-composer keys TEXT\|none` | The line about the recipients' keys contains TEXT (ADR-032) |
 //! | `assert-composer active NAME BOOL` | The toggle NAME (`composer-sign`, `composer-encrypt`) is on |
 //! | `assert-composer saved BOOL` | "Draft saved HH:MM" shows |
@@ -146,6 +149,8 @@ pub(super) const COMMANDS: &[(&str, usize, usize)] = &[
     ("composer-identity", 3, 3),
     ("composer-from", 1, 1),
     ("composer-close", 0, 0),
+    ("composer-crash", 0, 0),
+    ("composer-store-copy", 0, 0),
     ("composer-save-all", 0, 0),
     ("composer-edit-for", 2, 2),
     ("composer-measure-attach", 1, 1),
@@ -582,6 +587,19 @@ pub(super) async fn step(harness: &Harness, command: &str, args: &[String]) -> S
             composer.close();
             settle(harness).await;
             Ok(())
+        }
+        "composer-crash" => {
+            webkit6::prelude::WebViewExt::terminate_web_process(composer()?.editor().view());
+            glib::timeout_future(Duration::from_millis(300)).await;
+            Ok(())
+        }
+        "composer-store-copy" => {
+            let id = draft_named("current")?;
+            let store = harness.state.mailbox().shared_store().ok_or("no store")?;
+            let stored = store.draft(id).recv().await;
+            let stored = stored.map_err(|error| error.to_string())?.ok_or("gone")?;
+            COPY.with(|copy| copy.replace(stored.draft.message_id));
+            store_message(harness, "copy", "drafts").await
         }
         "composer-save-all" => {
             composer::save_all().await;
@@ -1310,6 +1328,10 @@ async fn check(harness: &Harness, args: &[String]) -> StepResult {
                 boolean(arg(2))?,
             )
         }
+        "problem" => {
+            let problem = composer.problem().unwrap_or_default();
+            equal("the problem says it", problem.contains(arg(1)), true)
+        }
         "warning" => match (composer.warning(), arg(1)) {
             (None, "none") => Ok(()),
             (Some(warning), wanted) if wanted != "none" && warning.contains(wanted) => {
@@ -1503,6 +1525,11 @@ fn message_named(name: &str) -> Result<MessageId, String> {
         .ok_or_else(|| format!("no stored message {name}"))
 }
 
+thread_local! {
+    /// The Message-ID of `composer-store-copy`'s draft.
+    static COPY: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
 /// A fictional message for the store-backed tests: `plans` (an HTML message with an inline
 /// image and a PDF, in a thread) or `elsewhere` (a draft another client wrote).
 fn fixture_message(name: &str) -> Result<Vec<u8>, String> {
@@ -1525,6 +1552,12 @@ fn fixture_message(name: &str) -> Result<Vec<u8>, String> {
              --mixed\r\nContent-Type: application/pdf; name=\"report.pdf\"\r\n\
              Content-Disposition: attachment; filename=\"report.pdf\"\r\n\
              Content-Transfer-Encoding: base64\r\n\r\n{pdf}\r\n--mixed--\r\n"
+        ),
+        "copy" => format!(
+            "From: Work <work@example.test>\r\nSubject: Copy\r\n\
+             Date: Mon, 05 Oct 2026 16:00:00 +0200\r\nMessage-ID: <{}>\r\nMIME-Version: 1.0\r\n\
+             Content-Type: text/html; charset=utf-8\r\n\r\n<p>first words</p>\r\n",
+            COPY.with(|copy| copy.borrow().clone())
         ),
         "elsewhere" => "From: Work <work@example.test>\r\nTo: Ola Nordmann <ola@example.org>\r\n\
              Subject: Notes for Thursday\r\nDate: Mon, 05 Oct 2026 16:00:00 +0200\r\n\

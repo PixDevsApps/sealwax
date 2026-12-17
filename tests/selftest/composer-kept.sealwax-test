@@ -1,0 +1,88 @@
+# The composer never loses what it was given: a draft is open in one card only, a crash of the
+# editor's web process leaves the draft as last read, and a message the server has only part of
+# on this computer (files-add-text, no engine to download the rest) says what is missing in a
+# forward and can't be edited as a draft. Every name, address and text is fictional.
+# Run: tools/headless.sh 43 target/debug/sealwax-selftest --self-test tests/selftest/composer-kept.sealwax-test
+
+desktop tiling
+resize 1440 900
+mail-account Work
+composer-backend store
+
+# The draft opened again from its row in Drafts: the card that has it shows and takes the
+# focus, out of the corner too, and no second one opens.
+composer-open new
+composer-wait
+composer-focus body
+composer-insert "first words"
+wait-until assert-composer db current html "first words"
+composer-store-copy
+composer-click composer-minimize
+wait-until assert-composer state minimized
+composer-open server-draft copy
+wait-until assert-composer count 1
+wait-until assert-composer state open
+assert-composer html-has "first words"
+composer-focus body
+composer-insert "NEWER "
+wait-until assert-composer db current html "NEWER"
+
+# Closed and opened again at once: the new card waits for the old one's last save.
+composer-insert "LAST "
+composer-close
+composer-open server-draft copy
+wait-until assert-composer count 1
+composer-wait
+assert-composer html-has "LAST"
+assert-composer html-has "NEWER"
+
+# Two opens of it in a row give one card.
+composer-close
+wait-until assert-composer count 0
+composer-open server-draft copy
+composer-open server-draft copy
+composer-wait
+assert-composer count 1
+assert-composer html-has "LAST"
+composer-close
+wait-until assert-composer count 0
+
+# The web process ends with words not yet saved: the pending save and Close keep the body as
+# last read, and Send is refused.
+composer-open new
+composer-wait
+composer-focus to
+composer-type "ola@example.test,"
+composer-focus body
+composer-insert "a long paragraph that was saved"
+wait-until assert-composer db current html "a long paragraph that was saved"
+composer-insert " and two more words"
+composer-crash
+wait-until assert-composer toast "The editor stopped"
+sleep 2500
+assert-composer db current html "a long paragraph that was saved"
+composer-action send
+wait-until assert-composer toast "Not sent: the editor stopped"
+assert-composer count 1
+composer-close
+wait-until assert-composer count 0
+assert-composer db last html "a long paragraph that was saved"
+composer-open draft last
+composer-wait
+assert-composer html-has "a long paragraph that was saved"
+composer-close
+wait-until assert-composer count 0
+
+# Without the server's original: a forward names what it lacks, and a draft doesn't open.
+files-add-text files-large
+composer-open forward files-large
+composer-wait
+assert-composer attachments 0
+wait-until assert-composer warning "couldn't be downloaded and aren't in this message"
+composer-close
+wait-until assert-composer count 0
+composer-open server-draft files-large
+wait-until assert-composer problem "couldn't be downloaded"
+assert-composer open-drafts 0
+composer-close
+wait-until assert-composer count 0

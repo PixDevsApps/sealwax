@@ -1185,6 +1185,10 @@ composer-unsafe-sandbox = Skrivevinduet kan ikke åpnes trygt: i denne Flatpak-e
 composer-draft-saved = Utkast lagret { $time }
 composer-draft-not-saved = Utkast ikke lagret
 composer-too-large-warning = For stor til å sendes: { $size } med vedlegg; tjeneren til denne kontoen tar høyst { $limit }
+composer-lacking-warning = { $count ->
+    [one] Dette vedlegget kunne ikke lastes ned og er ikke med i meldingen: { $names }. Videresend på nytt når Sealwax er tilkoblet, for å få det med.
+   *[other] Disse vedleggene kunne ikke lastes ned og er ikke med i meldingen: { $names }. Videresend på nytt når Sealwax er tilkoblet, for å få dem med.
+}
 # In the composer's footer, on a draft that came from a restored backup.
 composer-restored-warning = Denne ventet på å bli sendt da sikkerhetskopien ble laget. Den andre datamaskinen kan ha sendt den siden.
 
@@ -1196,6 +1200,7 @@ composer-images-store-closed = Bilder kan ikke legges til før e-postlageret er 
 composer-key-store-closed = Nøkkelen din kan ikke legges ved før e-postlageret er åpent
 composer-image-failed = Kunne ikke legge til bildet
 composer-editor-stopped = Editoren stoppet; utkastet slik det sist ble lagret, er beholdt
+composer-not-sent-stopped = Ikke sendt: editoren stoppet, så de siste ordene kan mangle. Lukk denne og åpne den fra Utkast igjen.
 composer-signature-failed-plain = HTML-signaturen kan ikke brukes: { $why }; den vanlige brukes
 composer-signature-failed-none = HTML-signaturen kan ikke brukes: { $why }; meldingen har ingen
 composer-fix-address = Rett eller fjern adressen som er merket med rødt først

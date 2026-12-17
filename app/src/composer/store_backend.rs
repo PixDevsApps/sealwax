@@ -17,7 +17,7 @@ use crate::engine_link::EngineLink;
 use crate::mailbox;
 use gtk4::{gio, glib};
 use sealwax_domain::address::is_sendable;
-use sealwax_domain::attachment::eml_file_name;
+use sealwax_domain::attachment::{eml_file_name, safe_file_name};
 use sealwax_domain::account::{AccountSettings, Identity, PgpSettings};
 use sealwax_domain::compose::protect::{self, Protection};
 use sealwax_domain::compose::reply::{self, Original};
@@ -272,6 +272,18 @@ impl Context {
         }
     }
 
+    /// What the store holds of `message`.
+    async fn body_state(&self, message: MessageId) -> Result<BodyState, String> {
+        self.store()?
+            .body_targets(vec![message])
+            .recv()
+            .await
+            .map_err(|_| tr!("composer-error-message-unreadable"))?
+            .pop()
+            .map(|target| target.body_state)
+            .ok_or_else(|| tr!("composer-error-message-gone"))
+    }
+
     /// The raw message `message` as the server has it: from the blob store, after the engine
     /// downloads its body if the store has none, or whole from the server when the store
     /// keeps only its text parts, unless `want` is [`Want::Text`] (a reply, which needs no
@@ -280,64 +292,53 @@ impl Context {
     /// why it couldn't be had.
     async fn original(&self, message: MessageId, want: Want) -> Result<Vec<u8>, String> {
         let store = self.store()?;
-        let target = store
-            .body_targets(vec![message])
-            .recv()
-            .await
-            .map_err(|_| tr!("composer-error-message-unreadable"))?
-            .pop()
-            .ok_or_else(|| tr!("composer-error-message-gone"))?;
         let engine = self.state()?.engine();
-        match target.body_state {
-            BodyState::Full => {}
-            BodyState::Text if want == Want::Text => {}
-            BodyState::Text => {
-                let fetched = ask(
-                    &engine,
-                    Command::FetchOriginal { message },
-                    move |event| match event {
-                        Event::OriginalFetched {
-                            message: answered,
-                            result,
-                        } if *answered == message => Some(result.clone()),
-                        _ => None,
-                    },
-                    DOWNLOAD_WAIT,
-                )
-                .await;
-                if let Some(Ok(original)) = fetched {
-                    return Ok(original.0);
-                }
-                if want == Want::Exact {
-                    return Err(
-                        "The original message couldn't be downloaded. Try again when Sealwax is \
-                         online."
-                            .to_owned(),
-                    );
-                }
-                // Without the server, the stored text parts still make the quote; the parts
-                // left empty are dropped from the draft.
+        if matches!(
+            self.body_state(message).await?,
+            BodyState::Headers | BodyState::Partial
+        ) {
+            let fetched = ask(
+                &engine,
+                Command::FetchBodies {
+                    messages: vec![message],
+                },
+                move |event| match event {
+                    Event::BodyFetched {
+                        message: answered,
+                        result,
+                    } if *answered == message => Some(result.is_ok()),
+                    _ => None,
+                },
+                DOWNLOAD_WAIT,
+            )
+            .await;
+            if fetched != Some(true) {
+                return Err(tr!("composer-error-download-failed"));
             }
-            BodyState::Headers | BodyState::Partial => {
-                let fetched = ask(
-                    &engine,
-                    Command::FetchBodies {
-                        messages: vec![message],
-                    },
-                    move |event| match event {
-                        Event::BodyFetched {
-                            message: answered,
-                            result,
-                        } if *answered == message => Some(result.is_ok()),
-                        _ => None,
-                    },
-                    DOWNLOAD_WAIT,
-                )
-                .await;
-                if fetched != Some(true) {
-                    return Err(tr!("composer-error-download-failed"));
-                }
+        }
+        // A large message's download keeps its text parts only.
+        if want != Want::Text && self.body_state(message).await? != BodyState::Full {
+            let fetched = ask(
+                &engine,
+                Command::FetchOriginal { message },
+                move |event| match event {
+                    Event::OriginalFetched {
+                        message: answered,
+                        result,
+                    } if *answered == message => Some(result.clone()),
+                    _ => None,
+                },
+                DOWNLOAD_WAIT,
+            )
+            .await;
+            if let Some(Ok(original)) = fetched {
+                return Ok(original.0);
             }
+            if want == Want::Exact {
+                return Err(tr!("composer-error-download-failed"));
+            }
+            // Without the server, the stored text parts still make the quote; the forward says
+            // which parts it lacks.
         }
         store
             .raw_message(message)
@@ -453,6 +454,7 @@ fn title(kind: ReplyKind) -> String {
 
 async fn prepare(context: Context, request: ComposeRequest) -> Result<Prepared, String> {
     let mut restored = false;
+    let mut lacking = Vec::new();
     let fresh = !matches!(
         request,
         ComposeRequest::Draft(_) | ComposeRequest::ServerDraft(_)
@@ -477,7 +479,8 @@ async fn prepare(context: Context, request: ComposeRequest) -> Result<Prepared, 
         }
         ComposeRequest::Reply { message, kind } => {
             let account = context.account_of(message).await?;
-            let draft = answer(&context, &account, message, kind, "").await?;
+            let (draft, names) = answer(&context, &account, message, kind, "").await?;
+            lacking = names;
             (account, draft, title(kind), None)
         }
         ComposeRequest::QuickReply {
@@ -487,7 +490,7 @@ async fn prepare(context: Context, request: ComposeRequest) -> Result<Prepared, 
         } => {
             let account = context.account_of(message).await?;
             let typed = compose::text::to_html(&text);
-            let draft = answer(&context, &account, message, kind, &typed).await?;
+            let (draft, _) = answer(&context, &account, message, kind, &typed).await?;
             (account, draft, title(kind), None)
         }
         ComposeRequest::ForwardAsAttachment(messages) => {
@@ -541,6 +544,7 @@ async fn prepare(context: Context, request: ComposeRequest) -> Result<Prepared, 
         title,
         fresh,
         restored,
+        lacking,
     })
 }
 
@@ -558,14 +562,15 @@ async fn stored_draft(context: &Context, id: DraftId) -> Result<StoredDraft, Str
     Ok(stored)
 }
 
-/// A reply, reply all, forward or quick reply to `message`, `typed` above the quote.
+/// A reply, reply all, forward or quick reply to `message`, `typed` above the quote, and the
+/// names of the attachments a forward should have and couldn't get.
 async fn answer(
     context: &Context,
     account: &Account,
     message: MessageId,
     kind: ReplyKind,
     typed: &str,
-) -> Result<Draft, String> {
+) -> Result<(Draft, Vec<String>), String> {
     let want = match kind {
         ReplyKind::Forward => Want::Whole,
         ReplyKind::Reply | ReplyKind::ReplyAll => Want::Text,
@@ -618,11 +623,21 @@ async fn answer(
             parts[at] = part;
         }
     }
+    let lacking = match kind {
+        ReplyKind::Forward => planned
+            .parts
+            .iter()
+            .zip(&parts)
+            .filter(|(_, part)| part.is_none())
+            .map(|(part, _)| safe_file_name(part.name.as_deref(), &part.mime_type))
+            .collect(),
+        ReplyKind::Reply | ReplyKind::ReplyAll => Vec::new(),
+    };
     let id = message_id(&planned.sender.address);
     let parts = parts.into_iter().flatten().collect();
     let mut draft = planned.draft(account.id, message, id, typed, parts);
     draft.protection = protection;
-    Ok(draft)
+    Ok((draft, lacking))
 }
 
 /// A new message from `account` with each of `messages` attached whole as a `message/rfc822`
@@ -672,7 +687,8 @@ enum Want {
     Text,
     /// The whole message, or offline the copy kept as its text parts: a forward.
     Whole,
-    /// The server's original, nothing else: Forward as Attachment.
+    /// The server's original, nothing else: Forward as Attachment, and a draft written
+    /// elsewhere, since its edited copy replaces it on the server.
     Exact,
 }
 
@@ -682,7 +698,7 @@ async fn server_draft(
     account: &Account,
     message: MessageId,
 ) -> Result<Draft, String> {
-    let raw = context.original(message, Want::Whole).await?;
+    let raw = context.original(message, Want::Exact).await?;
     let blobs = context.blobs()?;
     let parsed = gio::spawn_blocking(move || {
         let stored = stored::parse(&raw)?;
@@ -690,8 +706,9 @@ async fn server_draft(
             .parts
             .iter()
             .filter(|part| !part.data.is_empty())
-            .filter_map(|part| blobs.put(&part.data).ok().map(|blob| part.draft_part(blob)))
-            .collect();
+            .map(|part| blobs.put(&part.data).map(|blob| part.draft_part(blob)))
+            .collect::<std::io::Result<_>>()
+            .ok()?;
         Some((stored, parts))
     })
     .await

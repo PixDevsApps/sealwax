@@ -124,9 +124,26 @@ fn open_card(app: &SealwaxApplication, request: ComposeRequest, focus: bool) {
             window
         }
     };
+    if let Some(composer) = showing(&request) {
+        composer.show(focus);
+        return;
+    }
     let backend = backend(app);
     let composer = Composer::open(app, window.dock(), backend, request, focus);
     OPEN.with(|open| open.borrow_mut().push(composer));
+}
+
+/// The card that already has the draft `request` asks for, or is getting it: a second card on it
+/// would save its own text over this one's.
+fn showing(request: &ComposeRequest) -> Option<Composer> {
+    composers()
+        .into_iter()
+        .find(|composer| match request {
+            ComposeRequest::Draft(id) => composer.id() == Some(*id),
+            ComposeRequest::ServerDraft(message) => composer.getting() == Some(*message),
+            _ => false,
+        })
+        .filter(|composer| !composer.is_closing())
 }
 
 /// Every request [`open`] was given while a self-test records (`test_hooks`), oldest first.

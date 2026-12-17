@@ -256,6 +256,7 @@ impl Backend for StandIn {
                 title,
                 fresh: false,
                 restored: false,
+                lacking: Vec::new(),
             })
         })
     }

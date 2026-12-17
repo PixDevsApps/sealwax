@@ -1498,6 +1498,11 @@ composer-draft-saved = Draft saved { $time }
 composer-draft-not-saved = Draft not saved
 # A warning in the footer. { $size } is the message's size and { $limit } the most the server takes, such as 26.2 MB.
 composer-too-large-warning = Too large to send: { $size } with attachments; this account's server takes at most { $limit }
+# In the composer's footer, on a forward. { $names } are file names; { $count } is how many.
+composer-lacking-warning = { $count ->
+    [one] This attachment couldn't be downloaded and isn't in this message: { $names }. Forward it again when Sealwax is online to include it.
+   *[other] These attachments couldn't be downloaded and aren't in this message: { $names }. Forward it again when Sealwax is online to include them.
+}
 # In the composer's footer, on a draft that came from a restored backup.
 composer-restored-warning = This was waiting to be sent when the backup was made. The other computer may have sent it since.
 
@@ -1510,6 +1515,7 @@ composer-images-store-closed = Images can't be added until the mail store is ope
 composer-key-store-closed = Your key can't be attached until the mail store is open
 composer-image-failed = Couldn't add the image
 composer-editor-stopped = The editor stopped; the draft as last saved is kept
+composer-not-sent-stopped = Not sent: the editor stopped, so the last words may be missing. Close this and open it from Drafts again.
 # { $why } says why, in a few words, such as "its images couldn't be stored".
 composer-signature-failed-plain = The HTML signature can't be used: { $why }; the plain one is used
 composer-signature-failed-none = The HTML signature can't be used: { $why }; the message has none

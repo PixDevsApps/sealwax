@@ -93,6 +93,8 @@ assert-composer attachments 3
 assert-composer parts 2
 wait-until assert-composer warning "takes at most 290.0"
 composer-limit none
+composer-close
+wait-until assert-composer count 0
 composer-open draft 1
 composer-wait
 assert-composer warning none

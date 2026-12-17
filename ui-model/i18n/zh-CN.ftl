@@ -1160,6 +1160,7 @@ composer-draft-saved = 草稿已于 { $time } 保存
 composer-draft-not-saved = 草稿未保存
 # { $size } 是含附件的邮件大小，{ $limit } 是服务器上限，如 26.2 MB。
 composer-too-large-warning = 邮件含附件共 { $size }，超过此账户服务器的发送上限 { $limit }
+composer-lacking-warning = 以下附件无法下载，未包含在这封邮件中：{ $names }。请在 Sealwax 联网后重新转发，以包含这些附件。
 
 ## 写邮件时的提示和错误
 
@@ -1170,6 +1171,7 @@ composer-images-store-closed = 打开邮件存储后才能添加图片
 composer-key-store-closed = 打开邮件存储后才能附上你的密钥
 composer-image-failed = 无法添加图片
 composer-editor-stopped = 编辑器已停止，草稿保留在上次保存时的状态
+composer-not-sent-stopped = 未发送：编辑器已停止，最后输入的内容可能缺失。请关闭后从“草稿”中重新打开。
 # { $why } 是简短原因，如“无法存储签名中的图片”。
 composer-signature-failed-plain = 无法使用 HTML 签名（{ $why }），已改用纯文本签名
 composer-signature-failed-none = 无法使用 HTML 签名（{ $why }），这封邮件将不含签名

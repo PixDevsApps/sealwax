@@ -34,7 +34,7 @@ use sealwax_ui_model::actions::{ActionId, Scope};
 use sealwax_domain::compose::protect::{Problem, Protection};
 use sealwax_domain::compose::{Draft, DraftPart, mime};
 use sealwax_ui_model::keymap::Keymap;
-use sealwax_domain::model::{AccountId, DraftId};
+use sealwax_domain::model::{AccountId, DraftId, MessageId};
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -232,6 +232,15 @@ struct Inner {
     limit: Cell<Option<u64>>,
     /// The body is loaded: edits from here on count.
     loaded: Cell<bool>,
+    /// The body and its images' Content-IDs as last read from the page: what is left of them
+    /// once the page's process has ended.
+    last_body: RefCell<Option<(String, Vec<String>)>>,
+    /// The page's process ended: what was typed since `last_body` is lost.
+    stopped: Cell<bool>,
+    /// The Drafts-folder message the draft is made from, until it is there.
+    getting: Cell<Option<MessageId>>,
+    /// The names of a forward's attachments that couldn't be had.
+    lacking: RefCell<Vec<String>>,
     dirty: Cell<bool>,
     first_dirty: Cell<Option<Instant>>,
     /// When the body or a field last changed; `None` while the draft is untouched.
@@ -327,6 +336,10 @@ impl Composer {
             domain: RefCell::new(String::new()),
             limit: Cell::new(None),
             loaded: Cell::new(false),
+            last_body: RefCell::new(None),
+            stopped: Cell::new(false),
+            getting: Cell::new(None),
+            lacking: RefCell::new(Vec::new()),
             dirty: Cell::new(false),
             first_dirty: Cell::new(None),
             last_edit: Cell::new(None),
@@ -472,6 +485,14 @@ impl Composer {
         warning.is_visible().then(|| warning.label().to_string())
     }
 
+    /// Why the card has no draft, when it says so.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn problem(&self) -> Option<String> {
+        let widgets = &self.inner.widgets;
+        let shown = widgets.body.visible_child_name().as_deref() == Some("problem");
+        shown.then(|| widgets.problem.label().to_string())
+    }
+
     #[cfg(feature = "test-hooks")]
     pub(crate) fn saved_label(&self) -> Option<String> {
         let saved = &self.inner.widgets.saved;
@@ -498,6 +519,26 @@ impl Composer {
     #[cfg(feature = "test-hooks")]
     pub(crate) fn style_label(&self) -> String {
         self.inner.widgets.style_label.label().to_string()
+    }
+
+    /// The Drafts-folder message the card is being filled from, until it has its draft.
+    pub(crate) fn getting(&self) -> Option<MessageId> {
+        self.inner.getting.get()
+    }
+
+    /// Whether the card is on its way out: closing, sent or discarded.
+    pub(crate) fn is_closing(&self) -> bool {
+        self.inner.closing.get() || self.inner.ending.get() != Ending::Open
+    }
+
+    /// Shows the card, out of the corner when it is minimized; with `focus` it takes the
+    /// keyboard focus.
+    pub(crate) fn show(&self, focus: bool) {
+        if self.inner.state.get() == CardState::Minimized {
+            self.inner.change_state(CardState::Open, focus);
+        } else if focus {
+            self.inner.take_focus();
+        }
     }
 
     /// A named widget of the card.
@@ -1406,15 +1447,21 @@ impl Inner {
 
     async fn start(self: Rc<Self>, request: ComposeRequest) {
         match request {
-            ComposeRequest::Reply { .. }
-            | ComposeRequest::QuickReply { .. }
-            | ComposeRequest::ServerDraft(_) => {
+            ComposeRequest::Reply { .. } | ComposeRequest::QuickReply { .. } => {
+                self.widgets.loading.set_label(&tr!("composer-getting-message"));
+            }
+            ComposeRequest::ServerDraft(message) => {
+                self.getting.set(Some(message));
                 self.widgets.loading.set_label(&tr!("composer-getting-message"));
             }
             ComposeRequest::New { .. } => self.fresh.set(true),
             _ => {}
         }
-        let prepared = self.backend.prepare(request).await;
+        let prepared = self.prepare(request).await;
+        self.getting.set(None);
+        let Some(prepared) = prepared else {
+            return;
+        };
         let filter = self.editor.engine().filter().await;
         let prepared = match (prepared, filter) {
             (Err(problem), _) => {
@@ -1442,6 +1489,42 @@ impl Inner {
         self.update_size();
     }
 
+    /// The draft for `request`; `None` when another card has it, and this one is gone. A card
+    /// just closed may still be saving it: then it is read again once that card has.
+    async fn prepare(self: &Rc<Self>, request: ComposeRequest) -> Option<Result<Prepared, String>> {
+        loop {
+            let prepared = self.backend.prepare(request.clone()).await;
+            let Ok(Prepared { id, .. }) = &prepared else {
+                return Some(prepared);
+            };
+            let id = *id;
+            let other = || {
+                super::composers()
+                    .into_iter()
+                    .find(|other| other.id() == Some(id) && !Rc::ptr_eq(&other.inner, self))
+            };
+            match other() {
+                None => {
+                    // At once, so that a third card finds this one.
+                    self.id.set(Some(id));
+                    return Some(prepared);
+                }
+                Some(open) if !open.is_closing() => {
+                    let focus = self.holds_focus();
+                    self.ending.set(Ending::Closed);
+                    self.finish();
+                    open.show(focus);
+                    return None;
+                }
+                Some(_) => {
+                    while other().is_some_and(|other| other.is_closing()) {
+                        glib::timeout_future(Duration::from_millis(20)).await;
+                    }
+                }
+            }
+        }
+    }
+
     fn show_problem(&self, problem: &str) {
         self.widgets.problem.set_label(problem);
         self.widgets.body.set_visible_child_name("problem");
@@ -1455,9 +1538,11 @@ impl Inner {
             title,
             fresh,
             restored,
+            lacking,
         } = prepared;
         self.html_signature_due.set(fresh);
         self.restored.set(restored);
+        self.lacking.replace(lacking);
         self.id.set(Some(id));
         self.account.set(draft.account);
         self.request_title.replace(title);
@@ -1923,6 +2008,7 @@ impl Inner {
             EditorEvent::Problem(problem) => tracing::info!("composer: {problem}"),
             EditorEvent::Crashed => {
                 self.loaded.set(false);
+                self.stopped.set(true);
                 self.toast(&tr!("composer-editor-stopped"));
             }
         }
@@ -2169,12 +2255,20 @@ impl Inner {
         saved.is_ok()
     }
 
-    /// The draft as the window holds it now.
+    /// The draft as the window holds it now; its body as last read once the page's process
+    /// has ended.
     async fn collect(&self) -> Option<Draft> {
         let base = self.base.borrow().clone()?;
         let domain = self.domain.borrow().clone();
         let (html, cids) = match self.editor.serialize(&domain).await {
-            Some(serialized) => (serialized.html, serialized.cids),
+            Some(serialized) => {
+                let body = (serialized.html, serialized.cids);
+                self.last_body.replace(Some(body.clone()));
+                body
+            }
+            None if self.last_body.borrow().is_some() => {
+                self.last_body.borrow().clone().unwrap_or_default()
+            }
             None => {
                 let cids = base
                     .parts
@@ -2381,7 +2475,7 @@ impl Inner {
     }
 
     /// The encoded size against the account's limit: a warning in the footer when over, else
-    /// one that a restored draft may have been sent already.
+    /// one that a forward lacks attachments, or that a restored draft may have been sent already.
     fn update_size(&self) {
         let size = self.size();
         let over = self.limit.get().filter(|limit| size > *limit);
@@ -2395,12 +2489,20 @@ impl Inner {
                 self.widgets.warning.set_visible(true);
             }
             None => {
-                let restored = self.restored.get();
-                if restored {
-                    let text = tr!("composer-restored-warning");
-                    self.widgets.warning.set_label(&text);
-                }
-                self.widgets.warning.set_visible(restored);
+                let lacking = self.lacking.borrow();
+                let text = if !lacking.is_empty() {
+                    Some(tr!(
+                        "composer-lacking-warning",
+                        names = lacking.join(", "),
+                        count = lacking.len()
+                    ))
+                } else if self.restored.get() {
+                    Some(tr!("composer-restored-warning"))
+                } else {
+                    None
+                };
+                self.widgets.warning.set_label(text.as_deref().unwrap_or(""));
+                self.widgets.warning.set_visible(text.is_some());
             }
         }
     }
@@ -2451,6 +2553,11 @@ impl Inner {
         let Some(draft) = self.collect().await else {
             return;
         };
+        if self.stopped.get() {
+            // The end of the text may be missing.
+            self.toast(&tr!("composer-not-sent-stopped"));
+            return;
+        }
         if !sealwax_domain::address::is_sendable(&draft.from.email) {
             self.toast(&tr!("composer-from-unsendable"));
             return;
