@@ -2,6 +2,13 @@
 
 Each release, newest first, in plain words. [INSTALL.md](INSTALL.md) says how to install, update and uninstall Sealwax.
 
+## 1.9.1 — 2026-12-17
+
+Sealwax opens again when background mode is off.
+
+- **Sealwax opens with background mode off** ([issue #67](https://github.com/PixDevsApps/sealwax/issues/67), thanks @MartinPerssonDK-AI): started from a launcher or a terminal, it could quit at once without showing its window.
+- **The last characters of a message aren't cut off:** in some messages the last one or two characters of the text, or of an attached file, were missing.
+
 ## 1.9.0 — 2026-12-17
 
 Fewer ways to lose a word or a message, after a full check of the code.

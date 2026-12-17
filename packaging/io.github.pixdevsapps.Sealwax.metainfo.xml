@@ -104,6 +104,12 @@
   </screenshots>
 
   <releases>
+    <release version="1.9.1" date="2026-12-17" type="stable">
+      <url type="details">https://github.com/PixDevsApps/sealwax/releases/tag/v1.9.1</url>
+      <description>
+        <p>Sealwax opens again when background mode is off: started from a launcher or a terminal, it could quit without showing its window. In some messages the last one or two characters of the text or of an attached file were missing; they are there now.</p>
+      </description>
+    </release>
     <release version="1.9.0" date="2026-12-17" type="stable">
       <url type="details">https://github.com/PixDevsApps/sealwax/releases/tag/v1.9.0</url>
       <description>
