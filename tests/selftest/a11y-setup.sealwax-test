@@ -170,4 +170,5 @@ assert-accessible dialog
 tab-chain window forward 10
 key Escape
 assert-dialog none
-engine-expect none
+# The new account's folder may open by itself, sooner or later.
+engine-expect none but folder-opened
