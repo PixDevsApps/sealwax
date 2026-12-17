@@ -1693,7 +1693,8 @@ impl Assistant {
         self.focus_first();
     }
 
-    /// A new address makes what was found for the old one stale: back to the first step.
+    /// A new address makes what was found for the old one stale: back to the first step, or, with
+    /// the settings typed by hand, Back leads there.
     fn address_changed(&self) {
         {
             let mut state = self.inner.state.borrow_mut();
@@ -1707,6 +1708,10 @@ impl Assistant {
                 state.sources = Sources::default();
                 state.history.clear();
                 state.step = Step::Address;
+            } else if state.step == Step::Manual {
+                state.detection = None;
+                state.sources = Sources::default();
+                state.history = vec![Step::Address];
             }
         }
         self.render();

@@ -200,6 +200,26 @@ assert-field setup-manual-username ola
 setup-key escape
 assert-setup step password
 
+# With another address typed there, what was found belongs to the old one: Back asks again.
+setup-type setup-address ola@example.test
+setup-key enter
+engine-expect detect address=ola@example.test
+engine-reply detected confirm
+setup-click setup-manual-link
+assert-setup step manual
+setup-type setup-address kari@annet.example.test
+assert-field setup-imap-host imap.fjordhost.example.test
+setup-type setup-password fictional-password-7
+setup-key escape
+assert-setup step address
+setup-key enter
+engine-expect detect address=kari@annet.example.test
+setup-type setup-address ola@example.test
+setup-key enter
+engine-expect detect address=ola@example.test
+engine-reply detected confirm
+assert-setup step password
+
 # While it looks: the lookup is dropped, and its late answer is ignored.
 setup-key escape
 setup-key enter
