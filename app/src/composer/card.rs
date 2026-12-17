@@ -340,7 +340,6 @@ struct Inner {
     /// The Drafts-folder message the draft is made from, until it is there.
     getting: Cell<Option<MessageId>>,
     /// The names of a forward's attachments that couldn't be had.
-    lacking: RefCell<Vec<String>>,
     dirty: Cell<bool>,
     first_dirty: Cell<Option<Instant>>,
     /// When the body or a field last changed; `None` while the draft is untouched.
@@ -461,7 +460,6 @@ impl Composer {
             last_body: RefCell::new(None),
             stopped: Cell::new(false),
             getting: Cell::new(None),
-            lacking: RefCell::new(Vec::new()),
             dirty: Cell::new(false),
             first_dirty: Cell::new(None),
             last_edit: Cell::new(None),
@@ -1649,15 +1647,27 @@ impl Inner {
         self.update_size();
     }
 
-    /// The draft for `request`; `None` when another card has it, and this one is gone. A card
-    /// just closed may still be saving it: then it is read again once that card has.
+    /// The draft for `request`; `None` when this card is gone: another one has the draft, or the
+    /// user won't forward the message without the files it lacks. A card just closed may still
+    /// be saving the draft: then it is read again once that card has.
     async fn prepare(self: &Rc<Self>, request: ComposeRequest) -> Option<Result<Prepared, String>> {
         loop {
-            let prepared = self.backend.prepare(request.clone()).await;
-            let Ok(Prepared { id, .. }) = &prepared else {
-                return Some(prepared);
+            let card = self.clone();
+            let ask = Box::new(move |names| -> Local<bool> {
+                Box::pin(async move { !card.released.get() && card.forward_without(names).await })
+            });
+            let prepared = match self.backend.prepare(request.clone(), ask).await {
+                Ok(Some(prepared)) => prepared,
+                Ok(None) => {
+                    if !self.released.get() {
+                        self.ending.set(Ending::Closed);
+                        self.finish();
+                    }
+                    return None;
+                }
+                Err(problem) => return Some(Err(problem)),
             };
-            let id = *id;
+            let id = prepared.id;
             let other = || {
                 super::composers()
                     .into_iter()
@@ -1667,7 +1677,7 @@ impl Inner {
                 None => {
                     // At once, so that a third card finds this one.
                     self.id.set(Some(id));
-                    return Some(prepared);
+                    return Some(Ok(prepared));
                 }
                 Some(open) if !open.is_closing() => {
                     let focus = self.holds_focus();
@@ -1685,6 +1695,24 @@ impl Inner {
         }
     }
 
+    /// Whether to forward the message without the files `names`, which couldn't be had.
+    async fn forward_without(&self, names: Vec<String>) -> bool {
+        let dialog = adw::AlertDialog::builder()
+            .heading(tr!("composer-lacking-heading"))
+            .body(tr!(
+                "composer-lacking-body",
+                names = names.join("\n"),
+                count = names.len()
+            ))
+            .default_response("cancel")
+            .close_response("cancel")
+            .build();
+        dialog.set_widget_name("composer-lacking-dialog");
+        dialog.add_response("cancel", &tr!("composer-lacking-cancel"));
+        dialog.add_response("forward", &tr!("composer-lacking-forward"));
+        dialog.choose_future(Some(&self.root)).await == "forward"
+    }
+
     fn show_problem(&self, problem: &str) {
         self.widgets.problem.set_label(problem);
         self.widgets.body.set_visible_child_name("problem");
@@ -1698,11 +1726,9 @@ impl Inner {
             title,
             fresh,
             restored,
-            lacking,
         } = prepared;
         self.html_signature_due.set(fresh);
         self.restored.set(restored);
-        self.lacking.replace(lacking);
         self.id.set(Some(id));
         self.account.set(draft.account);
         self.request_title.replace(title);
@@ -2812,7 +2838,7 @@ impl Inner {
     }
 
     /// The encoded size against the account's limit: a warning in the footer when over, else
-    /// one that a forward lacks attachments, or that a restored draft may have been sent already.
+    /// one that a restored draft may have been sent already.
     fn update_size(&self) {
         let size = self.size();
         let over = self.limit.get().filter(|limit| size > *limit);
@@ -2826,20 +2852,10 @@ impl Inner {
                 self.widgets.warning.set_visible(true);
             }
             None => {
-                let lacking = self.lacking.borrow();
-                let text = if !lacking.is_empty() {
-                    Some(tr!(
-                        "composer-lacking-warning",
-                        names = lacking.join(", "),
-                        count = lacking.len()
-                    ))
-                } else if self.restored.get() {
-                    Some(tr!("composer-restored-warning"))
-                } else {
-                    None
-                };
-                self.widgets.warning.set_label(text.as_deref().unwrap_or(""));
-                self.widgets.warning.set_visible(text.is_some());
+                let restored = self.restored.get();
+                let text = restored.then(|| tr!("composer-restored-warning"));
+                self.widgets.warning.set_label(&text.unwrap_or_default());
+                self.widgets.warning.set_visible(restored);
             }
         }
     }

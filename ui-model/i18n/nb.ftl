@@ -1203,10 +1203,16 @@ composer-saving-heading = Lagrer fortsatt
 composer-saving-body = Et utkast lagres fortsatt, eller en fil er fortsatt på vei inn i det.
 composer-saving-stay = Hold åpent
 composer-too-large-warning = For stor til å sendes: { $size } med vedlegg; tjeneren til denne kontoen tar høyst { $limit }
-composer-lacking-warning = { $count ->
-    [one] Dette vedlegget kunne ikke lastes ned og er ikke med i meldingen: { $names }. Videresend på nytt når Sealwax er tilkoblet, for å få det med.
-   *[other] Disse vedleggene kunne ikke lastes ned og er ikke med i meldingen: { $names }. Videresend på nytt når Sealwax er tilkoblet, for å få dem med.
-}
+composer-lacking-heading = Noen filer kunne ikke tas med
+composer-lacking-body =
+    { $names }
+
+    { $count ->
+        [one] Videresende uten denne filen? For å få den med, videresend meldingen på nytt når Sealwax er tilkoblet.
+       *[other] Videresende uten disse filene? For å få dem med, videresend meldingen på nytt når Sealwax er tilkoblet.
+    }
+composer-lacking-cancel = Avbryt
+composer-lacking-forward = Videresend uten filer
 # In the composer's footer, on a draft that came from a restored backup.
 composer-restored-warning = Denne ventet på å bli sendt da sikkerhetskopien ble laget. Den andre datamaskinen kan ha sendt den siden.
 
@@ -1274,6 +1280,7 @@ composer-error-message-gone = Meldingen finnes ikke lenger.
 composer-error-folder-gone = Meldingens mappe finnes ikke lenger.
 composer-error-draft-unsaved = Utkastet kunne ikke lagres.
 composer-error-download-failed = Meldingen kunne ikke lastes ned. Prøv igjen når Sealwax er tilkoblet.
+composer-error-files-unsaved = Filene i meldingen kunne ikke lagres på denne datamaskinen. Se etter at disken ikke er full, og prøv igjen.
 composer-error-no-forward = Ingen melding å videresende.
 composer-error-draft-unreadable = Utkastet kunne ikke leses.
 composer-error-draft-gone = Dette utkastet finnes ikke lenger: det ble sendt eller forkastet.

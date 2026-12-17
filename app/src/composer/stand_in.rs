@@ -3,7 +3,7 @@
 //! Sealwax has only the store's backend.
 
 use super::ComposeRequest;
-use super::backend::{Backend, Kept, Local, Prepared, Refusal, Sender, Suggestion, id_domain};
+use super::backend::{AskLacking, Backend, Kept, Local, Prepared, Refusal, Sender, Suggestion, id_domain};
 use super::recipients;
 use crate::application::AppState;
 use sealwax_domain::compose::{Draft, DraftSource, ReplyKind};
@@ -196,7 +196,7 @@ impl StandIn {
 }
 
 impl Backend for StandIn {
-    fn prepare(&self, request: ComposeRequest) -> Local<Result<Prepared, String>> {
+    fn prepare(&self, request: ComposeRequest, _: AskLacking) -> Local<Result<Option<Prepared>, String>> {
         let Some(state) = self.state.upgrade() else {
             return Box::pin(async { Err(tr!("composer-error-quitting")) });
         };
@@ -261,15 +261,14 @@ impl Backend for StandIn {
             {
                 draft.from = senders[0].address.clone();
             }
-            Ok(Prepared {
+            Ok(Some(Prepared {
                 id,
                 draft,
                 senders,
                 title,
                 fresh: false,
                 restored: false,
-                lacking: Vec::new(),
-            })
+            }))
         })
     }
 

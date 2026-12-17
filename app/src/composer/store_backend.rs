@@ -10,7 +10,7 @@
 //! and deleting blobs run on worker threads (`gio::spawn_blocking`). Nothing here logs mail.
 
 use super::ComposeRequest;
-use super::backend::{Backend, Kept, Local, Prepared, Refusal, Sender, Suggestion};
+use super::backend::{AskLacking, Backend, Kept, Local, Prepared, Refusal, Sender, Suggestion};
 use super::editor::InlineImage;
 use crate::application::AppState;
 use crate::engine_link::EngineLink;
@@ -288,9 +288,9 @@ impl Context {
     /// downloads its body if the store has none, or whole from the server when the store
     /// keeps only its text parts, unless `want` is [`Want::Text`] (a reply, which needs no
     /// attachments, gets its inline images one by one: [`Self::fetch_parts`]). Offline, a
-    /// message stored as its text parts is that copy, except for [`Want::Exact`]. `None` with
-    /// why it couldn't be had.
-    async fn original(&self, message: MessageId, want: Want) -> Result<Vec<u8>, String> {
+    /// message stored as its text parts is that copy, except for [`Want::Exact`]. The second
+    /// value says whether it is whole; an error says why it couldn't be had.
+    async fn original(&self, message: MessageId, want: Want) -> Result<(Vec<u8>, bool), String> {
         let store = self.store()?;
         let engine = self.state()?.engine();
         if matches!(
@@ -317,7 +317,8 @@ impl Context {
             }
         }
         // A large message's download keeps its text parts only.
-        if want != Want::Text && self.body_state(message).await? != BodyState::Full {
+        let whole = self.body_state(message).await? == BodyState::Full;
+        if want != Want::Text && !whole {
             let fetched = ask(
                 &engine,
                 Command::FetchOriginal { message },
@@ -332,7 +333,7 @@ impl Context {
             )
             .await;
             if let Some(Ok(original)) = fetched {
-                return Ok(original.0);
+                return Ok((original.0, true));
             }
             if want == Want::Exact {
                 return Err(tr!("composer-error-download-failed"));
@@ -346,6 +347,7 @@ impl Context {
             .await
             .ok()
             .flatten()
+            .map(|raw| (raw, whole))
             .ok_or_else(|| tr!("composer-error-message-unreadable"))
     }
 
@@ -418,30 +420,29 @@ async fn ask<T: 'static>(
 fn copy_parts(
     blobs: &BlobStore,
     raw: &[u8],
+    whole: bool,
     parts: &[sealwax_domain::model::Attachment],
-) -> Vec<Option<DraftPart>> {
+) -> std::io::Result<Vec<Option<DraftPart>>> {
     parts
         .iter()
         .map(|part| {
-            let data = sealwax_domain::message::part(raw, part.part)?.data;
-            store_part(blobs, part, &data)
+            sealwax_domain::message::part(raw, part.part)
+                .filter(|found| whole || !found.data.is_empty())
+                .map(|found| store_part(blobs, part, &found.data))
+                .transpose()
         })
         .collect()
 }
 
-/// `data`, the bytes of `part`, in the blob store as a draft's part; `None` when empty.
+/// `data`, the bytes of `part`, in the blob store as a draft's part.
 fn store_part(
     blobs: &BlobStore,
     part: &sealwax_domain::model::Attachment,
     data: &[u8],
-) -> Option<DraftPart> {
-    if data.is_empty() {
-        return None;
-    }
-    let blob = blobs.put(data).ok()?;
-    let mut draft_part = reply::draft_part(part, blob);
+) -> std::io::Result<DraftPart> {
+    let mut draft_part = reply::draft_part(part, blobs.put(data)?);
     draft_part.size = data.len() as u64;
-    Some(draft_part)
+    Ok(draft_part)
 }
 
 fn title(kind: ReplyKind) -> String {
@@ -452,7 +453,11 @@ fn title(kind: ReplyKind) -> String {
     }
 }
 
-async fn prepare(context: Context, request: ComposeRequest) -> Result<Prepared, String> {
+async fn prepare(
+    context: Context,
+    request: ComposeRequest,
+    ask: AskLacking,
+) -> Result<Option<Prepared>, String> {
     let mut restored = false;
     let mut lacking = Vec::new();
     let fresh = !matches!(
@@ -526,20 +531,22 @@ async fn prepare(context: Context, request: ComposeRequest) -> Result<Prepared, 
             }
         }
     };
+    if !lacking.is_empty() && !ask(lacking).await {
+        return Ok(None);
+    }
     let id = match id {
         Some(id) => id,
         None => context.create(draft.clone()).await?,
     };
     let senders = context.all_senders(&account)?;
-    Ok(Prepared {
+    Ok(Some(Prepared {
         id,
         draft,
         senders,
         title,
         fresh,
         restored,
-        lacking,
-    })
+    }))
 }
 
 /// Draft `id` for a window to show, marked open in the step that reads it
@@ -632,14 +639,14 @@ async fn answer(
         ReplyKind::Forward => Want::Whole,
         ReplyKind::Reply | ReplyKind::ReplyAll => Want::Text,
     };
-    let raw = context.original(message, want).await?;
+    let (raw, whole) = context.original(message, want).await?;
     let blobs = context.blobs()?;
     let senders = context.senders(account);
     let worker = blobs.clone();
     let planned = gio::spawn_blocking(move || {
         let original = Original::parse(&raw);
         let planned = reply::plan(&original, kind, &senders);
-        let parts = copy_parts(&worker, &raw, &planned.parts);
+        let parts = copy_parts(&worker, &raw, whole, &planned.parts);
         let inspected = reading::inspect(&raw);
         let encrypted = matches!(
             inspected.encrypted,
@@ -653,7 +660,9 @@ async fn answer(
     })
     .await
     .map_err(|_| tr!("composer-error-message-unreadable"))?;
-    let (planned, mut parts, encrypted, signed) = planned;
+    let (planned, parts, encrypted, signed) = planned;
+    let unsaved = |_| tr!("composer-error-files-unsaved");
+    let mut parts = parts.map_err(unsaved)?;
     let defaults = context.protection(account);
     let protection = match kind {
         ReplyKind::Reply | ReplyKind::ReplyAll => protect::for_reply(&defaults, encrypted, signed),
@@ -671,13 +680,14 @@ async fn answer(
         let stored = gio::spawn_blocking(move || {
             wanted
                 .into_iter()
-                .map(|(at, part, data)| (at, store_part(&blobs, &part, &data)))
-                .collect::<Vec<_>>()
+                .map(|(at, part, data)| Ok((at, store_part(&blobs, &part, &data)?)))
+                .collect::<std::io::Result<Vec<_>>>()
         })
         .await
-        .unwrap_or_default();
+        .map_err(|_| tr!("composer-error-message-unreadable"))?
+        .map_err(unsaved)?;
         for (at, part) in stored {
-            parts[at] = part;
+            parts[at] = Some(part);
         }
     }
     let lacking = match kind {
@@ -709,7 +719,7 @@ async fn forward_as_attachment(
     let mut parts = Vec::with_capacity(messages.len());
     let mut first_subject = None;
     for &message in messages {
-        let raw = context.original(message, Want::Exact).await?;
+        let (raw, _) = context.original(message, Want::Exact).await?;
         let worker = blobs.clone();
         let stored = gio::spawn_blocking(move || {
             let subject = Original::parse(&raw).headers.subject;
@@ -755,7 +765,7 @@ async fn server_draft(
     account: &Account,
     message: MessageId,
 ) -> Result<Draft, String> {
-    let raw = context.original(message, Want::Exact).await?;
+    let (raw, _) = context.original(message, Want::Exact).await?;
     let blobs = context.blobs()?;
     let parsed = gio::spawn_blocking(move || {
         let Some(stored) = stored::parse(&raw) else {
@@ -843,7 +853,11 @@ impl StoreBackend {
 }
 
 impl Backend for StoreBackend {
-    fn prepare(&self, request: ComposeRequest) -> Local<Result<Prepared, String>> {
+    fn prepare(
+        &self,
+        request: ComposeRequest,
+        ask: AskLacking,
+    ) -> Local<Result<Option<Prepared>, String>> {
         let settings = self
             .state
             .upgrade()
@@ -856,8 +870,8 @@ impl Backend for StoreBackend {
         };
         let accounts = Rc::downgrade(&self.accounts);
         Box::pin(async move {
-            let prepared = prepare(context, request).await?;
-            if let Some(accounts) = accounts.upgrade() {
+            let prepared = prepare(context, request, ask).await?;
+            if let (Some(prepared), Some(accounts)) = (&prepared, accounts.upgrade()) {
                 accounts
                     .borrow_mut()
                     .insert(prepared.id, prepared.draft.account);
@@ -1182,5 +1196,40 @@ mod tests {
             offered,
             ["jörg@example.test", "kari@example.test", "ola@example.test"]
         );
+    }
+
+    /// An empty file is one the forward has, when the message is whole; in the copy kept as its
+    /// text parts it stands for one the server still has to give.
+    #[test]
+    fn an_empty_file_is_missing_only_from_a_copy_that_isnt_whole() {
+        let raw = b"From: ola@example.test\r\n\
+            MIME-Version: 1.0\r\n\
+            Content-Type: multipart/mixed; boundary=\"b\"\r\n\
+            \r\n\
+            --b\r\n\
+            Content-Type: text/plain\r\n\
+            \r\n\
+            Hi\r\n\
+            --b\r\n\
+            Content-Type: application/x-empty; name=\"empty.dat\"\r\n\
+            Content-Disposition: attachment; filename=\"empty.dat\"\r\n\
+            \r\n\
+            \r\n\
+            --b--\r\n";
+        let dir = std::env::temp_dir().join(format!("sealwax-forward-{}", std::process::id()));
+        let blobs = BlobStore::open(&dir).unwrap();
+        let sender = Identity {
+            name: "Kari".to_owned(),
+            address: "kari@example.test".to_owned(),
+            signature: None,
+            signature_html: None,
+        };
+        let planned = reply::plan(&Original::parse(raw), ReplyKind::Forward, &[sender]);
+        assert_eq!(planned.parts.len(), 1);
+        let copied = |whole| copy_parts(&blobs, raw, whole, &planned.parts).unwrap();
+        let part = copied(true).remove(0).expect("the file");
+        assert_eq!((part.name.as_str(), part.size), ("empty.dat", 0));
+        assert_eq!(copied(false), [None]);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

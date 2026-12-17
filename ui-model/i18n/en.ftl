@@ -1522,11 +1522,17 @@ composer-saving-body = A draft is still being saved, or a file is still being ad
 composer-saving-stay = Keep Open
 # A warning in the footer. { $size } is the message's size and { $limit } the most the server takes, such as 26.2 MB.
 composer-too-large-warning = Too large to send: { $size } with attachments; this account's server takes at most { $limit }
-# In the composer's footer, on a forward. { $names } are file names; { $count } is how many.
-composer-lacking-warning = { $count ->
-    [one] This attachment couldn't be downloaded and isn't in this message: { $names }. Forward it again when Sealwax is online to include it.
-   *[other] These attachments couldn't be downloaded and aren't in this message: { $names }. Forward it again when Sealwax is online to include them.
-}
+# Forwarding a message some of whose files the server didn't give. { $names } are the files' names, one on each line; { $count } is how many.
+composer-lacking-heading = Some files couldn't be included
+composer-lacking-body =
+    { $names }
+
+    { $count ->
+        [one] Forward without this file? To include it, forward the message again when Sealwax is online.
+       *[other] Forward without these files? To include them, forward the message again when Sealwax is online.
+    }
+composer-lacking-cancel = Cancel
+composer-lacking-forward = Forward Without Files
 # In the composer's footer, on a draft that came from a restored backup.
 composer-restored-warning = This was waiting to be sent when the backup was made. The other computer may have sent it since.
 
@@ -1607,6 +1613,7 @@ composer-error-message-gone = The message is gone.
 composer-error-folder-gone = The message's folder is gone.
 composer-error-draft-unsaved = The draft couldn't be saved.
 composer-error-download-failed = The message couldn't be downloaded. Try again when Sealwax is online.
+composer-error-files-unsaved = The message's files couldn't be saved on this computer. Check that the disk isn't full, then try again.
 composer-error-no-forward = No message to forward.
 composer-error-draft-unreadable = The draft couldn't be read.
 composer-error-draft-gone = This draft is gone: it was sent or discarded.

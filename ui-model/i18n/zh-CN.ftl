@@ -1181,7 +1181,13 @@ composer-saving-body = 草稿仍在保存，或文件仍在添加。
 composer-saving-stay = 保持打开
 # { $size } 是含附件的邮件大小，{ $limit } 是服务器上限，如 26.2 MB。
 composer-too-large-warning = 邮件含附件共 { $size }，超过此账户服务器的发送上限 { $limit }
-composer-lacking-warning = 以下附件无法下载，未包含在这封邮件中：{ $names }。请在 Sealwax 联网后重新转发，以包含这些附件。
+composer-lacking-heading = 部分文件无法包含
+composer-lacking-body =
+    { $names }
+
+    要在不包含这些文件的情况下转发吗？如需包含，请在 Sealwax 联网后重新转发。
+composer-lacking-cancel = 取消
+composer-lacking-forward = 不含文件转发
 
 ## 写邮件时的提示和错误
 
@@ -1253,6 +1259,7 @@ composer-error-message-gone = 这封邮件已不存在。
 composer-error-folder-gone = 这封邮件所在的文件夹已不存在。
 composer-error-draft-unsaved = 无法保存草稿。
 composer-error-download-failed = 无法下载这封邮件。请在 Sealwax 联网后重试。
+composer-error-files-unsaved = 无法将邮件中的文件保存到此电脑。请确认磁盘未满，然后重试。
 composer-error-no-forward = 没有可转发的邮件。
 composer-error-draft-unreadable = 无法读取草稿。
 composer-error-draft-gone = 草稿已发送或丢弃。

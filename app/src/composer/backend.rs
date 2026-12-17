@@ -64,8 +64,6 @@ pub(crate) struct Prepared {
     /// It was waiting to be sent in the backup this Sealwax was restored from (ADR-036), so it
     /// may have been sent since.
     pub restored: bool,
-    /// The names of the attachments a forward should have and couldn't get.
-    pub lacking: Vec<String>,
 }
 
 /// An address the user has written to or heard from, for the suggestions.
@@ -83,9 +81,17 @@ pub(crate) struct Refusal(pub String);
 /// What became of a quick reply's draft: [`Backend::keep_quick`].
 pub(crate) type Kept = Result<Option<u64>, String>;
 
+/// Asks whether a forward goes on without the files it couldn't get, given their names.
+pub(crate) type AskLacking = Box<dyn FnOnce(Vec<String>) -> Local<bool>>;
+
 pub(crate) trait Backend {
-    /// The draft for `request`, with who it can be sent as.
-    fn prepare(&self, request: ComposeRequest) -> Local<Result<Prepared, String>>;
+    /// The draft for `request`, with who it can be sent as. `None` when `ask` says that a
+    /// forward isn't to be made without the files it couldn't get: then no draft is made.
+    fn prepare(
+        &self,
+        request: ComposeRequest,
+        ask: AskLacking,
+    ) -> Local<Result<Option<Prepared>, String>>;
     /// Keeps the draft as it is now.
     fn save(&self, id: DraftId, draft: Draft) -> Local<Result<(), String>>;
     /// The window closed; the draft is kept (it was saved just before).

@@ -462,7 +462,10 @@ async fn partly_synced_is_told_apart_from_offline_and_ends_with_the_folder() {
     for _ in 0..3 {
         let lists = failing.world().count("LIST \"\"");
         run.send(Command::CheckMail);
-        within(WAIT, || async { failing.world().count("LIST \"\"") > lists }).await;
+        within(WAIT, || async {
+            failing.world().count("LIST \"\"") > lists
+        })
+        .await;
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
     assert_eq!(run.status(account).await, SyncStatus::Partial);

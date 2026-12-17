@@ -101,13 +101,38 @@ assert-composer html-has "a long paragraph that was saved"
 composer-close
 wait-until assert-composer count 0
 
-# Without the server's original: a forward names what it lacks, and a draft doesn't open.
+# Without the server's original: a forward names what it lacks and asks first. Cancel makes no
+# draft; Forward Without Files makes one that opens again and goes to Send (refused here: no server) without another question.
 files-add-text files-large
 composer-open forward files-large
+wait-until assert-dialog "Some files couldn't be included"
+assert-text-contains composer-lacking-dialog "Forward without these files?"
+assert-labelled
+screenshot $DIR/../../.local/selftest/composer-lacking.png
+assert-composer open-drafts 0
+composer-leave-answer lacking cancel
+wait-until assert-composer count 0
+assert-composer open-drafts 0
+composer-open forward files-large
+wait-until assert-dialog "Some files couldn't be included"
+composer-leave-answer lacking forward
 composer-wait
 assert-composer attachments 0
-wait-until assert-composer warning "couldn't be downloaded and aren't in this message"
+assert-composer open-drafts 1
+composer-focus body
+composer-insert "without them"
+wait-until assert-composer db current html "without them"
 composer-close
+wait-until assert-composer count 0
+composer-open draft last
+composer-wait
+assert-composer html-has "without them"
+composer-focus to
+composer-type "ola@example.test,"
+composer-action send
+wait-until assert-composer toast "Not sent: this account has no mail server to send from"
+composer-close
+wait-until assert-composer count 0
 wait-until assert-composer count 0
 composer-open server-draft files-large
 wait-until assert-composer problem "couldn't be downloaded"

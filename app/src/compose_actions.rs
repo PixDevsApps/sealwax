@@ -16,7 +16,7 @@
 
 use crate::actions::ActionSet;
 use crate::application::{AppState, SealwaxApplication};
-use crate::composer::backend::Refusal;
+use crate::composer::backend::{Backend, Local, Prepared, Refusal};
 use crate::composer::{self, ComposeRequest};
 use crate::list::{MessageList, Selected};
 use crate::outbox;
@@ -303,6 +303,13 @@ pub(crate) fn quick_sends() -> Vec<(MessageId, String)> {
     QUICK_SENDS.with(Log::entries)
 }
 
+/// The draft for a quick reply. Only a forward can lack files, so nothing is asked.
+async fn prepare_quick(backend: &dyn Backend, request: ComposeRequest) -> Result<Prepared, String> {
+    let complete = Box::new(|_| -> Local<bool> { Box::pin(async { true }) });
+    let prepared = backend.prepare(request, complete).await?;
+    prepared.ok_or_else(|| tr!("composer-error-message-unreadable"))
+}
+
 /// The quick reply's Send (M6 phase B): the reply prepared by the compose rules
 /// (`ComposeRequest::QuickReply`), saved, and handed to the backend's send, which queues it with
 /// Undo send (`outbox::queued`). `false` keeps the text in the box: the window says why. Only the
@@ -327,7 +334,7 @@ async fn send_quick(app: &SealwaxApplication, message: MessageId, text: String) 
         text: text.clone(),
         kind: reply_kind(&app.state()),
     };
-    let prepared = match backend.prepare(request).await {
+    let prepared = match prepare_quick(&*backend, request).await {
         Ok(prepared) => prepared,
         Err(why) => return refuse(&why),
     };
@@ -599,7 +606,7 @@ async fn keep(
         text: String::new(),
         kind: reply_kind(&app.state()),
     };
-    let prepared = backend.prepare(request).await.map_err(|_| {
+    let prepared = prepare_quick(&*backend, request).await.map_err(|_| {
         tracing::warn!(id = message.0, "the quick reply's draft couldn't be made");
     })?;
     let mut body = prepared.draft;
