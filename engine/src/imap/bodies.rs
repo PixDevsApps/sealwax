@@ -204,6 +204,20 @@ pub(crate) fn plan(root: &Node) -> Plan {
     }
 }
 
+/// Whether a text part of `root` that isn't empty is missing from `sections`.
+fn lacks_text(root: &Node, sections: &HashMap<String, Vec<u8>>) -> bool {
+    root.leaves().iter().any(|(section, leaf)| {
+        matches!(
+            leaf,
+            Node::Leaf {
+                text: true,
+                octets: 1..,
+                ..
+            }
+        ) && !sections.contains_key(section)
+    })
+}
+
 /// Header bytes end with their blank line.
 fn with_blank_line(mut header: Vec<u8>) -> Vec<u8> {
     if !header.ends_with(b"\r\n\r\n") {
@@ -603,6 +617,10 @@ pub async fn fetch_bodies(
                 let items = format!("UID {}", items.join(" "));
                 let mut fetched = uid_fetch(conn, &[target.uid], &items).await?;
                 match fetched.remove(&target.uid) {
+                    // Not given in parts: the whole message may be.
+                    Some(found) if found.withheld && lacks_text(&root, &found.sections) => {
+                        fetch_whole(conn, sink, target, used).await?
+                    }
                     Some(found) if found.sections.contains_key("HEADER") => {
                         let raw = rebuild(&root, &found.sections);
                         keep(sink, target, raw, Some(root), used).await?

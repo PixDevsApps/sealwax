@@ -270,6 +270,10 @@ const HTML: &str = "<p>Vedlagt er <b>rapporten</b>.</p>";
 
 /// The server's replies to the large message's two FETCHes.
 async fn serve_large(peer: &mut Peer) {
+    serve_large_with(peer, &literal("BODY[1.1]", PLAIN)).await;
+}
+
+async fn serve_large_with(peer: &mut Peer, plain: &str) {
     let tag = peer.expect("UID FETCH 9 (UID BODYSTRUCTURE)").await;
     peer.send(&format!(
         "* 3 FETCH (UID 9 BODYSTRUCTURE ({STRUCTURE}))\r\n{tag} OK fetched\r\n"
@@ -301,7 +305,7 @@ async fn serve_large(peer: &mut Peer) {
              Content-Disposition: attachment; filename=\"stor.pdf\"\r\n\
              Content-Transfer-Encoding: base64\r\n\r\n",
         ),
-        literal("BODY[1.1]", PLAIN),
+        plain.to_owned(),
         literal("BODY[1.2]", HTML),
     ];
     peer.send(&format!(
@@ -904,4 +908,45 @@ async fn what_the_server_answers_with_nil_is_missing_and_not_empty() {
     assert_eq!(empty.unwrap().data, b"");
     drop(conn);
     assert_read_only(&server.await.unwrap());
+}
+
+#[tokio::test]
+async fn a_large_message_whose_text_is_withheld_comes_whole_or_not_at_all() {
+    let raw = format!("{HEADER}--mix\r\n\r\n{PLAIN}\r\n--mix--\r\n");
+    let whole = literal("BODY[]", &raw);
+    let nothing = "BODY[] NIL".to_owned();
+    for (reply, expected) in [(whole, Ok(())), (nothing, Err(BodyError::Other))] {
+        let scratch = Scratch::new();
+        let targets = scratch.headers(&[(9, 12_400_000)]);
+        let ca = test_ca();
+        let config = ca.server.clone();
+        let (listener, port) = bind().await;
+        let server = tokio::spawn(async move {
+            let mut peer = logged_in(&listener, config).await;
+            examined(&mut peer, UIDVALIDITY).await;
+            serve_large_with(&mut peer, "BODY[1.1] NIL").await;
+            let tag = peer.expect("UID FETCH 9 (UID BODY.PEEK[])").await;
+            peer.send(&format!("* 3 FETCH (UID 9 {reply})\r\n{tag} OK done\r\n"))
+                .await;
+            peer.drain().await
+        });
+        let mut conn = client(port, &ca.trust).await;
+        let mut answers: Answers = Vec::new();
+        fetch_bodies(
+            &mut conn,
+            scratch.sink(),
+            &scratch.folder_sync(),
+            &targets,
+            &HashSet::new(),
+            0,
+            |id, result| answers.push((id, result)),
+        )
+        .await
+        .unwrap();
+        drop(conn);
+        assert_eq!(answers, [(targets[0].message, expected)]);
+        let stored = scratch.target(targets[0].message);
+        assert_eq!(stored.blob.is_some(), expected.is_ok());
+        assert_read_only(&server.await.unwrap());
+    }
 }
