@@ -754,6 +754,8 @@ app-search-heading = Search
 app-selection-not-loaded = Some selected messages didn't load in time; nothing changed
 app-conversation-not-loaded = The conversation's mail didn't load; nothing changed
 app-sender-not-loaded = The sender's mail didn't load; nothing changed
+# A command was still gathering its messages when others were selected.
+app-selection-changed = The selection changed. No action was taken.
 # The heading of the message list when it shows all accounts' Inboxes.
 app-all-inboxes = All Inboxes
 # What Empty Trash calls the account when its name is unknown.

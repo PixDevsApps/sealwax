@@ -157,6 +157,23 @@ struct Handlers {
 
 type FolderHandler = Rc<dyn Fn(FolderId)>;
 
+/// A selection a command was given for: equal as long as the same messages are selected.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HeldSelection {
+    changes: u64,
+    count: u64,
+    generation: u64,
+}
+
+/// Why [`MessageList::wait_targets`] has no messages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoTargets {
+    /// Another selection, or another list, by now.
+    Changed,
+    /// Some rows didn't load within `TARGETS_WAIT`.
+    NotLoaded,
+}
+
 /// What the list last reported about its selection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Selected {
@@ -216,6 +233,9 @@ struct Inner {
     view: gtk::ListView,
     model: MessageModel,
     selection: gtk::MultiSelection,
+    /// Counts every change the user or Sealwax makes to the selection; rows that leave the list
+    /// take theirs out without one ([`MessageList::hold_selection`]).
+    selection_changes: Cell<u64>,
     context: Rc<RowContext>,
     scope: Cell<Option<ViewScope>>,
     filter: Cell<ViewFilter>,
@@ -476,6 +496,7 @@ impl MessageList {
                 view,
                 model,
                 selection,
+                selection_changes: Cell::new(0),
                 context,
                 scope: Cell::new(None),
                 filter: Cell::new(ViewFilter::All),
@@ -572,7 +593,11 @@ impl MessageList {
         });
         let weak = self.downgrade();
         inner.selection.connect_selection_changed(move |_, _, _| {
-            Self::with(&weak, |list| list.queue_settle());
+            Self::with(&weak, |list| {
+                let changes = &list.inner.selection_changes;
+                changes.set(changes.get() + 1);
+                list.queue_settle();
+            });
         });
         // GtkMultiSelection drops removed rows from the selection without a signal of its own.
         let weak = self.downgrade();
@@ -2138,14 +2163,26 @@ impl MessageList {
         }
     }
 
-    /// The selected messages, once the rows of those far down a range are loaded too; `None`
-    /// when they don't come within `TARGETS_WAIT`.
-    pub async fn wait_targets(&self) -> Option<Vec<Target>> {
+    /// The selection as it is now, for [`MessageList::wait_targets`].
+    pub fn hold_selection(&self) -> HeldSelection {
+        HeldSelection {
+            changes: self.inner.selection_changes.get(),
+            count: self.inner.selection.selection().size(),
+            generation: self.inner.model.generation(),
+        }
+    }
+
+    /// The selected messages of `held`, once the rows of those far down a range are loaded too.
+    /// Mail that arrives meanwhile moves the selection along with its messages.
+    pub async fn wait_targets(&self, held: HeldSelection) -> Result<Vec<Target>, NoTargets> {
         let started = Instant::now();
         loop {
+            if self.hold_selection() != held {
+                return Err(NoTargets::Changed);
+            }
             match self.selected_targets() {
-                Ok(targets) => return Some(targets),
-                Err(_) if started.elapsed() > TARGETS_WAIT => return None,
+                Ok(targets) => return Ok(targets),
+                Err(_) if started.elapsed() > TARGETS_WAIT => return Err(NoTargets::NotLoaded),
                 Err(missing) => {
                     for position in missing {
                         self.inner.model.request_position(position);

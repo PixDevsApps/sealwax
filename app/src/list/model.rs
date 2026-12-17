@@ -406,6 +406,11 @@ impl MessageModel {
         }
     }
 
+    /// Another number after every reset.
+    pub fn generation(&self) -> u64 {
+        self.imp().state.borrow().generation
+    }
+
     /// Rows in the view or the results, also those GTK doesn't see yet while the list grows.
     pub fn total(&self) -> u32 {
         self.imp().state.borrow().total

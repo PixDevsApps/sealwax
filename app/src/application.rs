@@ -16,7 +16,7 @@ use crate::desktop::{self, DesktopEvent, DesktopWatch};
 use crate::engine::{self, EngineOptions};
 use crate::engine_link::{EngineLink, Subscription};
 use crate::latest_write::LatestWrite;
-use crate::list::{MessageList, Quick, Selected};
+use crate::list::{MessageList, NoTargets, Quick, Selected};
 use crate::mailbox::{self, Latch, Mailbox};
 use crate::menu;
 use crate::move_to;
@@ -1816,16 +1816,20 @@ impl AppState {
         match list.selected_targets() {
             Ok(targets) => self.triage_targets(id, targets),
             Err(_) => {
+                let held = list.hold_selection();
                 let weak = Rc::downgrade(self);
                 glib::spawn_future_local(async move {
-                    let targets = list.wait_targets().await;
+                    let targets = list.wait_targets(held).await;
                     let Some(state) = weak.upgrade() else {
                         return;
                     };
                     match targets {
-                        Some(targets) => state.triage_targets(id, targets),
-                        None => state.show_notice(
-                            &Notice::plain(tr!("app-selection-not-loaded")),
+                        Ok(targets) => state.triage_targets(id, targets),
+                        Err(why) => state.show_notice(
+                            &Notice::plain(match why {
+                                NoTargets::Changed => tr!("app-selection-changed"),
+                                NoTargets::NotLoaded => tr!("app-selection-not-loaded"),
+                            }),
                             true,
                         ),
                     }

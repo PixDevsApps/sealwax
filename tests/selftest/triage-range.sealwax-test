@@ -1,0 +1,42 @@
+# A command on a range larger than the list keeps loaded waits for the rest of its messages. It
+# acts on the selection it was given for, or on nothing: not on a message clicked meanwhile, nor
+# in another list. A range whose rows are loaded is acted on at once.
+# Every message is fictional.
+# Run: tools/headless.sh 23 target/debug/sealwax-selftest --self-test tests/selftest/triage-range.sealwax-test
+
+desktop tiling
+fixtures --count 6000 --seed 21 --folders single
+triage-mark-read-on-open false
+resize 1440 900
+list-wait
+click-row 0
+list-scroll-end
+click-row 5999 shift
+
+# Another message is clicked while Delete still waits.
+assert-action-enabled win.delete true
+key Delete
+click-row 5995
+wait-until assert-toast "The selection changed. No action was taken."
+assert-list-count 6000
+assert-list-selection 5995
+
+# Clicked away and back.
+list-scroll 0
+click-row 0
+list-scroll-end
+click-row 5999 shift
+key Delete
+click-row 5995
+list-scroll 0
+click-row 0
+list-scroll-end
+click-row 5999 shift
+sleep 3500
+assert-list-count 6000
+
+# A smaller range is deleted whole.
+click-row 5995
+click-row 5999 shift
+key Delete
+wait-until assert-list-count 5995

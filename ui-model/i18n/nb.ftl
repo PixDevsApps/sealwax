@@ -625,6 +625,7 @@ triage-refused-empty-trash = { $count ->
 app-reconnecting = Kobler til igjen…
 app-search-heading = Søk
 app-selection-not-loaded = Noen av de valgte meldingene ble ikke lastet i tide; ingenting er endret
+app-selection-changed = Utvalget ble endret. Ingenting ble gjort.
 app-conversation-not-loaded = Samtalens meldinger ble ikke lastet; ingenting er endret
 app-sender-not-loaded = Avsenderens meldinger ble ikke lastet; ingenting er endret
 app-all-inboxes = Alle innbokser

@@ -504,6 +504,8 @@ app-search-heading = 搜索
 app-selection-not-loaded = 部分选中的邮件未能及时加载，未做任何更改
 app-conversation-not-loaded = 此会话中的邮件未能加载，未做任何更改
 app-sender-not-loaded = 此发件人的邮件未能加载，未做任何更改
+# 操作仍在获取邮件时，所选邮件已改变。
+app-selection-changed = 选择已更改，未执行任何操作
 # 汇总所有账户收件箱时的邮件列表标题。
 app-all-inboxes = 所有收件箱
 # 清空已删除邮件时，未知账户名称的替代文字。
