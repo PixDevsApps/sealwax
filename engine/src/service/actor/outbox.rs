@@ -657,12 +657,14 @@ impl Submission {
         if let Some(mark) = mark {
             self.sent_marks.entry(send.draft).or_insert(mark);
         }
-        let recorded = self
-            .shared
-            .store
-            .send_started(send.draft, built.prepared.clone(), unix_ms())
-            .recv()
-            .await;
+        let prepared_copy = built.prepared.clone();
+        let store = &self.shared.store;
+        let start = if server_saves_sent(&self.settings) {
+            store.send_started_saved(send.draft, prepared_copy, unix_ms())
+        } else {
+            store.send_started(send.draft, prepared_copy, unix_ms())
+        };
+        let recorded = start.recv().await;
         match recorded {
             Ok(SendStarted::Started) => {}
             other => {
@@ -856,7 +858,7 @@ impl Poller {
     /// the mark taken before the send, or appended `\Seen` with the folder's mark recorded
     /// first.
     async fn sent_copy(&mut self, copy: DueSentCopy, seen: u64) -> Result<(), Interrupt> {
-        if server_saves_sent(&self.settings) {
+        if copy.server_saves {
             self.outbox
                 .copy_done(copy.draft, SentCopyDone::ServerSaves)
                 .await;

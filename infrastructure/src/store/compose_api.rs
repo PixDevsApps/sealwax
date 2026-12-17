@@ -254,6 +254,9 @@ pub struct DueSentCopy {
     /// so look for the Message-ID at or above it first.
     pub retry_from: Option<u32>,
     pub attempts: u32,
+    /// The server the message went to keeps its own copy
+    /// ([`Store::send_started_saved`](super::Store::send_started_saved)).
+    pub server_saves: bool,
 }
 
 /// What the outbox of an account has to do now.
@@ -550,10 +553,31 @@ impl Store {
     /// built message (already durable in the blob store) and its envelope. Only a queued entry
     /// starts: send DATA only on [`SendStarted::Started`].
     pub fn send_started(&self, draft: DraftId, prepared: Prepared, now: i64) -> Reply<SendStarted> {
+        self.start(draft, prepared, false, now)
+    }
+
+    /// [`Self::send_started`] for a server that puts a copy in the Sent folder itself.
+    pub fn send_started_saved(
+        &self,
+        draft: DraftId,
+        prepared: Prepared,
+        now: i64,
+    ) -> Reply<SendStarted> {
+        self.start(draft, prepared, true, now)
+    }
+
+    fn start(
+        &self,
+        draft: DraftId,
+        prepared: Prepared,
+        server_saves: bool,
+        now: i64,
+    ) -> Reply<SendStarted> {
         self.write(|reply| {
             WriteJob::Compose(ComposeJob::Started {
                 draft,
                 prepared: Box::new(prepared),
+                server_saves,
                 now,
                 reply,
             })

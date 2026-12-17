@@ -605,6 +605,39 @@ fn transient_failures_retry_the_same_bytes_and_permanent_ones_come_back() {
     );
 }
 
+/// Who keeps the Sent copy is settled when the send starts, and holds through a restart and the
+/// user's word that an uncertain message went out.
+#[test]
+fn the_server_that_took_the_message_says_who_keeps_its_copy() {
+    let cx = server();
+    let path = cx.path();
+    let ids: Vec<DraftId> = (1..=2)
+        .map(|n| save(&cx.store, None, draft(cx.account, n), true))
+        .collect();
+    for id in &ids {
+        cx.store.queue_send(*id, NOW).recv_blocking().unwrap();
+    }
+    let saved = cx.store.send_started_saved(ids[0], prepared(1), NOW);
+    saved.recv_blocking().unwrap();
+    let own = cx.store.send_started(ids[1], prepared(2), NOW);
+    own.recv_blocking().unwrap();
+    let account = cx.account;
+    drop(cx.store);
+    let store = Store::open(&path, StoreOptions::default()).unwrap();
+    store.recover_sends().recv_blocking().unwrap();
+    for id in &ids {
+        let went = store.resolve_uncertain(*id, Resolution::WasSent, NOW);
+        assert!(went.recv_blocking().unwrap().applied);
+    }
+    let due = store.due_sends(account, NOW).recv_blocking().unwrap();
+    let saves: Vec<(DraftId, bool)> = due
+        .sent_copies
+        .iter()
+        .map(|copy| (copy.draft, copy.server_saves))
+        .collect();
+    assert_eq!(saves, [(ids[0], true), (ids[1], false)]);
+}
+
 #[test]
 fn a_send_left_sending_is_uncertain_after_a_restart_and_waits_for_the_user() {
     let cx = server();

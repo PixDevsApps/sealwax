@@ -8,8 +8,8 @@ use super::overlay::{RowPlan, row};
 use super::{NEXT_DRAFT, State, Writer};
 use crate::store::api::{ChangeEvent, StoreVersion};
 use crate::store::compose::{
-    self, COPY_PENDING, COPY_STARTED, QUEUED, SENDING, SENT, UNCERTAIN, failure_code, kind_code,
-    protection_code,
+    self, COPY_PENDING, COPY_SERVER, COPY_STARTED, QUEUED, SENDING, SENT, UNCERTAIN, failure_code,
+    kind_code, protection_code,
 };
 use crate::store::compose_api::{
     CLOSED_DRAFT_QUIET_MS, CopyFolder, DRAFT_QUIET_MS, DeletionId, DeletionTarget, Discarded,
@@ -79,6 +79,7 @@ pub(crate) enum ComposeJob {
     Started {
         draft: DraftId,
         prepared: Box<Prepared>,
+        server_saves: bool,
         now: i64,
         reply: Sender<SendStarted>,
     },
@@ -646,11 +647,13 @@ impl Writer {
             ComposeJob::Started {
                 draft,
                 prepared,
+                server_saves,
                 now,
                 reply,
             } => {
-                let _ = reply
-                    .try_send(self.synced(|writer| writer.send_started(draft, &prepared, now)));
+                let _ = reply.try_send(
+                    self.synced(|writer| writer.send_started(draft, &prepared, server_saves, now)),
+                );
             }
             ComposeJob::Done { draft, now, reply } => {
                 let _ = reply.try_send(self.send_done(
@@ -1146,24 +1149,29 @@ impl Writer {
         let sent_copies: Vec<DueSentCopy> = tx
             .prepare_cached(
                 "SELECT draft, coalesce(sent_copy_blob, message_blob), coalesce(message_id, ''), \
-                   CASE WHEN copy_state = ?3 THEN copy_mark END, copy_attempts FROM outbox \
+                   CASE WHEN copy_state = ?3 THEN copy_mark END, copy_attempts, \
+                   copy_state = ?5 FROM outbox \
                  WHERE account_id = ?1 AND state = ?2 AND copy_not_before <= ?4 \
                    AND message_blob IS NOT NULL ORDER BY draft",
             )?
-            .query_map(params![account.0, SENT, COPY_STARTED, now], |row| {
-                let Some(blob) = BlobKey::from_slice(&row.get::<_, Vec<u8>>(1)?) else {
-                    return Ok(None);
-                };
-                Ok(Some(DueSentCopy {
-                    draft: DraftId(row.get(0)?),
-                    account,
-                    blob,
-                    message_id: row.get(2)?,
-                    folder: folder.clone(),
-                    retry_from: row.get(3)?,
-                    attempts: row.get(4)?,
-                }))
-            })?
+            .query_map(
+                params![account.0, SENT, COPY_STARTED, now, COPY_SERVER],
+                |row| {
+                    let Some(blob) = BlobKey::from_slice(&row.get::<_, Vec<u8>>(1)?) else {
+                        return Ok(None);
+                    };
+                    Ok(Some(DueSentCopy {
+                        draft: DraftId(row.get(0)?),
+                        account,
+                        blob,
+                        message_id: row.get(2)?,
+                        folder: folder.clone(),
+                        retry_from: row.get(3)?,
+                        attempts: row.get(4)?,
+                        server_saves: row.get(5)?,
+                    }))
+                },
+            )?
             .filter_map(Result::transpose)
             .collect::<rusqlite::Result<_>>()?;
         let next: Option<i64> = tx
@@ -1189,6 +1197,7 @@ impl Writer {
         &mut self,
         id: DraftId,
         prepared: &Prepared,
+        server_saves: bool,
         now: i64,
     ) -> Result<SendStarted, StoreError> {
         let tx = self
@@ -1208,7 +1217,7 @@ impl Writer {
         tx.prepare_cached(
             "UPDATE outbox SET state = ?2, attempts = attempts + 1, started = ?3, \
                message_blob = ?4, sent_copy_blob = ?5, size = ?6, envelope_from = ?7, \
-               envelope_to = ?8 WHERE draft = ?1",
+               envelope_to = ?8, copy_state = ?9 WHERE draft = ?1",
         )?
         .execute(params![
             id.0,
@@ -1219,6 +1228,11 @@ impl Writer {
             prepared.size as i64,
             prepared.envelope_from,
             codec::encode_words(&prepared.envelope_to),
+            if server_saves {
+                COPY_SERVER
+            } else {
+                COPY_PENDING
+            },
         ])?;
         self.state.commit_compose(
             tx,
@@ -1247,10 +1261,9 @@ impl Writer {
             return Ok(not_applied(self.state.version, draft.state));
         }
         tx.prepare_cached(
-            "UPDATE outbox SET state = ?2, sent = ?3, copy_state = ?4, copy_not_before = 0 \
-             WHERE draft = ?1",
+            "UPDATE outbox SET state = ?2, sent = ?3, copy_not_before = 0 WHERE draft = ?1",
         )?
-        .execute(params![id.0, SENT, now, COPY_PENDING])?;
+        .execute(params![id.0, SENT, now])?;
         compose::forget_restored(&tx, id)?;
         let mut changes = Vec::new();
         let source: Option<(Option<i64>, Option<i64>)> = compose::read(&tx, id)?.map(|stored| {

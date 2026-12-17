@@ -85,6 +85,10 @@ impl Profile {
 
     /// Adds the account and syncs it.
     async fn add(&self, fake: &Fake) -> AccountId {
+        self.add_sending_through(fake, "127.0.0.1").await
+    }
+
+    async fn add_sending_through(&self, fake: &Fake, smtp: &str) -> AccountId {
         self.send(Command::AddAccount {
             request: 1,
             settings: AccountSettings {
@@ -96,7 +100,7 @@ impl Profile {
                 incoming: fake.endpoint(),
                 receive: sealwax_domain::account::Receive::Imap,
                 smtp: Endpoint {
-                    host: "127.0.0.1".into(),
+                    host: smtp.into(),
                     port: 1,
                     security: Security::Tls,
                     certificate: None,
@@ -228,6 +232,12 @@ impl Drop for Profile {
 }
 
 async fn started(sent_folder: bool) -> (Fake, tempfile::TempDir, Profile, AccountId) {
+    let (fake, dir, profile) = profile(sent_folder).await;
+    let account = profile.add(&fake).await;
+    (fake, dir, profile, account)
+}
+
+async fn profile(sent_folder: bool) -> (Fake, tempfile::TempDir, Profile) {
     let fake = Fake::start(Flavor::Qresync).await;
     {
         let mut world = fake.world();
@@ -239,8 +249,7 @@ async fn started(sent_folder: bool) -> (Fake, tempfile::TempDir, Profile, Accoun
     }
     let dir = tempfile::tempdir().unwrap();
     let profile = Profile::start(&SealwaxDirs::under(dir.path()), &fake.trust);
-    let account = profile.add(&fake).await;
-    (fake, dir, profile, account)
+    (fake, dir, profile)
 }
 
 fn stored(fake: &Fake) -> usize {
@@ -276,6 +285,23 @@ async fn a_sent_message_stays_until_the_sent_folder_takes_it() {
         assert_eq!(stored(&fake), 1, "{reply}");
         assert!(profile.store.outbox(None).recv().await.unwrap().is_empty());
     }
+}
+
+/// The account sends through a server that keeps copies of its own now, but this message went out
+/// before that: its copy is still Sealwax's to store.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_copy_stays_when_the_account_moves_to_a_server_that_saves_its_own() {
+    let (fake, _dir, profile) = profile(true).await;
+    let account = profile.add_sending_through(&fake, "smtp.gmail.com").await;
+    fake.world()
+        .refuse(APPEND, "NO [OVERQUOTA] the mailbox is full");
+    let id = profile.sent(account, 1).await;
+    profile.send(Command::OutboxQueued { account });
+    assert_eq!(profile.waiting().await, (id, SentCopyProblem::QuotaFull));
+    profile.kept(id).await;
+    profile.again(account, id).await;
+    profile.gone(id).await;
+    assert_eq!(stored(&fake), 1);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -18,6 +18,9 @@ pub(crate) const SENT: i64 = 3;
 /// A Sent copy not started, and one whose APPEND started (its mark recorded).
 pub(crate) const COPY_PENDING: i64 = 0;
 pub(crate) const COPY_STARTED: i64 = 1;
+/// The server the message went to keeps a copy of its own. Recorded with the send's start: the
+/// account may name another server by the time the copy is due.
+pub(crate) const COPY_SERVER: i64 = 2;
 
 /// An outbox row's state; a code no Sealwax writes is an error, never taken for another state.
 impl FromSql for SendState {

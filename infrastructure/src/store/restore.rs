@@ -4,7 +4,7 @@
 //! to this build's schema, and what the old computer had not finished is settled: no mail
 //! leaves by itself, and no change made there before the backup is replayed on the server.
 
-use super::compose::{self, COPY_PENDING, UNCERTAIN};
+use super::compose::{self, COPY_PENDING, COPY_SERVER, UNCERTAIN};
 use super::compose_api::{SendFailure, SendState};
 use super::writer::compose::leave_outbox;
 use super::writer::recompute_thread;
@@ -223,10 +223,11 @@ fn hold_sends(tx: &Connection) -> rusqlite::Result<(u64, u64)> {
             // Without a mark, the whole Sent folder is searched for the copy before it is added.
             (SendState::Sent, _) => {
                 tx.execute(
-                    "UPDATE outbox SET copy_state = ?2, copy_folder = NULL, \
+                    "UPDATE outbox SET copy_state = CASE copy_state WHEN ?3 THEN ?3 ELSE ?2 END, \
+                       copy_folder = NULL, \
                        copy_uidvalidity = NULL, copy_mark = NULL, copy_attempts = 0, \
                        copy_not_before = 0 WHERE draft = ?1",
-                    params![draft.0, COPY_PENDING],
+                    params![draft.0, COPY_PENDING, COPY_SERVER],
                 )?;
             }
             (SendState::Uncertain, true) => {}
