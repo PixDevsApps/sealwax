@@ -687,6 +687,12 @@ The plain part is html2text's text of the HTML, rendered from a tree at most 1,0
 
 **Reason:** Rackspace's submission relay (`secure.emailsrvr.com`) refused every message from Sealwax with `550 5.7.1 Your message has been rejected because you have been detected sending high likelyhood spam`, after accepting the envelope. The same 792-byte message, sent with curl, was refused as it was and accepted with only its Message-ID changed to a UUID; changing the From display name, the `Date:` zone or the blank line after the header changed nothing. Other clients on the same account, which write UUIDs, were accepted. Drafts made before this keep their Message-ID, so one refused before is refused again; writing it anew gets a UUID.
 
+### ADR-007 amendment — a text attachment is a file (2026-12-17)
+
+mail-parser decodes every `text/*` part to UTF-8, which is right for a body and wrong for a file: a CSV in Latin-1 or UTF-16 was saved, opened and forwarded with other bytes than were sent.
+- **A part used as a file** (`message::part`'s `data`, a stored draft's parts, a part fetched by its section) has only its transfer encoding undone, whatever charset it names. Its size is counted the same way. Bodies are still decoded.
+- **Sending:** mail-builder writes a text file's NUL, or a CR without its LF, as it is, and no server takes those. Such a file (UTF-16, old Mac line ends) goes in base64, still under its own type.
+
 ## ADR-008 — OAuth2 and secrets (2026-10-04)
 
 **Status:** OAuth2 sign-in for Google and Microsoft in 1.0 is accepted — user decision, 2026-10-04. The mechanism is proposed; S5 is the go/no-go.

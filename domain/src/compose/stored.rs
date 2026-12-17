@@ -188,7 +188,7 @@ pub fn parse(raw: &[u8]) -> Option<StoredDraft> {
                 name: safe_file_name(attachment.name.as_deref(), &attachment.mime_type),
                 mime_type: attachment.mime_type.clone(),
                 content_id,
-                data: part.contents().to_vec(),
+                data: message::file(raw, part).into_owned(),
             })
         })
         .collect();

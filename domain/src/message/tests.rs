@@ -1,5 +1,6 @@
 use super::*;
 use crate::model::Address;
+use proptest::prelude::*;
 
 fn crlf(text: &str) -> Vec<u8> {
     text.replace('\n', "\r\n").into_bytes()
@@ -205,6 +206,153 @@ fn lists_attachments() {
     let embedded = parse(&crlf(EMBEDDED_ONLY));
     assert_eq!(embedded.attachments.len(), 1);
     assert!(!embedded.has_attachments());
+}
+
+/// A message with a text and `file` attached under `content_type`, written in `encoding`.
+fn with_file(content_type: &str, encoding: &str, file: &[u8]) -> Vec<u8> {
+    let body = match encoding {
+        "base64" => mail_builder::encoders::base64::Base64Encoder::new()
+            .wrap_lines()
+            .encode(file)
+            .unwrap(),
+        "quoted-printable" => file
+            .iter()
+            .enumerate()
+            .flat_map(|(at, byte)| {
+                let end = if at % 20 == 19 { "=\r\n" } else { "" };
+                format!("={byte:02X}{end}").into_bytes()
+            })
+            .collect(),
+        _ => file.to_vec(),
+    };
+    let head = crlf(&format!(
+        "From: a@example.test
+Subject: x
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary=\"b\"
+
+--b
+Content-Type: text/plain; charset=utf-8
+
+Se vedlegget.
+--b
+Content-Type: {content_type}
+Content-Disposition: attachment; filename=\"fil\"
+Content-Transfer-Encoding: {encoding}
+
+"
+    ));
+    [head.as_slice(), &body, b"\r\n--b--\r\n"].concat()
+}
+
+/// The file of `raw`'s only attachment, the same for the reader, a stored draft and the size.
+fn only_file(raw: &[u8]) -> Vec<u8> {
+    let parsed = parse(raw);
+    assert_eq!(parsed.body_text.trim_end(), "Se vedlegget.");
+    let [attachment] = parsed.attachments.as_slice() else {
+        panic!("{:?}", parsed.attachments);
+    };
+    let file = part(raw, attachment.part).unwrap().data;
+    assert_eq!(attachment.size, file.len() as u64);
+    let draft = crate::compose::stored::parse(raw).unwrap();
+    assert_eq!(draft.parts[0].data, file, "as a stored draft's part");
+    file
+}
+
+#[test]
+fn a_text_attachment_is_the_file_that_was_sent() {
+    let latin = b"Dato;Bel\xf8p\r\n1.10.;199,00 \r\n\r\n".as_slice();
+    let utf8 = "\u{feff}Dato;Beløp\r\n".as_bytes();
+    let unix = b"one\ntwo\n".as_slice();
+    let utf16: Vec<u8> = "\u{feff}Dato;Beløp\r\n"
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let calendar = "BEGIN:VCALENDAR\r\nSUMMARY:Møte\r\nEND:VCALENDAR\r\n".as_bytes();
+    let page = b"<meta charset=iso-8859-1><p>Bl\xe5b\xe6r</p>".as_slice();
+    for (content_type, file) in [
+        ("text/csv", latin),
+        ("text/csv; name=\"fil\"", latin),
+        ("text/csv; charset=iso-8859-1", latin),
+        ("text/plain; charset=windows-1252", latin),
+        ("text/csv; charset=utf-8", latin),
+        ("text/plain; charset=us-ascii", latin),
+        ("text/plain; charset=utf-8", utf8),
+        ("text/plain; charset=no-such-charset", utf8),
+        ("text/x-python", unix),
+        ("text/csv", &utf16),
+        ("text/csv; charset=utf-16", &utf16),
+        ("text/plain; charset=utf-16le", &utf16),
+        ("text/calendar; charset=utf-8", calendar),
+        ("text/calendar", calendar),
+        ("text/html", page),
+        ("text/html; charset=iso-8859-1", page),
+        ("text/html; charset=utf-8", page),
+        ("text/csv; charset=iso-8859-1", b""),
+        ("application/octet-stream", latin),
+    ] {
+        for encoding in ["7bit", "8bit", "binary", "quoted-printable", "base64"] {
+            assert_eq!(
+                only_file(&with_file(content_type, encoding, file)),
+                file,
+                "{content_type}, {encoding}"
+            );
+        }
+    }
+
+    // As text it is still decoded.
+    let raw = with_file("text/csv; charset=iso-8859-1", "base64", latin);
+    let found = part(&raw, parse(&raw).attachments[0].part).unwrap();
+    assert_eq!(
+        found.text.as_deref(),
+        Some("Dato;Beløp\r\n1.10.;199,00 \r\n\r\n")
+    );
+}
+
+#[test]
+fn a_message_that_is_only_a_file_keeps_its_bytes() {
+    let mut raw = crlf(
+        "From: a@example.test
+Subject: x
+Content-Type: text/csv; charset=iso-8859-1
+Content-Disposition: attachment; filename=\"fil.csv\"
+Content-Transfer-Encoding: quoted-printable
+
+",
+    );
+    raw.extend_from_slice(b"Dato;Bel=F8p\r\n");
+    let parsed = parse(&raw);
+    assert_eq!(parsed.attachments.len(), 1);
+    assert_eq!(parsed.attachments[0].size, 12);
+    let file = part(&raw, parsed.attachments[0].part).unwrap().data;
+    assert_eq!(file, b"Dato;Bel\xf8p\r\n");
+}
+
+#[test]
+fn a_text_attachment_whose_encoding_is_broken_is_given_as_it_came() {
+    let raw = with_file("text/csv", "base64", b"x");
+    let raw = String::from_utf8(raw).unwrap().replace("eA==", "Bel%p;");
+    let mut raw = raw.into_bytes();
+    let at = raw.iter().position(|&byte| byte == b'%').unwrap();
+    raw[at] = 0xf8;
+    assert_eq!(only_file(&raw), b"Bel\xf8p;\r\n");
+}
+
+proptest! {
+    #[test]
+    fn any_bytes_come_back_from_a_text_attachment(
+        file in proptest::collection::vec(any::<u8>(), 0..200),
+        content_type in prop::sample::select(vec![
+            "text/csv",
+            "text/plain; charset=utf-8",
+            "text/plain; charset=utf-16",
+            "text/html; charset=iso-8859-1",
+            "text/x-log; charset=gb18030",
+        ]),
+        encoding in prop::sample::select(vec!["quoted-printable", "base64"]),
+    ) {
+        prop_assert_eq!(only_file(&with_file(content_type, encoding, &file)), file);
+    }
 }
 
 #[test]

@@ -640,10 +640,7 @@ pub async fn fetch_part(
     };
     let mut raw = with_blank_line(header);
     raw.extend_from_slice(&body);
-    let data = MessageParser::default()
-        .parse(raw.as_slice())
-        .and_then(|parsed| parsed.parts.first().map(|part| part.contents().to_vec()))
-        .unwrap_or(body);
+    let data = message::part(&raw, 0).map_or(body, |part| part.data);
     Ok(Ok(FetchedPart {
         mime_type: source.mime_type.clone(),
         data,

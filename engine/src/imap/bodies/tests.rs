@@ -401,6 +401,48 @@ async fn a_large_message_comes_as_its_text_parts_and_its_attachment_on_demand() 
     assert_read_only(&second);
 }
 
+#[tokio::test]
+async fn a_text_file_fetched_by_its_section_keeps_its_bytes() {
+    let scratch = Scratch::new();
+    let ca = test_ca();
+    let config = ca.server.clone();
+    let (listener, port) = bind().await;
+    let server = tokio::spawn(async move {
+        let mut peer = logged_in(&listener, config).await;
+        for charset in ["; charset=iso-8859-1", ""] {
+            examined(&mut peer, UIDVALIDITY).await;
+            let tag = peer
+                .expect("UID FETCH 9 (UID BODY.PEEK[2.MIME] BODY.PEEK[2])")
+                .await;
+            let header = format!(
+                "Content-Type: text/csv{charset}\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+            );
+            peer.send(&format!(
+                "* 3 FETCH (UID 9 {} {})\r\n{tag} OK fetched\r\n",
+                literal("BODY[2.MIME]", &header),
+                literal("BODY[2]", "QmVs+HANCg==\r\n")
+            ))
+            .await;
+        }
+        peer.drain().await
+    });
+    let folder = scratch.folder_sync();
+    let source = PartSource {
+        message: MessageId(1),
+        folder: folder.folder,
+        uid: 9,
+        section: "2".into(),
+        mime_type: "text/csv".into(),
+    };
+    let mut conn = client(port, &ca.trust).await;
+    for _ in 0..2 {
+        let part = fetch_part(&mut conn, &folder, &source).await.unwrap();
+        assert_eq!(part.unwrap().data, b"Bel\xf8p\r\n");
+    }
+    drop(conn);
+    server.await.unwrap();
+}
+
 /// A multipart BODYSTRUCTURE with a number where a part's subtype belongs: imap-proto fails the
 /// whole FETCH response (issue #20's kind).
 const GARBLED: &str =

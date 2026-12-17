@@ -813,6 +813,44 @@ fn a_planned_reply_builds_and_reads_back_as_a_draft() {
 }
 
 #[test]
+fn a_text_file_is_sent_byte_for_byte() {
+    let utf16: Vec<u8> = "\u{feff}Dato;Beløp\r\n"
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    for (name, data) in [
+        ("latin.csv", b"Dato;Bel\xf8p\r\n".to_vec()),
+        ("utf8.csv", "Dato;Beløp\r\n".as_bytes().to_vec()),
+        ("utf16.csv", utf16),
+        ("utf16-ascii.csv", b"D\0a\0t\0o\0".to_vec()),
+        ("unix.csv", b"one\ntwo\n".to_vec()),
+        ("mac.csv", b"one\rtwo\r".to_vec()),
+        ("ends.csv", b"one\r".to_vec()),
+        ("all.csv", (0..=255).collect()),
+    ] {
+        let parts = vec![data];
+        let draft = Draft {
+            parts: vec![part(name, "text/csv", &parts[0], None)],
+            ..draft("Tall", "<div>Se vedlagt.</div>")
+        };
+        let sent = build(&draft, DATE, &slices(&parts)).unwrap().transmitted;
+        let parsed = crate::message::parse(&sent);
+        let file = crate::message::part(&sent, parsed.attachments[0].part).unwrap();
+        assert_eq!(file.mime_type, "text/csv", "{name}");
+        assert_eq!(file.data, parts[0], "{name}");
+        // What SMTP takes: lines end in CRLF, and there is no NUL.
+        let text = String::from_utf8(sent).unwrap();
+        assert!(!text.contains('\0'), "{name}");
+        assert!(!text.replace("\r\n", "").contains(['\r', '\n']), "{name}");
+        assert_eq!(
+            text.contains("charset=\"utf-8\"; name") || text.contains("text/csv; charset"),
+            ["utf8.csv", "unix.csv", "mac.csv", "ends.csv"].contains(&name),
+            "{name}: {text}"
+        );
+    }
+}
+
+#[test]
 fn a_stored_draft_keeps_its_parts() {
     let (draft, data) = full();
     let saved = drafts_copy(&draft, DATE, &slices(&data)).unwrap();

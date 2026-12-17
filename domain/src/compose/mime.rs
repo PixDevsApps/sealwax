@@ -427,14 +427,24 @@ fn body<'a>(
                     mime_type
                 };
                 let mut content_type = ContentType::new(mime_type);
-                if mime_type.starts_with("text/") && std::str::from_utf8(data).is_ok() {
+                let text = mime_type.starts_with("text/");
+                if text && !data.contains(&0) && std::str::from_utf8(data).is_ok() {
                     content_type = content_type.attribute("charset", "utf-8");
                 }
                 let content_type = content_type.attribute("name", rfc2047_parameter(&part.name));
-                let mut attachment = MimePart::new(content_type, *data);
-                if as_is {
-                    attachment = attachment.header("Content-Transfer-Encoding", Text::new("7bit"));
-                }
+                let attachment = if as_is {
+                    MimePart::new(content_type, *data)
+                        .header("Content-Transfer-Encoding", Text::new("7bit"))
+                } else if text && !has_text_lines(data) {
+                    let encoded = Base64Encoder::new()
+                        .wrap_lines()
+                        .encode(data)
+                        .map_err(|_| BuildError::Parts)?;
+                    MimePart::new(content_type, encoded)
+                        .header("Content-Transfer-Encoding", Text::new("base64"))
+                } else {
+                    MimePart::new(content_type, *data)
+                };
                 attachments.push(attachment.attachment(part.name.as_str()));
             }
         }
@@ -462,8 +472,16 @@ fn body<'a>(
     Ok(MimePart::new("multipart/mixed", children))
 }
 
-/// A part's type as it may be written: `type/subtype` of token characters, else
-/// `application/octet-stream` (a forwarded part's type comes from hostile mail).
+/// Whether mail-builder may write `data` as text: it leaves a NUL, and a CR without its LF, as
+/// they are (a UTF-16 file has both), and no server takes those.
+fn has_text_lines(data: &[u8]) -> bool {
+    !data.contains(&0)
+        && data
+            .iter()
+            .enumerate()
+            .all(|(at, &byte)| byte != b'\r' || data.get(at + 1) == Some(&b'\n'))
+}
+
 /// Whether `data` can go as it is in a 7-bit part: ASCII without NUL, every line ending in CRLF
 /// (the last may have none) and no longer than 998 bytes (RFC 5322).
 fn seven_bit_lines(data: &[u8]) -> bool {
@@ -486,6 +504,8 @@ fn seven_bit_lines(data: &[u8]) -> bool {
     true
 }
 
+/// A part's type as it may be written: `type/subtype` of token characters, else
+/// `application/octet-stream` (a forwarded part's type comes from hostile mail).
 fn mime_type(mime_type: &str) -> &str {
     let token = |text: &str| {
         !text.is_empty()

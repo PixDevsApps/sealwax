@@ -8,7 +8,10 @@ use crate::model::{Address, Attachment, BodyKind, Headers, ThreadIndex};
 use crate::snippet::{self, SNIPPET_CHARS};
 use crate::unsubscribe;
 use mail_parser::decoders::base64::base64_decode;
-use mail_parser::{HeaderValue, Message, MessageParser, MimeHeaders, PartType};
+use mail_parser::{
+    Encoding, HeaderValue, Message, MessageParser, MessagePart, MimeHeaders, PartType,
+};
+use std::borrow::Cow;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 pub use html::{HTML_PARSE_LIMIT, html_to_text};
@@ -80,7 +83,7 @@ fn parse_message(raw: &[u8]) -> ParsedMessage {
         body_kind: BodyKind::from_parts(!text_parts.is_empty(), !html_parts.is_empty()),
         text_parts,
         html_parts,
-        attachments: attachments(&message),
+        attachments: attachments(raw, &message),
         body_text,
         size,
     }
@@ -209,7 +212,7 @@ pub struct Part {
     pub mime_type: String,
     /// Decoded text for text parts.
     pub text: Option<String>,
-    /// The decoded content.
+    /// The file it is: its bytes as they were sent, whatever charset a text part names.
     pub data: Vec<u8>,
 }
 
@@ -226,8 +229,45 @@ pub fn part(raw: &[u8], index: u32) -> Option<Part> {
             PartType::Text(text) | PartType::Html(text) => Some(text.to_string()),
             _ => None,
         },
-        data: part.contents().to_vec(),
+        data: file(raw, part).into_owned(),
     })
+}
+
+/// The bytes of `part`, a part of the message `raw`, as a file: only its transfer encoding is
+/// undone. mail-parser also decodes a text part's charset, which changes every byte that isn't
+/// UTF-8.
+pub(crate) fn file<'a>(raw: &'a [u8], part: &'a MessagePart<'_>) -> Cow<'a, [u8]> {
+    let (PartType::Text(text) | PartType::Html(text)) = &part.body else {
+        return part.contents().into();
+    };
+    // Text that mail-parser could take from the message as it stands is the file already.
+    let body = match text {
+        Cow::Borrowed(text) => return text.as_bytes().into(),
+        Cow::Owned(_) => raw.get(part.offset_body as usize..part.offset_end as usize),
+    };
+    let Some(body) = body else {
+        return part.contents().into();
+    };
+    let (encoding, body) = match part.encoding {
+        Encoding::None => return body.into(),
+        Encoding::Base64 => ("base64", body),
+        // Spaces at the end of a line aren't content (RFC 2045 section 6.7), and the last line's
+        // end belongs to the boundary.
+        Encoding::QuotedPrintable => {
+            let end = body.iter().rposition(|byte| !matches!(byte, b' ' | b'\t'));
+            ("quoted-printable", &body[..end.map_or(0, |end| end + 1)])
+        }
+    };
+    // Decoded as mail-parser decodes any other file, with what it forgives.
+    let mut binary = format!(
+        "Content-Type: application/octet-stream\r\nContent-Transfer-Encoding: {encoding}\r\n\r\n"
+    )
+    .into_bytes();
+    binary.extend_from_slice(body);
+    MessageParser::default()
+        .parse(&binary)
+        .and_then(|message| Some(message.parts.first()?.contents().to_vec()))
+        .map_or_else(|| part.contents().into(), Cow::Owned)
 }
 
 /// The part whose Content-ID is `content_id` (without angle brackets), for `cid:` links.
@@ -408,7 +448,7 @@ pub fn truncate(text: &str, limit: usize) -> &str {
     &text[..end]
 }
 
-fn mime_type(part: &mail_parser::MessagePart<'_>) -> String {
+fn mime_type(part: &MessagePart<'_>) -> String {
     match part.content_type() {
         Some(content_type) => match content_type.subtype() {
             Some(subtype) => format!("{}/{}", content_type.ctype(), subtype),
@@ -424,7 +464,7 @@ fn mime_type(part: &mail_parser::MessagePart<'_>) -> String {
     .to_ascii_lowercase()
 }
 
-fn attachments(message: &Message<'_>) -> Vec<Attachment> {
+fn attachments(raw: &[u8], message: &Message<'_>) -> Vec<Attachment> {
     message
         .attachments
         .iter()
@@ -446,7 +486,10 @@ fn attachments(message: &Message<'_>) -> Vec<Attachment> {
                     .attachment_name()
                     .map(clean)
                     .filter(|name| !name.is_empty()),
-                size: part.len() as u64,
+                size: match part.body {
+                    PartType::Text(_) | PartType::Html(_) => file(raw, part).len(),
+                    _ => part.len(),
+                } as u64,
                 mime_type: mime_type(part),
                 content_id,
                 inline,
