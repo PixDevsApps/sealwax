@@ -212,14 +212,23 @@ pub(crate) async fn fetch_headers(
                 .map_err(|error| failed(&unreadable, folder, error))?;
         }
         Careful::Single => {
+            let mut in_a_row = 0;
             for uid in uids {
                 let items = fetch::lean_items();
+                let before = out.len();
                 match fetch_into(conn, &uid.to_string(), &items, &wanted, view, &mut out).await {
-                    Ok(()) => {}
-                    Err(ImapError::No(_)) if out.is_empty() && refused.len() >= REFUSES_ALL => {
-                        return Err(ImapError::No(ServerText(String::new())));
+                    Ok(()) => in_a_row = 0,
+                    Err(ImapError::No(_)) if out.len() > before => in_a_row = 0,
+                    Err(ImapError::No(text)) => {
+                        refused.push(uid);
+                        in_a_row += 1;
+                        if in_a_row >= REFUSES_ALL {
+                            if out.is_empty() {
+                                return Err(ImapError::No(text));
+                            }
+                            break;
+                        }
                     }
-                    Err(ImapError::No(_)) => refused.push(uid),
                     Err(error) => {
                         if matches!(error, ImapError::Unreadable(_)) {
                             tracing::warn!(

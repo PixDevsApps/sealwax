@@ -131,7 +131,7 @@ impl Found {
 }
 
 /// Lists every folder with its STATUS: in one round trip with LIST-STATUS, else LIST followed by
-/// pipelined STATUS commands, where a folder the server answers NO for is still listed.
+/// pipelined STATUS commands, where a folder the server refuses (NO or BAD) is still listed.
 /// SPECIAL-USE attributes are asked for explicitly (`RETURN (SPECIAL-USE)`, RFC 6154) where
 /// the server offers it with LIST-EXTENDED.
 pub async fn list(conn: &mut Connection) -> Result<Vec<ListedFolder>, ImapError> {
@@ -174,8 +174,8 @@ pub async fn list(conn: &mut Connection) -> Result<Vec<ListedFolder>, ImapError>
             .entries
             .iter()
             .filter(|entry| roles::selectable(&entry.attributes))
-            .map(|entry| Ok(format!("STATUS {} ({items})", quote(&entry.name_raw)?)))
-            .collect::<Result<Vec<_>, ImapError>>()?;
+            .filter_map(|entry| Some(format!("STATUS {} ({items})", quote(&entry.name_raw).ok()?)))
+            .collect::<Vec<_>>();
         if !commands.is_empty() {
             // A folder the server refuses STATUS for is listed without one, as the stale one
             // below is: its pass finds what it holds, or skips it if it can't be opened either.

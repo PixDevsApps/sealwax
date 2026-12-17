@@ -389,8 +389,8 @@ fn notices_during_a_pass_are_followed() {
 }
 
 /// A server without LIST-STATUS is asked for each folder's STATUS on its own. A folder it
-/// answers NO for is still listed, without a STATUS, and takes no other folder with it; its
-/// pass syncs it all the same. BAD still fails the listing.
+/// answers NO or BAD for is still listed, without a STATUS, and takes no other folder with it;
+/// its pass syncs it all the same.
 #[test]
 fn a_refused_status_leaves_the_folder_list_whole() {
     runtime().block_on(async {
@@ -400,18 +400,19 @@ fn a_refused_status_leaves_the_folder_list_whole() {
             let (_dir, store, account) = store();
             let mut conn = fake.connect().await;
 
-            fake.world()
-                .refuse("STATUS \"Sendt\"", "NO [NOPERM] not allowed");
-            let listed = sealwax_engine::imap::list(&mut conn).await.unwrap();
-            let names: Vec<&str> = listed.iter().map(|f| f.name_raw.as_str()).collect();
-            assert_eq!(names.len(), 3, "{flavor:?}: {names:?}");
-            for folder in &listed {
-                assert_eq!(
-                    folder.status.is_none(),
-                    folder.name_raw == "Sendt",
-                    "{flavor:?}: {}",
-                    folder.name_raw
-                );
+            for reply in ["NO [NOPERM] not allowed", "BAD not understood"] {
+                fake.world().refuse("STATUS \"Sendt\"", reply);
+                let listed = sealwax_engine::imap::list(&mut conn).await.unwrap();
+                let names: Vec<&str> = listed.iter().map(|f| f.name_raw.as_str()).collect();
+                assert_eq!(names.len(), 3, "{flavor:?} {reply}: {names:?}");
+                for folder in &listed {
+                    assert_eq!(
+                        folder.status.is_none(),
+                        folder.name_raw == "Sendt",
+                        "{flavor:?} {reply}: {}",
+                        folder.name_raw
+                    );
+                }
             }
 
             fake.world()
@@ -424,11 +425,6 @@ fn a_refused_status_leaves_the_folder_list_whole() {
             );
             let sent = folder(&store, account, "Sendt").await;
             assert_eq!(state(&store, sent).await.messages, 5, "{flavor:?}");
-
-            fake.world()
-                .refuse("STATUS \"Sendt\"", "BAD not understood");
-            let error = sealwax_engine::imap::list(&mut conn).await.unwrap_err();
-            assert!(matches!(error, ImapError::Bad(_)), "{flavor:?}: {error:?}");
             store.close().unwrap();
         }
     });
@@ -1180,6 +1176,137 @@ fn a_message_the_server_refuses_is_left_out_and_the_rest_arrives() {
                     "{case}"
                 );
                 assert_eq!(store.check().recv().await.unwrap(), Vec::<String>::new());
+                store.close().unwrap();
+            }
+        }
+    });
+}
+
+/// A message refused in a folder that holds only its newest mail isn't counted as older mail, so
+/// it arrives once the server serves it, with nothing else new in the folder: after the time it
+/// is left out for and after a restart, also when the passes after that are refused first.
+#[test]
+fn a_message_refused_in_a_window_isnt_taken_for_older_mail() {
+    runtime().block_on(async {
+        for flavor in Flavor::ALL {
+            for refusals in [0, 2] {
+                let case = format!("{flavor:?} {refusals}");
+                let fake = Fake::start(flavor).await;
+                let refused = {
+                    let mut world = fake.world();
+                    world.create("INBOX", &[]);
+                    // Synced after INBOX, so INBOX's STATUS is asked for.
+                    world.create("Sendt", &["\\Sent"]);
+                    world.append_many("INBOX", 400, |_| 200);
+                    world.append_many("INBOX", 200, |_| 10);
+                    let message = ("INBOX".to_owned(), 500);
+                    world
+                        .unfetchable
+                        .insert(message.clone(), Unfetchable::Alone);
+                    message
+                };
+                let (_dir, store, account) = store();
+                let first = options();
+                let mut conn = fake.connect().await;
+                let counts = async || {
+                    let inbox = folder(&store, account, "INBOX").await;
+                    let state = state(&store, inbox).await;
+                    (state.messages, state.below)
+                };
+                for _ in 0..3 {
+                    account_pass(&mut conn, &store, account, &first).await;
+                    assert_eq!(counts().await, (199, 400), "{case}");
+                }
+                let again = options();
+                for _ in 0..refusals {
+                    account_pass(&mut conn, &store, account, &again).await;
+                    assert_eq!(counts().await, (199, 400), "{case}: refused again");
+                }
+                fake.world().unfetchable.remove(&refused);
+                account_pass(&mut conn, &store, account, &again).await;
+                assert_eq!(counts().await, (200, 400), "{case}");
+                store.close().unwrap();
+            }
+        }
+    });
+}
+
+/// What is left out of a folder is forgotten with its UIDs: after a new UIDVALIDITY they are
+/// other messages'.
+#[test]
+fn a_renumbered_folder_leaves_nothing_out() {
+    runtime().block_on(async {
+        let fake = Fake::start(Flavor::Qresync).await;
+        seed(&fake);
+        let message = ("INBOX".to_owned(), 2);
+        fake.world()
+            .unfetchable
+            .insert(message.clone(), Unfetchable::Alone);
+        let (_dir, store, account) = store();
+        let options = options();
+        let mut conn = fake.connect().await;
+        account_pass(&mut conn, &store, account, &options).await;
+        let inbox = folder(&store, account, "INBOX").await;
+        assert_eq!(options.unreadable.skipped(inbox), [2]);
+        {
+            let mut world = fake.world();
+            world.unfetchable.clear();
+            world.recreate("INBOX");
+            world.append_many("INBOX", 4, |_| 1);
+        }
+        account_pass(&mut conn, &store, account, &options).await;
+        assert!(options.unreadable.skipped(inbox).is_empty());
+        assert_eq!(state(&store, inbox).await.messages, 4);
+        store.close().unwrap();
+    });
+}
+
+/// Load Older Mail gets past a message that can't be fetched, with the folder's passes between.
+#[test]
+fn older_mail_loads_past_a_message_left_out() {
+    runtime().block_on(async {
+        for flavor in Flavor::ALL {
+            for refused in [true, false] {
+                let case = format!("{flavor:?} refused {refused}");
+                let fake = Fake::start(flavor).await;
+                {
+                    let mut world = fake.world();
+                    world.create("INBOX", &[]);
+                    world.create("Sendt", &["\\Sent"]);
+                    world.append_many("INBOX", 400, |_| 200);
+                    world.append_many("INBOX", 200, |_| 10);
+                    let message = ("INBOX".to_owned(), 250);
+                    if refused {
+                        world.unfetchable.insert(message, Unfetchable::Alone);
+                    } else {
+                        world.garbled.insert(message, Garble::Flags);
+                    }
+                }
+                let (_dir, store, account) = store();
+                let mut options = options();
+                options.older = 200;
+                let locks = FolderLocks::default();
+                let mut conn = fake.connect().await;
+                account_pass(&mut conn, &store, account, &options).await;
+                let inbox = folder(&store, account, "INBOX").await;
+                for _ in 0..8 {
+                    if load_older(&mut conn, &store, inbox, &options, &locks)
+                        .await
+                        .is_err()
+                    {
+                        conn = fake.connect().await;
+                    }
+                    // A server without CONDSTORE has its flags scanned, which meets the garbled
+                    // ones too.
+                    if sync_account(&mut conn, &store, account, &options, &locks, |_, _| {})
+                        .await
+                        .is_err()
+                    {
+                        conn = fake.connect().await;
+                    }
+                }
+                let state = state(&store, inbox).await;
+                assert_eq!((state.messages, state.below), (599, 0), "{case}");
                 store.close().unwrap();
             }
         }

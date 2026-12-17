@@ -6,7 +6,7 @@
 //! keeps only its newest mail, the server's counts below its floor from that STATUS (ML-043).
 
 use super::folder::sync_folder;
-use super::{FolderLocks, SyncOptions, SyncReport};
+use super::{FolderLocks, SyncOptions, SyncReport, load_state};
 use crate::imap::connection::Connection;
 use crate::imap::error::{ImapError, SyncError};
 use crate::imap::first_sync::Progress;
@@ -56,9 +56,10 @@ pub async fn sync_account(
         };
         let mut passed = false;
         if wanted(id, folder, state, options) {
-            if folder.status.is_some_and(|status| {
-                unchanged(state, &status, options.unreadable.skipped(id).len())
-            }) {
+            if folder
+                .status
+                .is_some_and(|status| unchanged(state, &status, options))
+            {
                 report.stats.status_skips += 1;
                 options.failing.passed(id);
             } else if !options.failing.due(id) {
@@ -84,11 +85,22 @@ pub async fn sync_account(
         }
         // Whether or not it synced, a windowed folder's counts follow the server's.
         let windowed = state.state == SyncState::Ready && !state.complete();
-        if let Some(status) = folder.status.and_then(|status| status.server())
+        if let Some(mut status) = folder.status.and_then(|status| status.server())
             && (passed || windowed)
-            && store.count_below(id, status).recv().await?.value
         {
-            report.stats.below_counts += 1;
+            let left_out = options
+                .unreadable
+                .left_out(id, state.floor.unwrap_or(1).max(1));
+            status.counts.total = status.counts.total.saturating_sub(left_out);
+            // More messages than the store knows of, in a folder that syncs, are for its pass to
+            // find: counted as older mail they would never be asked for.
+            let more = syncs(folder, state) && {
+                let now = load_state(store, id).await?;
+                status.counts.total > now.messages.saturating_add(now.below)
+            };
+            if !more && store.count_below(id, status).recv().await?.value {
+                report.stats.below_counts += 1;
+            }
         }
     }
     tracing::debug!(
@@ -104,8 +116,8 @@ pub async fn sync_account(
     Ok(report)
 }
 
-/// The policy syncs the folder here, not on another connection (unless STATUS is the backstop).
-fn wanted(id: FolderId, folder: &ListedFolder, state: &FolderSync, options: &SyncOptions) -> bool {
+/// The policy syncs the folder, on this connection or another.
+fn syncs(folder: &ListedFolder, state: &FolderSync) -> bool {
     let facts = Facts {
         role: folder.role,
         attributes: &folder.attributes,
@@ -113,16 +125,21 @@ fn wanted(id: FolderId, folder: &ListedFolder, state: &FolderSync, options: &Syn
         synced_before: state.uidvalidity.is_some(),
     };
     plan(facts) == Plan::Sync
+}
+
+/// The policy syncs the folder here, not on another connection (unless STATUS is the backstop).
+fn wanted(id: FolderId, folder: &ListedFolder, state: &FolderSync, options: &SyncOptions) -> bool {
+    syncs(folder, state)
         && options
             .elsewhere
             .filter(|elsewhere| elsewhere.folder == id)
             .is_none_or(|elsewhere| elsewhere.backstop && folder.status.is_some())
 }
 
-/// STATUS shows nothing the store doesn't hold, besides the `skipped` messages left out as
-/// unreadable. Without HIGHESTMODSEQ a flag change can't show, so such a folder always gets its
+/// STATUS shows nothing the store doesn't hold, besides the messages left out ([`super::Unreadable`]). Without HIGHESTMODSEQ a flag change can't show, so such a folder always gets its
 /// pass.
-fn unchanged(state: &FolderSync, status: &FolderStatus, skipped: usize) -> bool {
+fn unchanged(state: &FolderSync, status: &FolderStatus, options: &SyncOptions) -> bool {
+    let floor = state.floor.unwrap_or(1).max(1);
     state.state == SyncState::Ready
         && !state.unsubscribe_backfill
         && status.uidvalidity.is_some()
@@ -134,6 +151,6 @@ fn unchanged(state: &FolderSync, status: &FolderStatus, skipped: usize) -> bool 
                 state
                     .messages
                     .saturating_add(state.below)
-                    .saturating_add(super::count(skipped)),
+                    .saturating_add(options.unreadable.left_out(state.folder, floor)),
             )
 }

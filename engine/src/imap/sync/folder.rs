@@ -39,8 +39,11 @@ pub async fn sync_folder(
     match &passed {
         Ok(()) => options.failing.passed(folder),
         Err(SyncError::Imap(error)) => {
-            let refused = not_ours(error) || never_opened(error, &before.0);
-            if !refused && reached(store, folder, options).await? == before {
+            if not_ours(error) {
+                options.failing.passed(folder);
+            } else if !never_opened(error, &before.0)
+                && reached(store, folder, options).await? == before
+            {
                 options.failing.failed(folder, error.is_connection());
             }
         }
@@ -113,6 +116,7 @@ pub(super) async fn pass(
         .is_some_and(|known| known != view.uidvalidity)
     {
         let removed = store.reset_folder(folder, view.uidvalidity).recv().await?;
+        options.unreadable.forget(folder);
         report.stats.resets += 1;
         report.orphaned_blobs.extend(removed.orphaned_blobs);
         state = load_state(store, folder).await?;
@@ -245,9 +249,9 @@ async fn incremental(
     let known_next = state.uidnext;
     let floor = state.floor.unwrap_or(1).max(1);
     let modseq = view.highestmodseq.filter(|_| conn.condstore());
-    let skipped = count(view.unreadable.skipped(folder).len());
+    let left_out = view.unreadable.left_out(folder, floor);
     if view.uidnext == Some(known_next)
-        && view.exists == state.messages.saturating_add(state.below + skipped)
+        && view.exists == state.messages.saturating_add(state.below + left_out)
         && modseq == Some(state.highestmodseq)
     {
         report.stats.fast_path += 1;
@@ -331,8 +335,8 @@ async fn count_check(
 ) -> Result<(), SyncError> {
     for _ in 0..3 {
         let state = load_state(store, folder).await?;
-        let skipped = count(view.unreadable.skipped(folder).len());
-        let expected = state.messages.saturating_add(below + skipped);
+        let left_out = view.unreadable.left_out(folder, floor);
+        let expected = state.messages.saturating_add(below + left_out);
         if expected == view.exists {
             return Ok(());
         }
@@ -340,7 +344,7 @@ async fn count_check(
         if expected < view.exists {
             fetch_new(conn, store, folder, state.uidnext, view, arrivals, report).await?;
             let state = load_state(store, folder).await?;
-            if state.messages.saturating_add(below + skipped) == view.exists {
+            if state.messages.saturating_add(below + left_out) == view.exists {
                 return Ok(());
             }
         }
@@ -442,7 +446,7 @@ async fn uid_diff(
     let local: HashSet<u32> = stored(store, folder).await?.into_keys().collect();
     let on_server: HashSet<u32> = server.iter().copied().collect();
     view.unreadable
-        .retain(folder, |uid| on_server.contains(&uid));
+        .retain(folder, |uid| uid < floor || on_server.contains(&uid));
     let missing: Vec<u32> = server
         .iter()
         .copied()

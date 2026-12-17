@@ -438,7 +438,7 @@ where
     let mut refused = 0;
     for error in failures {
         match error {
-            ImapError::No(_) => refused += 1,
+            ImapError::No(_) | ImapError::Bad(_) => refused += 1,
             other => return Err(other),
         }
     }

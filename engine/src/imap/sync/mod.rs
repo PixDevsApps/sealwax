@@ -281,6 +281,21 @@ impl Unreadable {
         })
     }
 
+    /// How many messages at or above `floor` are left out of `folder` now: the server counts them
+    /// and the store doesn't. Those below it are among the messages the window leaves there.
+    pub(crate) fn left_out(&self, folder: FolderId, floor: u32) -> u32 {
+        let skipped = self.skipped(folder);
+        count(skipped.len() - skipped.partition_point(|&uid| uid < floor))
+    }
+
+    /// Forgets `folder`: its UIDs mean other messages now.
+    pub(crate) fn forget(&self, folder: FolderId) {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&folder);
+    }
+
     /// How careful `folder` is and how much of it is left out: a pass that fails but changes
     /// this got further than the one before.
     pub(crate) fn step(&self, folder: FolderId) -> (Careful, usize) {
