@@ -623,6 +623,7 @@ triage-refused-empty-trash = { $count ->
 ## The application: toasts and headings (application.rs)
 
 app-reconnecting = Kobler til igjen…
+app-trying-again = Prøver igjen…
 app-search-heading = Søk
 app-selection-not-loaded = Noen av de valgte meldingene ble ikke lastet i tide; ingenting er endret
 app-selection-changed = Utvalget ble endret. Ingenting ble gjort.
@@ -701,6 +702,8 @@ banner-sending-off-title = Sending er slått av for { $name }
 banner-sending-off-body = Microsoft 365 har slått av SMTP AUTH, som e-postprogrammer sender med, for denne postboksen eller organisasjonen, så meldingene dine venter i utboksen. Be administratoren i organisasjonen din om å slå det på for postboksen din; Sealwax prøver igjen av seg selv.
 banner-quota-title = Postboksen til { $name } er full
 banner-quota-body = Tjeneren har ikke plass til mer e-post: nye meldinger kan sprette tilbake, og endringer kan ikke lagres. Slett e-post du ikke trenger, eller be leverandøren din om mer plass.
+banner-partial-title = Noen mapper i { $name } er ikke oppdatert
+banner-partial-body = Sealwax kunne ikke synkronisere dem. De andre mappene virker fortsatt, og Sealwax prøver igjen av seg selv.
 banner-uncertain-title = En melding kan ha blitt sendt
 banner-sent-copy-title = En sendt melding er ikke i Sendt-mappen
 banner-offline-title = Du er frakoblet
@@ -714,6 +717,7 @@ banner-waiting = { $count } venter
 banner-dismiss = Avvis
 banner-details = Detaljer
 banner-retry = Prøv igjen
+banner-try-again = Prøv igjen
 banner-sign-in = Logg inn
 banner-type-password = Skriv passordet på nytt
 banner-choose = Velg…
@@ -742,6 +746,7 @@ sidebar-status-bad-certificate = ugyldig sertifikat
 sidebar-status-add-again = må legges til på nytt
 sidebar-status-sending-off = sending av
 sidebar-status-quota-full = postboks full
+sidebar-status-partial = delvis synkronisert
 # While Load Older Mail… runs (issue #59): { $percent } is how far it has come, 0 to 100.
 sidebar-status-loading-older = eldre e-post { $percent } %
 sidebar-summary-sign-in = pålogging kreves

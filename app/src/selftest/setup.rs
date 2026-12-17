@@ -18,7 +18,7 @@
 //! | `engine-reply edited ok [file]\|settings-file\|missing` | `AccountEdited`; `ok file` first writes the label and colour of the last `EditAccount` to the scratch `accounts.toml` through the engine's writer, waits for the app to read them, and names the store's account by its title as the engine's reconcile would |
 //! | `engine-reply removed ok\|keyring\|settings-file\|store\|missing` | `AccountRemoved`; `ok` first removes the account from the app's store |
 //! | `engine-reply sync-failed ADDRESS FAILURE`, `engine-reply sync-finished ADDRESS` | `AccountStatus` for the store's account with ADDRESS: the failure's state, or `Synced` |
-//! | `engine-reply status ADDRESS STATE` | `AccountStatus` for that account: `syncing`, `synced`, `offline`, `needs-sign-in`, `certificate`, `quota` (ML-048), `sending-off` (SMTP AUTH turned off), `add-again` (a server that isn't Microsoft's) |
+//! | `engine-reply status ADDRESS STATE` | `AccountStatus` for that account: `syncing`, `synced`, `offline`, `needs-sign-in`, `certificate`, `quota`, `partial` (ML-048), `sending-off` (SMTP AUTH turned off), `add-again` (a server that isn't Microsoft's) |
 //! | `engine-reply keyring-unavailable` | `KeyringUnavailable` |
 //! | `engine-reply ops-refused ADDRESS flags\|move\|expunge\|folder-read N` | `OpsRefused` for that account: the server refused N messages' change for good (ML-051) |
 //! | `engine-reply password-updated ok`, `engine-reply password-updated [imap\|pop3\|smtp] FAILURE` | `PasswordUpdated` for the last command (IMAP when no protocol is named) |
@@ -39,14 +39,14 @@
 //! | `assert-setup open\|step\|sources\|focus VALUE` | The assistant's state |
 //! | `assert-setup client-id set\|none` | Whether a Microsoft client ID is in use (`config.toml`; self-tests have no built-in one) |
 //! | `assert-setup sign-in-needed KEY,…\|none` | The accounts the window's banner asks to sign in again, in order |
-//! | `assert-setup banner-queue ENTRY,…\|none` | Everything the banner has, in order: `keyring`, `certificate:KEY`, `sign-in:KEY`, `password:KEY`, `quota:KEY`, `rules:KEY`, `offline`, `unreachable` |
+//! | `assert-setup banner-queue ENTRY,…\|none` | Everything the banner has, in order: `keyring`, `certificate:KEY`, `sign-in:KEY`, `password:KEY`, `quota:KEY`, `partial:KEY`, `rules:KEY`, `offline`, `unreachable` |
 //! | `assert-opened last URL\|none`, `assert-opened count N` | The last link handed to the browser opener, and how many were |
 //! | `assert-toast TEXT` | The toast on screen says TEXT (`setup-dismiss-toasts` clears earlier ones) |
 //! | `assert-clipboard TEXT` | The text Sealwax last put on the clipboard is TEXT |
 //! | `assert-help-opened last URL\|none`, `assert-help-opened count N` | The last link User Guide, Contact Support… or About handed to the browser (ADR-028), and how many |
 //! | `assert-text-contains NAME TEXT` | A label's, a button's or an alert dialog's text (its heading and body) contains TEXT |
 //! | `assert-field NAME TEXT` | A text field's text or a choice's item (never the password's) |
-//! | `assert-account-status ADDRESS synced\|syncing\|offline\|needs-sign-in\|certificate\|quota\|sending-off\|add-again` | The sidebar's state of the account with ADDRESS |
+//! | `assert-account-status ADDRESS synced\|syncing\|offline\|needs-sign-in\|certificate\|quota\|partial\|sending-off\|add-again` | The sidebar's state of the account with ADDRESS |
 //! | `assert-account-folders ADDRESS TITLE,…` | The folders the sidebar shows for the account with ADDRESS, role folders first, by the titles it shows (M8) |
 
 use super::{Harness, StepResult, WAIT_TIMEOUT, equal, number, with_timeout};
@@ -404,11 +404,12 @@ pub(super) fn check(harness: &Harness, assertion: &str, args: &[String]) -> Step
                 "needs-sign-in" => "needs sign-in",
                 "certificate" => "bad certificate",
                 "quota" => "mailbox full",
+                "partial" => "partly synced",
                 "sending-off" => "sending off",
                 "add-again" => "needs adding again",
                 other => {
                     return Err(format!(
-                        "use synced, syncing, offline, needs-sign-in, certificate, quota, \
+                        "use synced, syncing, offline, needs-sign-in, certificate, quota, partial, \
                          sending-off or add-again, not {other}"
                     ));
                 }
@@ -584,7 +585,7 @@ pub(super) fn check(harness: &Harness, assertion: &str, args: &[String]) -> Step
 
 /// A banner entry as `assert-setup banner-queue` names it: `keyring`, `certificate:KEY`,
 /// `sign-in:KEY` (Microsoft), `password:KEY`, `add-again:KEY` (a server that isn't Microsoft's),
-/// `sending:KEY` (SMTP AUTH turned off), `quota:KEY`,
+/// `sending:KEY` (SMTP AUTH turned off), `quota:KEY`, `partial:KEY` (folders that fail),
 /// `uncertain` (a send that may have gone out, M6), `sent-copy` (a sent message whose copy isn't
 /// in the Sent folder), `offline` (no network) or `unreachable` (no
 /// server answers).
@@ -597,6 +598,7 @@ fn waiting_name(waiting: &Waiting) -> String {
         Attention::AddAgain { .. } => "add-again",
         Attention::SendingOff { .. } => "sending",
         Attention::QuotaFull { .. } => "quota",
+        Attention::Partial { .. } => "partial",
         Attention::UncertainSend { .. } => "uncertain",
         Attention::SentCopy { .. } => "sent-copy",
         Attention::RulesFailed { .. } => "rules",
@@ -1331,7 +1333,7 @@ fn sync_event(harness: &Harness, args: &[String]) -> Result<Option<Event>, Strin
 }
 
 /// A `SyncStatus` by name: `syncing`, `synced`, `offline`, `needs-sign-in`, `certificate`,
-/// `quota`, `sending-off`, `add-again`.
+/// `quota`, `partial`, `sending-off`, `add-again`.
 fn sync_status(name: &str) -> Result<SyncStatus, String> {
     Ok(match name {
         "syncing" => SyncStatus::Syncing,
@@ -1340,11 +1342,12 @@ fn sync_status(name: &str) -> Result<SyncStatus, String> {
         "needs-sign-in" => SyncStatus::NeedsSignIn(LoginFailure::WrongPassword),
         "certificate" => SyncStatus::CertificateChanged,
         "quota" => SyncStatus::QuotaFull,
+        "partial" => SyncStatus::Partial,
         "sending-off" => SyncStatus::NeedsSignIn(LoginFailure::SmtpAuthDisabled),
         "add-again" => SyncStatus::NeedsSignIn(LoginFailure::ServerNotMicrosoft),
         other => {
             return Err(format!(
-                "use syncing, synced, offline, needs-sign-in, certificate, quota, sending-off \
+                "use syncing, synced, offline, needs-sign-in, certificate, quota, partial, sending-off \
                  or add-again, not {other}"
             ));
         }

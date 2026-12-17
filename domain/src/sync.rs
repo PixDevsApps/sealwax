@@ -225,6 +225,8 @@ pub enum SyncStatus {
     Syncing,
     /// The last pass finished: the account matches the server and waits for changes.
     Synced,
+    /// The account is connected, but a folder of it keeps failing to sync; the others go on.
+    Partial,
     /// The server can't be reached; the engine tries again by itself.
     Offline(LoginFailure),
     /// The server refused the account's password or token: the user types a password again or
@@ -263,7 +265,10 @@ impl SyncStatus {
         match self {
             SyncStatus::Offline(failure) | SyncStatus::NeedsSignIn(failure) => Some(failure),
             SyncStatus::CertificateChanged => Some(LoginFailure::Certificate),
-            SyncStatus::Syncing | SyncStatus::Synced | SyncStatus::QuotaFull => None,
+            SyncStatus::Syncing
+            | SyncStatus::Synced
+            | SyncStatus::Partial
+            | SyncStatus::QuotaFull => None,
         }
     }
 }
@@ -404,5 +409,6 @@ mod tests {
             Some(LoginFailure::Certificate)
         );
         assert_eq!(SyncStatus::QuotaFull.failure(), None);
+        assert_eq!(SyncStatus::Partial.failure(), None);
     }
 }

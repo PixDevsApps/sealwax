@@ -105,6 +105,8 @@ pub enum AccountStatus {
     SendingOff,
     /// The server says the mailbox is full; reading still syncs (ML-048).
     QuotaFull,
+    /// A folder of it keeps failing to sync; everything else works.
+    Partial,
 }
 
 impl AccountStatus {
@@ -118,12 +120,13 @@ impl AccountStatus {
             Self::AddAgain => tr!("sidebar-status-add-again"),
             Self::SendingOff => tr!("sidebar-status-sending-off"),
             Self::QuotaFull => tr!("sidebar-status-quota-full"),
+            Self::Partial => tr!("sidebar-status-partial"),
         }
     }
 
     /// The status dot's colour (`style.css`): accent when synced, plain while syncing, warning
-    /// while Sealwax keeps trying or still syncs (offline, sending off, mailbox full), error when
-    /// it stopped until the user acts (sign-in, certificate, adding again).
+    /// while Sealwax keeps trying or still syncs (offline, sending off, mailbox full, partly
+    /// synced), error when it stopped until the user acts (sign-in, certificate, adding again).
     fn class(self) -> Option<&'static str> {
         match self {
             Self::Synced => Some("sw-synced"),
@@ -134,6 +137,7 @@ impl AccountStatus {
             Self::AddAgain => Some("sw-add-again"),
             Self::SendingOff => Some("sw-sending"),
             Self::QuotaFull => Some("sw-quota"),
+            Self::Partial => Some("sw-partial"),
         }
     }
 
@@ -375,6 +379,8 @@ impl SidebarModel {
             tr!("sidebar-status-sending-off")
         } else if has(AccountStatus::QuotaFull) {
             tr!("sidebar-status-quota-full")
+        } else if has(AccountStatus::Partial) {
+            tr!("sidebar-status-partial")
         } else if has(AccountStatus::Offline) {
             tr!("sidebar-status-offline")
         } else if has(AccountStatus::Syncing) {
@@ -2471,6 +2477,8 @@ mod tests {
         model.accounts[0].status = AccountStatus::Offline;
         model.accounts[1].status = AccountStatus::QuotaFull;
         assert_eq!(model.summary(), "2 accounts · mailbox full");
+        model.accounts[1].status = AccountStatus::Partial;
+        assert_eq!(model.summary(), "2 accounts · partly synced");
         model.accounts.truncate(1);
         model.accounts[0].status = AccountStatus::Synced;
         assert_eq!(model.summary(), "1 account · synced");
@@ -2511,6 +2519,12 @@ mod tests {
                 AccountStatus::QuotaFull,
                 "mailbox full",
                 Some("sw-quota"),
+                true,
+            ),
+            (
+                AccountStatus::Partial,
+                "partly synced",
+                Some("sw-partial"),
                 true,
             ),
         ];

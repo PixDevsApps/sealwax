@@ -6,7 +6,8 @@
 //! changed, each that needs a sign-in, each that must be added again (a Microsoft account with
 //! a server that isn't Microsoft's), each whose sending is turned off (issue #21), each send
 //! that may have gone out (M6, oldest first, a proposal for the M6 gate), each account whose
-//! mailbox is full (in the sidebar's order), then offline. Offline is one entry: when the desktop has no network, or when every account's
+//! mailbox is full (in the sidebar's order), each with folders that keep failing to sync, then
+//! offline. Offline is one entry: when the desktop has no network, or when every account's
 //! server is out of reach; a single unreachable account shows only in the sidebar.
 
 use crate::setup::Again;
@@ -57,6 +58,7 @@ pub(crate) fn queue(
         AccountStatus::AddAgain,
         AccountStatus::SendingOff,
         AccountStatus::QuotaFull,
+        AccountStatus::Partial,
     ];
     for kind in kinds {
         if kind == AccountStatus::QuotaFull {
@@ -78,6 +80,7 @@ pub(crate) fn queue(
                 },
                 AccountStatus::AddAgain => Attention::AddAgain { name },
                 AccountStatus::SendingOff => Attention::SendingOff { name },
+                AccountStatus::Partial => Attention::Partial { name },
                 _ => Attention::QuotaFull { name },
             };
             waiting.push(Waiting {
@@ -212,6 +215,7 @@ mod tests {
                     Attention::AddAgain { .. } => "add-again",
                     Attention::SendingOff { .. } => "sending",
                     Attention::QuotaFull { .. } => "quota",
+                    Attention::Partial { .. } => "partial",
                     Attention::UncertainSend { .. } => "uncertain",
                     Attention::SentCopy { .. } => "sent-copy",
                     Attention::RulesFailed { .. } => "rules",
@@ -314,6 +318,38 @@ mod tests {
                 host: "imap.per.example.test".to_owned(),
             }
         );
+    }
+
+    #[test]
+    fn folders_that_fail_come_after_a_full_mailbox_and_are_not_offline() {
+        let listed = [
+            settings("anne", AuthMethod::Password),
+            settings("ola", AuthMethod::Password),
+            settings("per", AuthMethod::Password),
+        ];
+        let shown_for = |states: [AccountStatus; 3]| {
+            let accounts: Vec<Account<'_>> = listed
+                .iter()
+                .zip(states)
+                .map(|(settings, status)| Account {
+                    name: &settings.name,
+                    status,
+                    settings,
+                })
+                .collect();
+            shown(&queue(&accounts, false, true, 0, Vec::new()))
+        };
+        use AccountStatus::{Offline, Partial, QuotaFull, Synced};
+        assert_eq!(
+            shown_for([Partial, QuotaFull, Partial]),
+            ["quota:ola", "partial:anne", "partial:per"]
+        );
+        assert_eq!(
+            shown_for([Offline, Partial, Offline]),
+            ["partial:ola"],
+            "a server still answers"
+        );
+        assert!(shown_for([Synced, Offline, Synced]).is_empty());
     }
 
     #[test]

@@ -169,6 +169,15 @@ assert-response delete-folder delete disabled
 setup-respond delete-folder delete
 engine-expect none but load-older,folder-opened
 
+# Partly synced (a folder the server can't serve) is still connected: folders can change.
+engine-reply status work@example.test partial
+wait-until assert-account-status work@example.test partial
+action win.delete-folder
+wait-until assert-dialog "Delete “Reiser & ferie” and everything in it?"
+assert-response delete-folder delete enabled
+setup-respond delete-folder cancel
+engine-expect none but load-older,folder-opened
+
 # The engine's own refusals: offline after all, and a lost connection.
 engine-reply status work@example.test synced
 wait-until assert-account-status work@example.test synced

@@ -498,6 +498,7 @@ triage-refused-empty-trash = { $count ->
 
 # 点击横幅上的“重试”后显示的通知。
 app-reconnecting = 正在重新连接…
+app-trying-again = 正在重试…
 # 显示搜索结果时邮件列表上方的标题。
 app-search-heading = 搜索
 # 无法获取操作所需的邮件时显示的通知。
@@ -591,6 +592,8 @@ banner-sending-off-title = { $name } 无法发送邮件
 banner-sending-off-body = Microsoft 365 已为此邮箱或所属组织关闭 SMTP AUTH，邮件会留在发件箱。请联系组织管理员为你的邮箱启用 SMTP AUTH。Sealwax 会自动重试。
 banner-quota-title = { $name } 的邮箱已满
 banner-quota-body = 服务器已无剩余空间，新邮件可能被退回，更改也无法保存。请删除不需要的邮件，或联系服务提供商扩容。
+banner-partial-title = { $name } 中的部分文件夹未更新
+banner-partial-body = Sealwax 无法同步这些文件夹。其他文件夹仍可正常使用，Sealwax 会自动重试。
 banner-uncertain-title = 有一封邮件可能已经发出
 banner-sent-copy-title = 有一封已发送的邮件不在“已发送”文件夹中
 banner-offline-title = 当前处于离线状态
@@ -606,6 +609,7 @@ banner-waiting = { $count } 项待同步
 banner-dismiss = 关闭
 banner-details = 详情
 banner-retry = 重试
+banner-try-again = 重试
 banner-sign-in = 登录
 banner-type-password = 重新输入密码
 banner-choose = 选择…
@@ -628,6 +632,7 @@ sidebar-status-bad-certificate = 证书异常
 sidebar-status-add-again = 需要重新添加
 sidebar-status-sending-off = 无法发送
 sidebar-status-quota-full = 邮箱已满
+sidebar-status-partial = 部分已同步
 # 侧栏底部显示在账户数量后的整体状态。
 sidebar-summary-sign-in = 需要登录
 sidebar-summary-add-again = 需要重新添加

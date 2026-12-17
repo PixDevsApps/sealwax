@@ -397,7 +397,8 @@ row.sw-sidebar-heading:active {
    (ML-048). */
 .sw-status-dot.sw-offline,
 .sw-status-dot.sw-sending,
-.sw-status-dot.sw-quota {
+.sw-status-dot.sw-quota,
+.sw-status-dot.sw-partial {
   background: var(--warning-color);
 }
 

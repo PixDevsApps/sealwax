@@ -83,6 +83,7 @@ fn sidebar_status(status: SyncStatus) -> AccountStatus {
     match status {
         SyncStatus::Syncing => AccountStatus::Syncing,
         SyncStatus::Synced => AccountStatus::Synced,
+        SyncStatus::Partial => AccountStatus::Partial,
         SyncStatus::QuotaFull => AccountStatus::QuotaFull,
         // Signing in again doesn't help: only the organization's admin can turn it on.
         SyncStatus::NeedsSignIn(LoginFailure::SmtpAuthDisabled) => AccountStatus::SendingOff,
@@ -138,6 +139,11 @@ mod tests {
         assert_eq!(
             failed(LoginFailure::Certificate),
             Some((account, AccountStatus::CertificateChanged))
+        );
+        assert_eq!(
+            status(SyncStatus::Partial),
+            Some((account, AccountStatus::Partial)),
+            "still connected"
         );
         assert_eq!(
             status(SyncStatus::QuotaFull),

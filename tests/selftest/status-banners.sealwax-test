@@ -89,6 +89,11 @@ assert-account-status ola@example.test quota
 assert-label status-text:account-2 "mailbox full"
 assert-color status:account-2 background warning
 assert-label sidebar-summary "4 accounts · mailbox full"
+engine-reply status ola@example.test partial
+assert-account-status ola@example.test partial
+assert-label status-text:account-2 "partly synced"
+assert-color status:account-2 background warning
+assert-label sidebar-summary "4 accounts · partly synced"
 engine-reply status ola@example.test needs-sign-in
 assert-label status-text:account-2 "needs sign-in"
 assert-color status:account-2 background error
@@ -219,6 +224,29 @@ assert-color banner-strip background warning-soft
 assert-color banner-icon text foreground
 assert-contrast banner-strip 4.5
 screenshot $DIR/../../.local/selftest/status-quota.png
+engine-reply status per@example.test synced
+wait-until assert-shown banner false
+
+# Folders that keep failing: Try Again checks for mail on the connections there are, and the
+# banner stays until the folders sync.
+engine-reply status per@example.test partial
+wait-until assert-shown banner true
+assert-setup banner-queue partial:per
+assert-label banner-title "Some folders in Per Lie aren't up to date"
+assert-label banner-body "Sealwax couldn't sync them. The other folders still work, and Sealwax tries again by itself."
+assert-label banner-primary "Try Again"
+assert-shown banner-secondary false
+assert-color banner-strip background warning-soft
+assert-contrast banner-strip 4.5
+assert-labelled
+screenshot $DIR/../../.local/selftest/status-partial.png
+setup-click banner-primary
+engine-expect check-mail
+assert-toast "Trying again…"
+assert-shown banner true
+engine-reply status ola@example.test partial
+assert-text-contains banner-body " 1 more account has the same problem."
+engine-reply status ola@example.test synced
 engine-reply status per@example.test synced
 wait-until assert-shown banner false
 

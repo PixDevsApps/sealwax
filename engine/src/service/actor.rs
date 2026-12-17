@@ -19,8 +19,8 @@
 //!   or sign-in (which restarts the actor).
 //!
 //! A pass that fails with the connection whole, or a connection lost in mid-pass, changes no
-//! status at first. A folder that keeps failing ([`Failing`]), or account passes that do, show
-//! the account offline, while everything else goes on syncing.
+//! status at first. A folder that keeps failing ([`Failing`]) shows the account partly synced,
+//! while everything else goes on; account passes that keep failing show it offline.
 //!
 //! Passes over one folder never overlap ([`FolderLocks`]). Statuses go out as they change;
 //! progress at most every `progress_every`. New mail goes out as `Event::NewMail` the moment a
@@ -507,12 +507,10 @@ impl Status {
         )
     }
 
-    /// Shows `status`; an account with a folder that keeps failing isn't synced.
+    /// Shows `status`; an account with a folder that keeps failing is only partly synced.
     fn set(&self, status: SyncStatus) {
         let status = match status {
-            SyncStatus::Synced if self.failing.lasting() => {
-                SyncStatus::Offline(LoginFailure::Other)
-            }
+            SyncStatus::Synced if self.failing.lasting() => SyncStatus::Partial,
             status => status,
         };
         let mut shown = self.shown.lock().unwrap_or_else(PoisonError::into_inner);
@@ -525,8 +523,13 @@ impl Status {
         }
     }
 
-    fn current(&self) -> Option<SyncStatus> {
-        *self.shown.lock().unwrap_or_else(PoisonError::into_inner)
+    /// A folder's pass got through: progress may have shown the account syncing, and the folder
+    /// may be the one that kept it from being synced.
+    fn folder_passed(&self, healthy: SyncStatus) {
+        let shown = *self.shown.lock().unwrap_or_else(PoisonError::into_inner);
+        if matches!(shown, Some(SyncStatus::Syncing | SyncStatus::Partial)) {
+            self.set(healthy);
+        }
     }
 
     /// `SyncProgress` at most every `every`, and always the last batch's.
@@ -1237,9 +1240,7 @@ impl Poller {
         match passed {
             Ok(report) => {
                 self.done(report).await;
-                if self.status.current() == Some(SyncStatus::Syncing) {
-                    self.status.set(self.healthy());
-                }
+                self.status.folder_passed(self.healthy());
             }
             Err(SyncError::Imap(imap::ImapError::No(_)) | SyncError::NotSelectable) => {}
             Err(error) => self.pass_failed(&error),
@@ -1713,10 +1714,7 @@ impl Idling<'_> {
                 Ok(Ok(report)) => {
                     let stored = report.stats.stored;
                     discard(self.shared, report.orphaned_blobs).await;
-                    // Progress showed the account syncing; the pass is over.
-                    if self.status.current() == Some(SyncStatus::Syncing) {
-                        self.status.set(SyncStatus::Synced);
-                    }
+                    self.status.folder_passed(SyncStatus::Synced);
                     if stored > 0 {
                         bodies::prefetch(self.shared);
                     }

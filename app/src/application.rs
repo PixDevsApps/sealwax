@@ -534,6 +534,7 @@ impl AppState {
                 });
             }
             (BannerAction::Retry, _) => self.retry(),
+            (BannerAction::CheckMail, _) => self.try_folders_again(),
             (BannerAction::Decide, _) => outbox::decide(self),
             (BannerAction::DecideCopy, _) => outbox::decide_copy(self),
             (BannerAction::OpenRules, _) => crate::rules::open_shown(self),
@@ -576,6 +577,15 @@ impl AppState {
         self.reconnect("retry");
         if let Some(window) = self.window() {
             window.add_toast(crate::window::plain_toast(&tr!("app-reconnecting")));
+        }
+    }
+
+    /// The banner's Try Again for folders that keep failing: what Refresh does, and a word, as
+    /// the banner stays while they fail.
+    fn try_folders_again(&self) {
+        self.check_mail();
+        if let Some(window) = self.window() {
+            window.add_toast(crate::window::plain_toast(&tr!("app-trying-again")));
         }
     }
 

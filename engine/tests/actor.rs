@@ -283,6 +283,18 @@ fn settings(fake: &Fake, name: &str) -> AccountSettings {
     }
 }
 
+/// Trust in two fakes at once, each of which has its own throwaway CA: one file in `dir` with
+/// both.
+fn both(one: &Fake, two: &Fake, dir: &Path) -> Trust {
+    let pem = |fake: &Fake| match &fake.trust {
+        Trust::Roots(path) => std::fs::read_to_string(path).unwrap(),
+        Trust::Platform => unreachable!(),
+    };
+    let path = dir.join("both.pem");
+    std::fs::write(&path, format!("{}{}", pem(one), pem(two))).unwrap();
+    Trust::Roots(path)
+}
+
 fn running(fake: &Fake, sync: SyncConfig) -> Running {
     Running::start(sync, fake.trust.clone())
 }
@@ -377,8 +389,8 @@ fn statuses(run: &Running, account: AccountId) -> Vec<SyncStatus> {
 }
 
 /// One folder the server can't serve, by a refusal or by breaking the connection: the account
-/// starts up, the other folders and INBOX's IDLE go on, and the account shows offline until that
-/// folder syncs again.
+/// starts up, the other folders and INBOX's IDLE go on, and the account shows partly synced until
+/// that folder syncs again.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_folder_that_keeps_failing_shows_and_the_others_sync() {
     for reply in [Some("BAD internal error"), None] {
@@ -401,11 +413,7 @@ async fn a_folder_that_keeps_failing_shows_and_the_others_sync() {
                 .is_some(),
             "{reply:?}: IDLE runs"
         );
-        assert_eq!(
-            run.status(account).await,
-            SyncStatus::Offline(LoginFailure::Other),
-            "{reply:?}"
-        );
+        assert_eq!(run.status(account).await, SyncStatus::Partial, "{reply:?}");
         let sent = run.folder(account, "Sendt").await;
         {
             let mut world = fake.world();
@@ -428,6 +436,68 @@ async fn a_folder_that_keeps_failing_shows_and_the_others_sync() {
             statuses(&run, account)
         );
     }
+}
+
+/// Partly synced is one account's state, and it is neither offline nor hidden by it: the other
+/// account stays synced, a server that can't be reached still shows offline, and opening the
+/// folder once it works again is enough to show the account synced.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn partly_synced_is_told_apart_from_offline_and_ends_with_the_folder() {
+    let failing = fake(Flavor::Qresync).await;
+    let other = fake(Flavor::Qresync).await;
+    let cas = tempfile::tempdir().unwrap();
+    let mut run = Running::start(config(), both(&failing, &other, cas.path()));
+    let refused = (
+        "EXAMINE \"Sendt\"".to_owned(),
+        Some("BAD internal error".to_owned()),
+    );
+    let account = run.add(&failing, 1, "failing").await;
+    let healthy = run.add(&other, 2, "other").await;
+    let sent = run.folder(account, "Sendt").await;
+    {
+        let mut world = failing.world();
+        world.append("Sendt", 0, &[]);
+        world.always.push(refused);
+    }
+    for _ in 0..3 {
+        let lists = failing.world().count("LIST \"\"");
+        run.send(Command::CheckMail);
+        within(WAIT, || async { failing.world().count("LIST \"\"") > lists }).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    assert_eq!(run.status(account).await, SyncStatus::Partial);
+    {
+        let mut world = failing.world();
+        world.login_refusal = "NO [SERVERBUG] Internal error occurred".into();
+        world.refuse_login = true;
+    }
+    run.send(Command::Reconnect);
+    assert_eq!(
+        run.status(account).await,
+        SyncStatus::Offline(LoginFailure::Other)
+    );
+    failing.world().refuse_login = false;
+    assert_eq!(run.status(account).await, SyncStatus::Partial);
+
+    // The IDLE connection may have said so before the account pass ended.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    failing.world().always.clear();
+    let lists = failing.world().count("LIST \"\"");
+    run.send(Command::FolderOpened { folder: sent });
+    assert_eq!(run.status(account).await, SyncStatus::Synced);
+    assert_eq!(run.count(sent).await, 1);
+    assert_eq!(
+        failing.world().count("LIST \"\""),
+        lists,
+        "without waiting for the next account pass"
+    );
+    assert!(
+        statuses(&run, healthy)
+            .iter()
+            .all(|status| matches!(status, SyncStatus::Syncing | SyncStatus::Synced)),
+        "{:?}",
+        statuses(&run, healthy)
+    );
 }
 
 /// Account passes that fail one after another on a connection that works show the account
@@ -1271,15 +1341,8 @@ async fn bodies_download_beside_the_actor_and_the_prefetch_follows_new_mail() {
 async fn two_accounts_sync_at_once_and_the_engine_stops_quickly() {
     let one = fake(Flavor::Qresync).await;
     let two = fake(Flavor::Condstore).await;
-    // Each fake has its own throwaway CA: trust one file holding both.
-    let pem = |fake: &Fake| match &fake.trust {
-        Trust::Roots(path) => std::fs::read_to_string(path).unwrap(),
-        Trust::Platform => unreachable!(),
-    };
     let cas = tempfile::tempdir().unwrap();
-    let both = cas.path().join("both.pem");
-    std::fs::write(&both, format!("{}{}", pem(&one), pem(&two))).unwrap();
-    let mut run = Running::start(config(), Trust::Roots(both));
+    let mut run = Running::start(config(), both(&one, &two, cas.path()));
     for (fake, name, request) in [(&one, "first", 1), (&two, "second", 2)] {
         run.send(Command::AddAccount {
             request,

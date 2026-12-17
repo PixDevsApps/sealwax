@@ -356,6 +356,7 @@ pub fn status_name(status: SyncStatus) -> &'static str {
     match status {
         SyncStatus::Syncing => "syncing",
         SyncStatus::Synced => "synced",
+        SyncStatus::Partial => "partial",
         SyncStatus::Offline(_) => "offline",
         SyncStatus::NeedsSignIn(_) => "needs-sign-in",
         SyncStatus::CertificateChanged => "certificate",

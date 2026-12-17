@@ -748,6 +748,8 @@ triage-refused-empty-trash = { $count ->
 
 # A toast after Retry on the banner.
 app-reconnecting = Connecting again…
+# A toast after Try Again on the banner about folders that couldn't be synced.
+app-trying-again = Trying again…
 # The heading above the message list while a search is shown.
 app-search-heading = Search
 # Toasts when a command's messages couldn't be gathered.
@@ -855,6 +857,9 @@ banner-sending-off-title = Sending is turned off for { $name }
 banner-sending-off-body = Microsoft 365 has SMTP AUTH, which mail apps send with, turned off for this mailbox or its organization, so your messages wait in the outbox. Ask your organization's admin to turn it on for your mailbox; Sealwax tries again by itself.
 banner-quota-title = { $name }'s mailbox is full
 banner-quota-body = The server has no room for more mail: new messages may bounce, and changes can't be saved. Delete mail you don't need, or ask your provider for more space.
+# { $name } is the account's name.
+banner-partial-title = Some folders in { $name } aren't up to date
+banner-partial-body = Sealwax couldn't sync them. The other folders still work, and Sealwax tries again by itself.
 banner-uncertain-title = A message may have been sent
 banner-sent-copy-title = A sent message isn't in your Sent folder
 banner-offline-title = You're offline
@@ -870,6 +875,7 @@ banner-waiting = { $count } waiting
 banner-dismiss = Dismiss
 banner-details = Details
 banner-retry = Retry
+banner-try-again = Try Again
 banner-sign-in = Sign in
 banner-type-password = Type the password again
 banner-choose = Choose…
@@ -902,6 +908,7 @@ sidebar-status-bad-certificate = bad certificate
 sidebar-status-add-again = needs adding again
 sidebar-status-sending-off = sending off
 sidebar-status-quota-full = mailbox full
+sidebar-status-partial = partly synced
 # While Load Older Mail… runs (issue #59): { $percent } is how far it has come, 0 to 100.
 sidebar-status-loading-older = older mail { $percent }%
 # The footer's words for the accounts as a whole, after "2 accounts · " (lower case, short).
