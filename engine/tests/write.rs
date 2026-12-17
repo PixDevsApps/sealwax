@@ -511,6 +511,172 @@ fn without_move_it_copies_flags_deleted_and_expunges_by_uid() {
     });
 }
 
+/// INBOX with three messages, and a server without MOVE that says how it copied with `copyuid`.
+async fn copying(uidplus: bool, copyuid: CopyUid) -> (Fake, Vec<(u32, String)>) {
+    let fake = fake(Flavor::Condstore, false, uidplus).await;
+    fake.world().copyuid = copyuid;
+    fake.world().append("Arkiv", 1, &[]);
+    for _ in 0..3 {
+        fake.world().append("INBOX", 1, &[]);
+    }
+    let messages = listed(&fake, "INBOX");
+    (fake, messages)
+}
+
+#[test]
+fn a_move_by_copy_deletes_nothing_until_everything_is_in_the_target() {
+    runtime().block_on(async {
+        for copyuid in [CopyUid::Tagged, CopyUid::Untagged, CopyUid::Absent] {
+            let (fake, messages) = copying(true, copyuid).await;
+            let all = moving(&messages);
+            let mut conn = fake.connect().await;
+            let mark = write::mark_target(&mut conn, "Arkiv").await.unwrap();
+            fake.world().uncopied.extend([1, 3]);
+            for retry in [false, true, true] {
+                let from = sent(&fake);
+                let error = write::move_messages(
+                    &mut conn,
+                    request(folder(&fake, "INBOX"), "Arkiv", &all, Some(mark), retry),
+                )
+                .await
+                .unwrap_err();
+                assert!(matches!(error, WriteError::Incomplete), "{error:?}");
+                assert_eq!(error.failure(), WriteFailure::Retry);
+                assert!(!error.is_connection());
+                assert_eq!(fake.world().uids("INBOX"), [1, 2, 3], "{copyuid:?}");
+                assert!(
+                    !commands(&fake, from)
+                        .iter()
+                        .any(|c| c.contains("\\Deleted") || c.contains("EXPUNGE")),
+                    "{copyuid:?}"
+                );
+                assert_eq!(fake.world().ids("Arkiv").len(), 2, "{copyuid:?}");
+            }
+
+            // The server copies them after all.
+            fake.world().uncopied.clear();
+            let done = write::move_messages(
+                &mut conn,
+                request(folder(&fake, "INBOX"), "Arkiv", &all, Some(mark), true),
+            )
+            .await
+            .unwrap();
+            exactly_once(SERVERS[1], &fake, &messages, &done);
+            assert_eq!(done.moved.len(), 3, "{copyuid:?}: {done:?}");
+        }
+    });
+}
+
+#[test]
+fn a_move_by_copy_passes_over_messages_that_are_gone() {
+    runtime().block_on(async {
+        for copyuid in [CopyUid::Tagged, CopyUid::Absent] {
+            let (fake, messages) = copying(true, copyuid).await;
+            let mut conn = fake.connect().await;
+            let mark = write::mark_target(&mut conn, "Arkiv").await.unwrap();
+            fake.world().expunge("INBOX", 2);
+            write::move_messages(
+                &mut conn,
+                request(
+                    folder(&fake, "INBOX"),
+                    "Arkiv",
+                    &moving(&messages),
+                    Some(mark),
+                    false,
+                ),
+            )
+            .await
+            .unwrap();
+            assert!(fake.world().uids("INBOX").is_empty(), "{copyuid:?}");
+            assert_eq!(fake.world().ids("Arkiv").len(), 3, "{copyuid:?}");
+        }
+    });
+}
+
+#[test]
+fn a_move_by_copy_counts_messages_without_a_message_id() {
+    runtime().block_on(async {
+        let (fake, messages) = copying(true, CopyUid::Absent).await;
+        let mut all = moving(&messages);
+        for message in &mut all {
+            message.message_id = None;
+        }
+        let mut conn = fake.connect().await;
+        let mark = write::mark_target(&mut conn, "Arkiv").await.unwrap();
+        let wanted = |retry| request(folder(&fake, "INBOX"), "Arkiv", &all, Some(mark), retry);
+        fake.world().uncopied.insert(2);
+        let error = write::move_messages(&mut conn, wanted(false))
+            .await
+            .unwrap_err();
+        assert!(matches!(error, WriteError::Incomplete), "{error:?}");
+        assert_eq!(fake.world().uids("INBOX"), [1, 2, 3]);
+        let error = write::move_messages(&mut conn, wanted(true))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(error, WriteError::Incomplete),
+            "what the first attempt copied doesn't count for the second: {error:?}"
+        );
+        fake.world().uncopied.clear();
+        write::move_messages(&mut conn, wanted(true)).await.unwrap();
+        assert!(fake.world().uids("INBOX").is_empty());
+    });
+}
+
+#[test]
+fn without_uidplus_a_partial_copy_keeps_the_source_flagged() {
+    runtime().block_on(async {
+        let (fake, messages) = copying(false, CopyUid::Absent).await;
+        let mut conn = fake.connect().await;
+        let mark = write::mark_target(&mut conn, "Arkiv").await.unwrap();
+        fake.world().uncopied.insert(2);
+        let done = write::move_messages(
+            &mut conn,
+            request(
+                folder(&fake, "INBOX"),
+                "Arkiv",
+                &moving(&messages),
+                Some(mark),
+                false,
+            ),
+        )
+        .await
+        .unwrap();
+        assert_eq!(done.left_deleted, [1, 2, 3]);
+        assert_eq!(fake.world().uids("INBOX"), [1, 2, 3]);
+    });
+}
+
+#[test]
+fn a_copy_that_leaves_messages_out_is_tried_again() {
+    runtime().block_on(async {
+        let (fake, messages) = copying(true, CopyUid::Tagged).await;
+        let all = moving(&messages);
+        let mut conn = fake.connect().await;
+        let mark = write::mark_target(&mut conn, "Arkiv").await.unwrap();
+        let copy = |retry| Copy {
+            from: folder(&fake, "INBOX"),
+            to: "Arkiv",
+            messages: &all,
+            mark: Some(mark),
+            retry,
+        };
+        fake.world().uncopied.insert(2);
+        let error = write::copy_messages(&mut conn, copy(false))
+            .await
+            .unwrap_err();
+        assert!(matches!(error, WriteError::Incomplete), "{error:?}");
+        fake.world().uncopied.clear();
+        write::copy_messages(&mut conn, copy(true)).await.unwrap();
+        let ids = fake.world().ids("Arkiv");
+        assert_eq!(
+            sorted(ids[1..].to_vec()),
+            sorted(messages.iter().map(|m| m.1.clone()).collect()),
+            "each once"
+        );
+    });
+}
+
 #[test]
 fn the_quirk_switch_takes_the_copy_path_on_a_server_with_move() {
     runtime().block_on(async {

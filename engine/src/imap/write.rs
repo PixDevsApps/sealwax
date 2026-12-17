@@ -177,6 +177,10 @@ pub enum WriteError {
     /// The folder opened `[READ-ONLY]`.
     #[error("the folder is read-only")]
     ReadOnly,
+    /// The server said it copied the messages, and some that are still in the source aren't in
+    /// the target. Nothing was deleted.
+    #[error("the server copied only part of the messages")]
+    Incomplete,
     /// The folder's UIDVALIDITY isn't the op's: its UIDs name other messages now.
     #[error("the folder's UIDVALIDITY changed")]
     UidValidity { current: u32 },
@@ -209,6 +213,7 @@ impl WriteError {
         match self {
             WriteError::ReadOnly => WriteFailure::Refuse,
             WriteError::UidValidity { current } => WriteFailure::Retarget(*current),
+            WriteError::Incomplete => WriteFailure::Retry,
             WriteError::Imap(ImapError::No(text)) => {
                 match text.code().map(str::to_ascii_uppercase).as_deref() {
                     Some("OVERQUOTA") => WriteFailure::QuotaFull,
@@ -465,7 +470,7 @@ fn record(done: &mut Done, copied: &mut Vec<(u32, u32)>, batch: &[u32], copies: 
 
 /// `UID MOVE` (`moves`) or `UID COPY` of `uids` to `to`, batch by batch, keeping COPYUID from an
 /// untagged OK or the tagged one (both occur) in `copied`. A MOVE that expunged nothing found
-/// nothing.
+/// nothing. Replies with the UIDs of the batches no COPYUID came for.
 async fn transfer(
     conn: &mut Connection,
     moves: bool,
@@ -473,7 +478,8 @@ async fn transfer(
     to: &str,
     done: &mut Done,
     copied: &mut Vec<(u32, u32)>,
-) -> Result<(), ImapError> {
+) -> Result<Vec<u32>, ImapError> {
+    let mut unnamed = Vec::new();
     let verb = if moves { "MOVE" } else { "COPY" };
     let to = quote(to)?;
     for batch in batches(uids) {
@@ -503,11 +509,68 @@ async fn transfer(
         }
         if !copies.is_empty() {
             record(done, copied, &batch.uids, copies);
-        } else if moves && expunged == 0 {
-            done.gone.extend_from_slice(&batch.uids);
+        } else {
+            unnamed.extend_from_slice(&batch.uids);
+            if moves && expunged == 0 {
+                done.gone.extend_from_slice(&batch.uids);
+            }
         }
     }
-    Ok(())
+    Ok(unnamed)
+}
+
+/// What the target held from `mark` up before a COPY.
+#[derive(Clone, Copy)]
+struct Before {
+    mark: Option<Mark>,
+    messages: usize,
+}
+
+/// Before the source's copies are expunged: [`WriteError::Incomplete`] when a message a COPY
+/// took is still in the source and the target doesn't show it. `done.gone` holds the UIDs a
+/// COPYUID left out: right for messages that are gone. `unnamed` had no COPYUID: the target must
+/// have grown by as many as are still there, or hold their Message-IDs (a server may keep one
+/// message for several folders). The source stays selected.
+async fn all_copied(
+    conn: &mut Connection,
+    request: &Move<'_>,
+    left_out: &[u32],
+    unnamed: &[u32],
+    before: Option<Before>,
+) -> Result<(), WriteError> {
+    if !left_out.is_empty() && !present(conn, left_out).await?.is_empty() {
+        return Err(WriteError::Incomplete);
+    }
+    // Without UIDPLUS nothing is expunged: the source keeps its copies, flagged.
+    let Some(before) = before.filter(|_| !unnamed.is_empty() && conn.caps().has("UIDPLUS")) else {
+        return Ok(());
+    };
+    let still = present(conn, unnamed).await?;
+    if still.is_empty() {
+        return Ok(());
+    }
+    let look = window(conn, request.to, before.mark).await?;
+    let mut copied = look.messages >= before.messages + still.len();
+    if !copied {
+        let whole = window(conn, request.to, None).await?;
+        let there: HashSet<&str> = whole.entries.iter().map(|(_, id)| id.as_str()).collect();
+        copied = request
+            .messages
+            .iter()
+            .filter(|message| still.contains(&message.uid))
+            .all(|message| {
+                message
+                    .message_id
+                    .and_then(message::normalize_id)
+                    .is_some_and(|id| there.contains(id.as_str()))
+            });
+    }
+    open(conn, request.from).await?;
+    if copied {
+        Ok(())
+    } else {
+        Err(WriteError::Incomplete)
+    }
 }
 
 /// The UIDs of `uids` still in the selected folder.
@@ -525,6 +588,8 @@ async fn present(conn: &mut Connection, uids: &[u32]) -> Result<BTreeSet<u32>, I
 struct Window {
     uidvalidity: u32,
     entries: Vec<(u32, String)>,
+    /// How many messages there are, those without a Message-ID too.
+    messages: usize,
 }
 
 /// The Message-ID of a FETCH response's header section, as the store keeps it.
@@ -565,11 +630,18 @@ async fn window(conn: &mut Connection, to: &str, mark: Option<Mark>) -> Result<W
         _ => 1,
     };
     let mut entries = Vec::new();
+    let mut uids = BTreeSet::new();
     if view.exists > 0 && view.uidnext.is_none_or(|next| next > since) {
         let command = format!("UID FETCH {since}:* (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])");
         raw::run(&mut conn.session, &command, |response| {
-            if let Response::Fetch(_, attributes) = response
-                && let Some((uid, id)) = fetched_id(attributes)
+            let Response::Fetch(_, attributes) = response else {
+                return;
+            };
+            uids.extend(attributes.iter().filter_map(|attribute| match attribute {
+                AttributeValue::Uid(uid) if *uid >= since => Some(*uid),
+                _ => None,
+            }));
+            if let Some((uid, id)) = fetched_id(attributes)
                 && uid >= since
             {
                 entries.push((uid, id));
@@ -582,6 +654,7 @@ async fn window(conn: &mut Connection, to: &str, mark: Option<Mark>) -> Result<W
     Ok(Window {
         uidvalidity: view.uidvalidity,
         entries,
+        messages: uids.len(),
     })
 }
 
@@ -798,7 +871,20 @@ pub async fn move_messages(conn: &mut Connection, request: Move<'_>) -> Result<D
         .difference(add.union(remove));
     store(conn, &remaining, &names(add), &names(remove)).await?;
     let mut copied = Vec::new();
-    transfer(conn, moves, &remaining, request.to, &mut done, &mut copied).await?;
+    let known = done.gone.len();
+    let unnamed = transfer(conn, moves, &remaining, request.to, &mut done, &mut copied).await?;
+    if !moves {
+        let before = match &look {
+            Some(look) => Some(look.messages),
+            None => request.mark.map(|_| 0),
+        };
+        let before = before.map(|messages| Before {
+            mark: request.mark,
+            messages,
+        });
+        let left_out = done.gone[known..].to_vec();
+        all_copied(conn, &request, &left_out, &unnamed, before).await?;
+    }
     if moves {
         delete(conn, &stale, &mut done).await?;
     } else {
@@ -876,7 +962,11 @@ pub async fn copy_messages(conn: &mut Connection, request: Copy<'_>) -> Result<D
             .collect();
     }
     let mut copied = Vec::new();
+    let known = done.gone.len();
     transfer(conn, false, &remaining, request.to, &mut done, &mut copied).await?;
+    if done.gone.len() > known && !present(conn, &done.gone[known..]).await?.is_empty() {
+        return Err(WriteError::Incomplete);
+    }
     done.gone = unique(done.gone.iter().copied());
     logged("copy", requested.len(), &done, started);
     Ok(done)

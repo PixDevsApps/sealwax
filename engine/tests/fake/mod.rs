@@ -141,6 +141,8 @@ pub struct World {
     /// MOVE and COPY give the target UIDs in reverse order and still write both of COPYUID's
     /// sets ascending, so its pairs swap messages: what Stalwart 0.16 does.
     pub copyuid_unordered: bool,
+    /// UIDs a COPY leaves out, answering OK all the same.
+    pub uncopied: BTreeSet<u32>,
     /// Mailboxes SELECT opens read-only.
     pub read_only: BTreeSet<String>,
     /// PERMANENTFLAGS of a read-write SELECT.
@@ -248,6 +250,7 @@ impl World {
             uidplus: flavor != Flavor::Rev1,
             copyuid: CopyUid::Untagged,
             copyuid_unordered: false,
+            uncopied: BTreeSet::new(),
             read_only: BTreeSet::new(),
             permanent_flags: "\\Answered \\Flagged \\Deleted \\Seen \\Draft \\*".into(),
             faults: Vec::new(),
@@ -1649,7 +1652,7 @@ fn transfer(
     let mut picked: Vec<(u32, Message)> = world.mailboxes[name]
         .messages
         .iter()
-        .filter(|(uid, _)| in_set(&set, **uid))
+        .filter(|(uid, _)| in_set(&set, **uid) && (moving || !world.uncopied.contains(uid)))
         .map(|(uid, message)| (*uid, message.clone()))
         .collect();
     if world.copyuid_unordered {
