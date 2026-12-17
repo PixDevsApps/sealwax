@@ -359,11 +359,31 @@ fn with_styled_signature<'a>(
     (html, kept, bytes)
 }
 
+/// Where the sender's signature starts in `html`: the first `div` `open` starts that isn't in a
+/// cite quote, whose signatures are other people's.
+fn signature_start(html: &str, open: &str) -> Option<usize> {
+    const QUOTE: &str = "<blockquote";
+    const QUOTE_END: &str = "</blockquote>";
+    let mut cites = Vec::new();
+    for (at, _) in html.match_indices('<') {
+        let rest = &html[at..];
+        if rest.starts_with(open) && !cites.contains(&true) {
+            return Some(at);
+        } else if rest.starts_with(QUOTE) {
+            let tag = rest.split('>').next().unwrap_or_default();
+            cites.push(tag.contains(" type=\"cite\""));
+        } else if rest.starts_with(QUOTE_END) {
+            cites.pop();
+        }
+    }
+    None
+}
+
 /// `html` with the content of its signature's `div` replaced by the separator and `styled`;
-/// `None` when it has no signature.
+/// `None` when it has no signature of the sender's.
 fn replace_signature(html: &str, styled: &str) -> Option<String> {
     let open = format!("<div class=\"{}\">", super::clean::SIGNATURE_CLASS);
-    let start = html.find(&open)?;
+    let start = signature_start(html, &open)?;
     let mut depth = 0usize;
     let mut at = start;
     let end = loop {

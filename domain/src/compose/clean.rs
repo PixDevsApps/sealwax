@@ -31,8 +31,8 @@ use std::sync::LazyLock;
 pub const QUOTE_STYLE: &str = "margin:0 0 0 0.8ex;border-left:2px solid #8a8a8a;padding-left:1ex";
 /// WebKit's indent (S7): a `blockquote` with this style is an indent, not a quote.
 pub const INDENT_STYLE: &str = "margin: 0 0 0 40px; border: none; padding: 0px;";
-/// The class of the `div` that holds a signature, so the composer can replace it when the
-/// sender changes. The only class the cleaner keeps.
+/// The class of the `div` that holds the sender's signature, so the composer can replace it when
+/// the sender changes. The only class the cleaner keeps, and not in a quote ([`clean_quoted`]).
 pub const SIGNATURE_CLASS: &str = "sw-signature";
 
 /// Removed with everything inside them.
@@ -176,7 +176,17 @@ pub fn clean(html: &str) -> Cleaned {
 /// Content-ID (the caller has that part). White space around the result (a document's line
 /// breaks between `head` and `body`) is trimmed.
 pub fn clean_with(html: &str, keep_cid: impl Fn(&str) -> bool) -> Cleaned {
-    let cleaned = clean_once(html, &keep_cid);
+    clean_twice(html, &keep_cid, &BUILDER)
+}
+
+/// [`clean_with`] for a message to quote: a signature in it is its author's and stays as it is,
+/// so no `div` keeps [`SIGNATURE_CLASS`].
+pub fn clean_quoted(html: &str, keep_cid: impl Fn(&str) -> bool) -> Cleaned {
+    clean_twice(html, &keep_cid, &QUOTED)
+}
+
+fn clean_twice(html: &str, keep_cid: &dyn Fn(&str) -> bool, allowed: &Builder<'_>) -> Cleaned {
+    let cleaned = clean_rewriting(html, keep_cid, None, allowed);
     if cleaned.content_ids.iter().all(|id| keep_cid(id)) {
         return cleaned;
     }
@@ -184,7 +194,7 @@ pub fn clean_with(html: &str, keep_cid: impl Fn(&str) -> bool) -> Cleaned {
     // as `<svg><p>` leaves foreign content in one but not in the other: an image the first pass
     // took for part of a dropped element can survive. The allowlist's output has no foreign
     // content, so a second round over it sees every image (found by fuzzing, ML-093).
-    clean_once(&cleaned.html, &keep_cid)
+    clean_rewriting(&cleaned.html, keep_cid, None, allowed)
 }
 
 /// A signature's HTML (issue #6) through the same allowlist: an image whose `src` `local` maps
@@ -201,27 +211,24 @@ pub fn clean_signature(html: &str, local: impl Fn(&str) -> Option<String>) -> Cl
         })
     };
     let keep_cid = |id: &str| mapped.borrow().contains(id);
-    let first = clean_rewriting(html, &keep_cid, Some(&rewrite));
+    let first = clean_rewriting(html, &keep_cid, Some(&rewrite), &BUILDER);
     // As in `clean_with`: a second round over the allowlist's output sees every image.
-    clean_rewriting(&first.html, &keep_cid, None)
+    clean_rewriting(&first.html, &keep_cid, None, &BUILDER)
 }
 
 /// What a signature's image sources become ([`clean_signature`]).
 type Rewrite<'r> = &'r dyn Fn(&str) -> Option<String>;
 
-fn clean_once(html: &str, keep_cid: &dyn Fn(&str) -> bool) -> Cleaned {
-    clean_rewriting(html, keep_cid, None)
-}
-
-/// [`clean_once`]; with `rewrite`, every image's `src` is what `rewrite` makes of it, and an
-/// image it gives nothing for is left out.
+/// `html` through both passes, the second with `allowed`; with `rewrite`, every image's `src` is
+/// what `rewrite` makes of it, and an image it gives nothing for is left out.
 fn clean_rewriting(
     html: &str,
     keep_cid: &dyn Fn(&str) -> bool,
     rewrite: Option<Rewrite<'_>>,
+    allowed: &Builder<'_>,
 ) -> Cleaned {
     let normalized = normalize(html, keep_cid, rewrite);
-    let html = BUILDER
+    let html = allowed
         .clean(&normalized)
         .to_string()
         .trim_matches(|c: char| c.is_ascii_whitespace())
@@ -275,6 +282,15 @@ fn image_sources(html: &str) -> Vec<String> {
 }
 
 static BUILDER: LazyLock<Builder<'static>> = LazyLock::new(|| {
+    let mut builder = builder();
+    builder.allowed_classes(HashMap::from([("div", HashSet::from([SIGNATURE_CLASS]))]));
+    builder
+});
+
+/// What a quote keeps: everything [`BUILDER`] does but the class.
+static QUOTED: LazyLock<Builder<'static>> = LazyLock::new(builder);
+
+fn builder() -> Builder<'static> {
     let mut builder = Builder::empty();
     let attributes = |names: &[&'static str]| names.iter().copied().collect::<HashSet<_>>();
     builder
@@ -288,7 +304,6 @@ static BUILDER: LazyLock<Builder<'static>> = LazyLock::new(|| {
             ("ol", attributes(&["start"])),
             ("blockquote", attributes(&["type", "style"])),
         ]))
-        .allowed_classes(HashMap::from([("div", attributes(&[SIGNATURE_CLASS]))]))
         .generic_attributes(HashSet::new())
         .url_schemes(attributes(&["http", "https", "mailto", "cid", "data"]))
         .url_relative(UrlRelative::Deny)
@@ -298,7 +313,7 @@ static BUILDER: LazyLock<Builder<'static>> = LazyLock::new(|| {
             allowed_value(element, attribute, value).then_some(Cow::Borrowed(value))
         });
     builder
-});
+}
 
 fn allowed_value(element: &str, attribute: &str, value: &str) -> bool {
     let digits =

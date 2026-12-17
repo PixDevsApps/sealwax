@@ -181,6 +181,22 @@ wait-until assert-composer html-has "plain fallback"
 assert-composer html-lacks "<b>bold</b>"
 assert-composer ran paste-as-text
 
+# A signature in a quote is the quoted author's: the sender's goes before the quote, or takes the
+# place of the sender's own.
+composer-body "<div>Hei</div><div>Kari wrote:</div><blockquote type=\"cite\"><div class=\"sw-signature\">Kari</div></blockquote>"
+assert-composer eval "sealwaxComposer.setSignature('<div class=sw-signature>Ada</div>')" true
+assert-composer html-has "<div class=\"sw-signature\">Ada</div><div>Kari wrote:</div>"
+assert-composer html-has "<div class=\"sw-signature\">Kari</div></blockquote>"
+assert-composer eval "sealwaxComposer.setStyledSignature('<b>Designed</b>')" true
+assert-composer html-has "<b>Designed</b></div><div>Kari wrote:</div>"
+assert-composer html-has "<div class=\"sw-signature\">Kari</div></blockquote>"
+assert-composer html-lacks "Ada"
+composer-body "<div>Hei</div><div>Kari wrote:</div><blockquote type=\"cite\"><div class=\"sw-signature\">Kari</div></blockquote>"
+assert-composer eval "sealwaxComposer.setStyledSignature('<b>Designed</b>')" true
+assert-composer html-has "<b>Designed</b></div><div>Kari wrote:</div>"
+assert-composer html-has "<div class=\"sw-signature\">Kari</div></blockquote>"
+composer-body "<div><br></div>"
+
 # One-key shortcuts never fire while typing: in the body, the subject or a recipient field.
 action-log
 composer-key <Control>a

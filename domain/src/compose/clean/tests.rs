@@ -327,3 +327,18 @@ proptest! {
         prop_assert_eq!(clean(&once).html, once);
     }
 }
+
+/// A quoted message's signature is its author's: the `div` stays, without the class.
+#[test]
+fn a_quote_keeps_no_signature_class() {
+    let html =
+        "<div class=\"sw-signature\">-- <br>Ada</div><svg><p><div class=\"sw-signature\">b</div>";
+    assert!(clean(html).html.contains(SIGNATURE_CLASS));
+    let quoted = clean_quoted(html, |_| true);
+    assert!(
+        quoted.html.starts_with("<div>-- <br>Ada</div>"),
+        "{}",
+        quoted.html
+    );
+    assert!(!quoted.html.contains(SIGNATURE_CLASS), "{}", quoted.html);
+}

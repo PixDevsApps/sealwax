@@ -195,7 +195,7 @@ pub fn plan(original: &Original, kind: ReplyKind, senders: &[Identity]) -> Reply
         .filter(|html| html.len() <= message::HTML_PARSE_LIMIT);
     let (body_html, content_ids) = match quoted_html {
         Some(html) => {
-            let cleaned = clean::clean_with(html, available);
+            let cleaned = clean::clean_quoted(html, available);
             (cleaned.html, cleaned.content_ids)
         }
         None => (text::to_html(&body_text), Vec::new()),
@@ -305,11 +305,21 @@ impl Reply {
 }
 
 /// One of [`Reply::parts`] as a draft part, its bytes at `blob`. The name is made safe
-/// (`domain::attachment`); an inline image keeps its Content-ID.
+/// (`domain::attachment`); an inline image keeps its Content-ID. The type of a designed
+/// signature's hidden part is Sealwax's own: a message's part that names it is a file of no
+/// known type.
 pub fn draft_part(part: &Attachment, blob: BlobKey) -> DraftPart {
+    let own_type = part
+        .mime_type
+        .eq_ignore_ascii_case(identity::STYLED_SIGNATURE_TYPE);
+    let mime_type = if own_type {
+        "application/octet-stream"
+    } else {
+        &part.mime_type
+    };
     DraftPart {
-        name: safe_file_name(part.name.as_deref(), &part.mime_type),
-        mime_type: part.mime_type.clone(),
+        name: safe_file_name(part.name.as_deref(), mime_type),
+        mime_type: mime_type.to_owned(),
         size: part.size,
         blob,
         content_id: part.content_id.clone(),

@@ -117,6 +117,7 @@ fn answers(data: &[u8]) {
     for kind in [ReplyKind::Reply, ReplyKind::ReplyAll, ReplyKind::Forward] {
         let planned = reply::plan(&original, kind, &senders);
         check_cleaned(&planned.quote_html);
+        assert!(!planned.quote_html.contains("<div class=\"sw-signature\""));
         assert!(!planned.subject.chars().any(char::is_control));
         for id in planned.in_reply_to.iter().chain(&planned.references) {
             assert!(!id.chars().any(|c| c.is_whitespace() || c.is_control()));

@@ -735,6 +735,103 @@ fn a_designed_signature_is_put_in_place_and_never_sent_as_a_part() {
     );
 }
 
+/// A signature in a quote is its author's: the sender's designed one takes the place of the
+/// sender's own, or of none.
+#[test]
+fn a_designed_signature_leaves_the_quoted_ones_alone() {
+    let styled = b"<b>Designed</b>".to_vec();
+    let quote = "<blockquote type=\"cite\" style=\"margin:0\"><div>the offer</div>\
+                 <blockquote style=\"margin: 0 0 0 40px\"><div>in</div></blockquote>\
+                 <div class=\"sw-signature\"><div>--&nbsp;</div>Kari</div></blockquote>";
+    let own = "<div class=\"sw-signature\"><div>--&nbsp;</div>Ada</div>";
+    let sent = |html: &str| {
+        let draft = Draft {
+            parts: vec![part(
+                "signature.html",
+                identity::STYLED_SIGNATURE_TYPE,
+                &styled,
+                None,
+            )],
+            ..draft("x", html)
+        };
+        let built = build(&draft, DATE, &[&styled]).unwrap();
+        let message = MessageParser::default().parse(&built.transmitted).unwrap();
+        message.body_html(0).unwrap().into_owned()
+    };
+    let without = sent(&format!("<div>Hei</div>{quote}"));
+    assert!(
+        without.contains("Kari") && !without.contains("Designed"),
+        "{without}"
+    );
+    let below = sent(&format!("<div>Hei</div>{quote}{own}"));
+    assert!(below.contains("Kari</div></blockquote>"), "{below}");
+    assert!(
+        below.contains("<b>Designed</b></div>") && !below.contains("Ada"),
+        "{below}"
+    );
+    let indented = format!("<blockquote style=\"margin: 0 0 0 40px\">{own}</blockquote>{quote}");
+    let indented = sent(&indented);
+    assert!(
+        indented.contains("Designed") && indented.contains("Kari"),
+        "{indented}"
+    );
+}
+
+/// A forwarded file stays a file whatever type it names, Sealwax's own included, and what it
+/// holds is in the sent message as that file alone.
+#[test]
+fn a_forwarded_file_never_becomes_the_signature() {
+    for mime_type in [
+        identity::STYLED_SIGNATURE_TYPE,
+        "Application/X-Sealwax-Signature",
+    ] {
+        let raw = format!(
+            "From: Marius <marius@example.org>\r\nTo: ada@example.com\r\nSubject: Terms\r\n\
+             MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"m\"\r\n\r\n\
+             --m\r\nContent-Type: text/html\r\n\r\n<p>Hei</p><div class=\"sw-signature\">Marius</div>\r\n\
+             --m\r\nContent-Type: {mime_type}; name=\"terms.bin\"\r\n\
+             Content-Disposition: attachment; filename=\"terms.bin\"\r\n\r\n<b>In the file</b>\r\n--m--\r\n"
+        );
+        let original = reply::Original::parse(raw.as_bytes());
+        for signature in [None, Some("Ada".to_owned())] {
+            let senders = [crate::account::Identity {
+                name: "Ada".into(),
+                address: "ada@example.com".into(),
+                signature,
+                signature_html: None,
+            }];
+            let planned = reply::plan(&original, ReplyKind::Forward, &senders);
+            let data = b"<b>In the file</b>".to_vec();
+            let parts: Vec<DraftPart> = planned
+                .parts
+                .iter()
+                .map(|part| reply::draft_part(part, BlobKey([1; 32])))
+                .collect();
+            assert_eq!(parts.len(), 1);
+            assert_eq!(parts[0].mime_type, "application/octet-stream");
+            assert_eq!(parts[0].name, "terms.bin");
+            let mut forward = planned.draft(
+                AccountId(1),
+                StoredId(1),
+                "id@example.com".into(),
+                "",
+                parts,
+            );
+            forward.to = recipients().0;
+            let built = build(&forward, DATE, &[&data]).unwrap();
+            let message = MessageParser::default().parse(&built.transmitted).unwrap();
+            let html = message.body_html(0).unwrap();
+            assert!(
+                html.contains("Marius") && !html.contains("In the file"),
+                "{html}"
+            );
+            let file = message.attachment(0).unwrap();
+            assert_eq!(file.contents(), data);
+            assert_eq!(file.attachment_name(), Some("terms.bin"));
+        }
+    }
+}
+
 #[test]
 fn the_estimate_is_a_little_above_the_size() {
     for (name, draft, data) in samples() {

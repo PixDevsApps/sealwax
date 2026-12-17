@@ -522,6 +522,10 @@
     return false;
   };
 
+  // The sender's signature: one in a cite quote is the quoted author's and stays.
+  const ownSignature = () => Array.from(document.querySelectorAll('div.sw-signature'))
+    .find((holder) => !holder.closest('blockquote[type=cite]'));
+
   window.sealwaxComposer = {
     serialize,
     clean: (html) => clean(html, false),
@@ -550,7 +554,7 @@
     // The sender's signature in place of the one shown (its HTML comes from the compose
     // rules, cleaned here like everything else); before the quote when there is none yet.
     setSignature: (html) => {
-      const current = document.querySelector('div.sw-signature');
+      const current = ownSignature();
       const cleaned = clean(html, true).html;
       if (current) {
         if (cleaned) {
@@ -585,7 +589,7 @@
       holder.className = 'sw-signature';
       holder.setAttribute('contenteditable', 'false');
       holder.innerHTML = `<div>--&nbsp;</div>${html}`;
-      const current = document.querySelector('div.sw-signature');
+      const current = ownSignature();
       if (current) {
         current.replaceWith(holder);
         return true;
