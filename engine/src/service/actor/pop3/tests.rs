@@ -10,7 +10,7 @@
 
 use super::super::ops::unix_ms;
 use super::*;
-use crate::api::{BodyError, Event};
+use crate::api::{BodyError, Event, SentCopyProblem};
 use crate::autoconfig::DetectOptions;
 use crate::imap::Stop;
 use crate::net::Trust;
@@ -960,6 +960,67 @@ async fn local_folders_answer_older_mail_at_once() {
         })
         .await;
     assert_eq!(answer, (archive, 0, true));
+    stop(actor).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_sent_message_that_cant_be_filed_is_kept() {
+    let mut h = harness(Pop3Policy::default(), quick(), None, Fake::with(1..=1)).await;
+    let account = h.account;
+    let store = h.shared.store.clone();
+    let draft = Draft {
+        account,
+        from: Address::new("Pop", "pop@example.test"),
+        to: vec![Address::new("Kari", "kari@example.test")],
+        subject: "Svar fra POP3".into(),
+        message_id: "pop3-kept@example.test".into(),
+        ..Draft::default()
+    };
+    let saved = store.save_draft(SaveDraft {
+        id: None,
+        draft,
+        open: false,
+        now: unix_ms(),
+    });
+    let sealwax_infrastructure::store::DraftSaved::Saved { id, .. } = saved.recv().await.unwrap()
+    else {
+        panic!("not saved");
+    };
+    store.queue_send(id, unix_ms()).recv().await.unwrap();
+    let built = b"Message-ID: <pop3-kept@example.test>\r\nSubject: Svar fra POP3\r\n\r\nHei\r\n";
+    let blob = h.shared.blobs.put(built).unwrap();
+    let prepared = sealwax_infrastructure::store::Prepared {
+        message_blob: blob,
+        sent_copy_blob: None,
+        size: built.len() as u64,
+        envelope_from: "pop@example.test".into(),
+        envelope_to: vec!["kari@example.test".into()],
+    };
+    let started = store.send_started(id, prepared, unix_ms());
+    started.recv().await.unwrap();
+    store.send_done(id, unix_ms()).recv().await.unwrap();
+    // Its file can't be read just now.
+    h.shared.blobs.remove(&blob).unwrap();
+    let actor = h.start();
+    let problem = h
+        .until(|event| match event {
+            Event::SentCopyWaiting { draft, problem, .. } if *draft == id => Some(*problem),
+            _ => None,
+        })
+        .await;
+    assert_eq!(problem, SentCopyProblem::Unreadable);
+    assert!(store.draft(id).recv().await.unwrap().is_some());
+    // It can again, and the user tries again.
+    h.shared.blobs.put(built).unwrap();
+    store.sent_copy_failed(id, unix_ms()).recv().await.unwrap();
+    actor.control.send(Control::Outbox).await.unwrap();
+    h.eventually(|| {
+        let store = store.clone();
+        async move { store.draft(id).recv().await.unwrap().is_none() }
+    })
+    .await;
+    let sent = h.folder(FolderRole::Sent).await;
+    assert_eq!(h.subjects(sent).await, ["Svar fra POP3"]);
     stop(actor).await;
 }
 
