@@ -4,8 +4,12 @@
 //! the main thread at that moment gets the dying icon, and the application crashes.
 //!
 //! An icon whose last reference a loader thread would drop is therefore kept for good, so no icon
-//! is finalized off the main thread. That holds at most one small icon for each name, size and
-//! scale used, per icon theme.
+//! is finalized off the main thread. Only an icon that GTK dropped while it loaded is kept; it
+//! comes to a few hundred small ones, and to as many again each time the icon theme changes (145
+//! of 150 names after a start, 1,012 after six changes, measured with GTK 4.24.2).
+//!
+//! To be removed once every GTK that Sealwax is built for (Arch's and the Flatpak runtime's)
+//! takes a reference under the cache's lock in its lookup.
 
 use std::sync::OnceLock;
 
