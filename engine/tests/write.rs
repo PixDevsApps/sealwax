@@ -601,6 +601,11 @@ fn a_move_by_copy_counts_messages_without_a_message_id() {
         for message in &mut all {
             message.message_id = None;
         }
+        let mut inbox = fake.world().mailboxes["INBOX"].clone();
+        for message in inbox.messages.values_mut() {
+            message.message_id.clear();
+        }
+        fake.world().mailboxes.insert("INBOX".into(), inbox);
         let mut conn = fake.connect().await;
         let mark = write::mark_target(&mut conn, "Arkiv").await.unwrap();
         let wanted = |retry| request(folder(&fake, "INBOX"), "Arkiv", &all, Some(mark), retry);
@@ -624,26 +629,61 @@ fn a_move_by_copy_counts_messages_without_a_message_id() {
 }
 
 #[test]
-fn without_uidplus_a_partial_copy_keeps_the_source_flagged() {
+fn without_uidplus_a_partial_copy_flags_nothing() {
     runtime().block_on(async {
         let (fake, messages) = copying(false, CopyUid::Absent).await;
         let mut conn = fake.connect().await;
         let mark = write::mark_target(&mut conn, "Arkiv").await.unwrap();
+        let all = moving(&messages);
+        let wanted = |retry| request(folder(&fake, "INBOX"), "Arkiv", &all, Some(mark), retry);
         fake.world().uncopied.insert(2);
-        let done = write::move_messages(
-            &mut conn,
-            request(
-                folder(&fake, "INBOX"),
-                "Arkiv",
-                &moving(&messages),
-                Some(mark),
-                false,
-            ),
-        )
-        .await
-        .unwrap();
+        let from = sent(&fake);
+        let error = write::move_messages(&mut conn, wanted(false))
+            .await
+            .unwrap_err();
+        assert!(matches!(error, WriteError::Incomplete), "{error:?}");
+        assert!(
+            !commands(&fake, from)
+                .iter()
+                .any(|c| c.contains("\\Deleted"))
+        );
+        fake.world().uncopied.clear();
+        let done = write::move_messages(&mut conn, wanted(true)).await.unwrap();
         assert_eq!(done.left_deleted, [1, 2, 3]);
         assert_eq!(fake.world().uids("INBOX"), [1, 2, 3]);
+        assert_eq!(fake.world().ids("Arkiv").len(), 4, "each once");
+    });
+}
+
+/// Mail that arrives in the target meanwhile is as many new messages, and still not the one the
+/// server left out; neither is an older message that shares its Message-ID.
+#[test]
+fn other_mail_in_the_target_doesnt_stand_for_a_message_left_out() {
+    runtime().block_on(async {
+        for shared in [false, true] {
+            let (fake, messages) = copying(true, CopyUid::Absent).await;
+            if shared {
+                fake.world().append_id("Arkiv", &messages[1].1, 2, &[]);
+            }
+            let mut conn = fake.connect().await;
+            let mark = write::mark_target(&mut conn, "Arkiv").await.unwrap();
+            fake.world().uncopied.insert(2);
+            fake.world().append("Arkiv", 1, &[]);
+            let error = write::move_messages(
+                &mut conn,
+                request(
+                    folder(&fake, "INBOX"),
+                    "Arkiv",
+                    &moving(&messages),
+                    Some(mark),
+                    false,
+                ),
+            )
+            .await
+            .unwrap_err();
+            assert!(matches!(error, WriteError::Incomplete), "{error:?}");
+            assert_eq!(fake.world().uids("INBOX"), [1, 2, 3], "{shared}");
+        }
     });
 }
 

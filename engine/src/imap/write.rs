@@ -520,17 +520,43 @@ async fn transfer(
 }
 
 /// What the target held from `mark` up before a COPY.
-#[derive(Clone, Copy)]
 struct Before {
     mark: Option<Mark>,
-    messages: usize,
+    held: Held,
 }
 
-/// Before the source's copies are expunged: [`WriteError::Incomplete`] when a message a COPY
+/// How many messages of a [`Window`] have each Message-ID, and how many have none.
+#[derive(Default)]
+struct Held {
+    by_id: HashMap<String, usize>,
+    without_id: usize,
+}
+
+impl Held {
+    fn of(window: &Window) -> Self {
+        let mut by_id: HashMap<String, usize> = HashMap::new();
+        for (_, id) in &window.entries {
+            if let Some(id) = message::normalize_id(id) {
+                *by_id.entry(id).or_default() += 1;
+            }
+        }
+        Self {
+            without_id: window.messages - by_id.values().sum::<usize>(),
+            by_id,
+        }
+    }
+
+    fn with(&self, id: &str) -> usize {
+        self.by_id.get(id).copied().unwrap_or_default()
+    }
+}
+
+/// Before the source's copies are deleted: [`WriteError::Incomplete`] when a message a COPY
 /// took is still in the source and the target doesn't show it. `done.gone` holds the UIDs a
-/// COPYUID left out: right for messages that are gone. `unnamed` had no COPYUID: the target must
-/// have grown by as many as are still there, or hold their Message-IDs (a server may keep one
-/// message for several folders). The source stays selected.
+/// COPYUID left out: right for messages that are gone. `unnamed` had no COPYUID: for each that
+/// is still there the target must have a new message with its Message-ID (one without any, for
+/// those without), or the same message from before (a server may keep one message for several
+/// folders). Other mail that arrived meanwhile says nothing. The source stays selected.
 async fn all_copied(
     conn: &mut Connection,
     request: &Move<'_>,
@@ -541,30 +567,37 @@ async fn all_copied(
     if !left_out.is_empty() && !present(conn, left_out).await?.is_empty() {
         return Err(WriteError::Incomplete);
     }
-    // Without UIDPLUS nothing is expunged: the source keeps its copies, flagged.
-    let Some(before) = before.filter(|_| !unnamed.is_empty() && conn.caps().has("UIDPLUS")) else {
+    let Some(before) = before.filter(|_| !unnamed.is_empty()) else {
         return Ok(());
     };
     let still = present(conn, unnamed).await?;
     if still.is_empty() {
         return Ok(());
     }
-    let look = window(conn, request.to, before.mark).await?;
-    let mut copied = look.messages >= before.messages + still.len();
-    if !copied {
-        let whole = window(conn, request.to, None).await?;
-        let there: HashSet<&str> = whole.entries.iter().map(|(_, id)| id.as_str()).collect();
-        copied = request
-            .messages
-            .iter()
-            .filter(|message| still.contains(&message.uid))
-            .all(|message| {
-                message
-                    .message_id
-                    .and_then(message::normalize_id)
-                    .is_some_and(|id| there.contains(id.as_str()))
-            });
+    let mut wanted: HashMap<String, Vec<Moving<'_>>> = HashMap::new();
+    let mut without_id = 0;
+    for message in request.messages {
+        if still.contains(&message.uid) {
+            match message.message_id.and_then(message::normalize_id) {
+                Some(id) => wanted.entry(id).or_default().push(*message),
+                None => without_id += 1,
+            }
+        }
     }
+    let now = Held::of(&window(conn, request.to, before.mark).await?);
+    wanted.retain(|id, messages| now.with(id) < before.held.with(id) + messages.len());
+    let copied = if now.without_id < before.held.without_id + without_id {
+        false
+    } else if wanted.is_empty() {
+        true
+    } else {
+        let whole = window(conn, request.to, None).await?;
+        let missing: Vec<Moving<'_>> = wanted.into_values().flatten().collect();
+        let pairs = assign(&missing, &still, &whole.entries, &mut HashSet::new());
+        open(conn, request.from).await?;
+        let kept = retry::verify(conn, request.from, request.to, whole.uidvalidity, &pairs).await?;
+        kept.same.len() == missing.len()
+    };
     open(conn, request.from).await?;
     if copied {
         Ok(())
@@ -875,12 +908,12 @@ pub async fn move_messages(conn: &mut Connection, request: Move<'_>) -> Result<D
     let unnamed = transfer(conn, moves, &remaining, request.to, &mut done, &mut copied).await?;
     if !moves {
         let before = match &look {
-            Some(look) => Some(look.messages),
-            None => request.mark.map(|_| 0),
+            Some(look) => Some(Held::of(look)),
+            None => request.mark.map(|_| Held::default()),
         };
-        let before = before.map(|messages| Before {
+        let before = before.map(|held| Before {
             mark: request.mark,
-            messages,
+            held,
         });
         let left_out = done.gone[known..].to_vec();
         all_copied(conn, &request, &left_out, &unnamed, before).await?;
