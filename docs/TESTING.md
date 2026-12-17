@@ -84,6 +84,23 @@ Each milestone's exit criteria are the acceptance list. Results go here as dated
 
 ## Results
 
+### 1.9.0 — 2026-12-17
+
+This machine (GTK 4.24.2). The change since 1.8.1: the fixes of a full audit of the code ([CHANGELOG](../CHANGELOG.md)).
+
+| Check | Result | Verdict |
+| --- | --- | --- |
+| `LC_ALL=C.UTF-8 SEALWAX_CI_DISPLAY=41 bash tools/ci.sh --ui --testbed` on `f82b594` (its own worktree and `target`) | Exit 0 at the first run: 1,813 passed, 0 failed, 97 ignored; every self-test script passed, 11,700 of 11,700 steps; hostile `production_failures=[] cases=60 dns=production=0 control=11 glib_criticals=0` | Pass |
+| The testbed in that run | 16 suites, 83 passed, 0 failed | Pass |
+| The push range (`b2094f9..f82b594`) scanned | 55 commits; no working doc, no personal data, no co-author line | Pass |
+| `appstreamcli validate` of the metainfo; `tools/advisories.py` (RustSec `79da0be`) | Valid (pedantic 1, as before); `Cargo.lock` 0 vulnerabilities. `fuzz/Cargo.lock`, which isn't shipped: 2 (`url` 2.5.8, `webpki-root-certs` 1.0.9) | Pass; the fuzz workspace's two open |
+| `python3 tools/release.py build` on `v1.9.0` | Exit 0; `check()` 1,483 passed, 0 failed, 97 ignored; package `601014cd…` | Pass |
+| The clean-container install test (`sealwax-selftest` from `f82b594`) | `install-smoke` 16 of 16 steps in a fresh `archlinux:base` container | Pass |
+| `python3 tools/flatpak.py build` and `site` | Metainfo and desktop file valid; `/app/bin/sealwax` 29,017,368 bytes; commit `98eb31b5…` (parent `e0c24657…`, 1.8.1) | Pass |
+| The release [v1.9.0](https://github.com/PixDevsApps/sealwax/releases/tag/v1.9.0) and the Flatpak repository (`sealwax-flatpak` `61795d5`), downloaded again | The latest release, six files, sums and `.flatpakref` the same; GitHub Pages serve the 1.9.0 `summary` byte for byte; the commit pulled from it has a good signature | Pass |
+| Starting with `[background] enabled = false` ([issue #67](https://github.com/PixDevsApps/sealwax/issues/67), reported for 1.8.0): the released 1.7.0, 1.8.1 and 1.9.0 four times each, headless, with an empty profile | The window opened each time; the report's quit wasn't reproduced. The code it names is the same in 1.8.0 and 1.9.0 | Open |
+| The released package and Flatpak in a live window; real mail accounts | Not run | Not verified |
+
 ### 1.8.1 — 2026-12-16
 
 This machine (rustc 1.100.0, GTK 4.24.2, WebKitGTK 2.54.3, gnome-keyring 51.1). The change since 1.8.0: the keyring opened again after its daemon restarts (below).
