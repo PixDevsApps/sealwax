@@ -15,7 +15,8 @@ use crate::store::compose_api::{
     CLOSED_DRAFT_QUIET_MS, CopyFolder, DRAFT_QUIET_MS, DeletionId, DeletionTarget, Discarded,
     DraftDeletion, DraftSaved, DraftUpload, DueDrafts, DueSend, DueSends, DueSentCopy,
     OutboxChange, Prepared, Resolution, SaveDraft, SendFailed, SendFailure, SendQueued,
-    SendRecorded, SendStarted, SendState, SendUndone, SentCopyDone, ServerCopy, UploadRecorded,
+    SendRecorded, SendStarted, SendState, SendUndone, SentCopyDone, ServerCopy, StoredDraft,
+    UploadRecorded,
 };
 use crate::store::ops_api::Failure;
 use crate::store::overlay::{BATCH_COMPOSE, Change, EXPUNGE};
@@ -37,6 +38,10 @@ pub(crate) enum ComposeJob {
         id: DraftId,
         open: bool,
         reply: Sender<()>,
+    },
+    Open {
+        id: DraftId,
+        reply: Sender<Option<StoredDraft>>,
     },
     Discard {
         id: DraftId,
@@ -619,6 +624,9 @@ impl Writer {
             ComposeJob::SetOpen { id, open, reply } => {
                 let _ = reply.try_send(self.set_draft_open(id, open));
             }
+            ComposeJob::Open { id, reply } => {
+                let _ = reply.try_send(self.open_draft(id));
+            }
             ComposeJob::Discard { id, at, reply } => {
                 let _ = reply.try_send(self.discard_draft(id, at));
             }
@@ -912,6 +920,17 @@ impl Writer {
             self.state.after_commit();
         }
         Ok(())
+    }
+
+    fn open_draft(&mut self, id: DraftId) -> Result<Option<StoredDraft>, StoreError> {
+        let Some(mut stored) = compose::read(&self.conn, id)? else {
+            return Ok(None);
+        };
+        if stored.send.is_none() {
+            self.set_draft_open(id, true)?;
+            stored.open = true;
+        }
+        Ok(Some(stored))
     }
 
     fn discard_draft(&mut self, id: DraftId, at: Option<u64>) -> Result<Discarded, StoreError> {

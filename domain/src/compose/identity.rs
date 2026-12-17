@@ -79,12 +79,14 @@ impl fmt::Debug for SignatureBlock {
 /// The media type of a draft's hidden part that holds a designed signature's styled HTML
 /// (issue #6): Sealwax's own, made from the Signature… form's fields. The composer shows the
 /// signature from it and the MIME builder puts it in place of the signature's `div` when the
-/// message is built; it is never sent as a part. The parameter keeps it apart from any type a
-/// message's part can have: those are stored without theirs.
-pub const STYLED_SIGNATURE_TYPE: &str = "application/x-sealwax-signature;v=2";
+/// message is built; it is never sent as a part. No file has this type: every media type has a
+/// slash, and a part of a message, a file added to a draft and a file dropped on one are stored
+/// with theirs in small letters.
+pub const STYLED_SIGNATURE_TYPE: &str = "Sealwax signature";
 
-/// The same part's type in drafts saved until 1.8.1.
+/// The same part's type in drafts saved until 1.8.1, and its name.
 const FIRST_STYLED_SIGNATURE_TYPE: &str = "application/x-sealwax-signature";
+pub const STYLED_SIGNATURE_NAME: &str = "signature.html";
 
 /// Whether `part` is the hidden part of `draft`'s designed signature. One of the first type in
 /// a forward may as well be the forwarded message's: that one is a file.
@@ -94,12 +96,14 @@ pub fn is_styled_signature(draft: &Draft, part: &DraftPart) -> bool {
         .is_some_and(|source| source.kind == ReplyKind::Forward);
     part.content_id.is_none()
         && (part.mime_type == STYLED_SIGNATURE_TYPE
-            || part.mime_type == FIRST_STYLED_SIGNATURE_TYPE && !forward)
+            || part.mime_type == FIRST_STYLED_SIGNATURE_TYPE
+                && part.name == STYLED_SIGNATURE_NAME
+                && !forward)
 }
 
-/// The type a part of a message keeps in a draft: a hidden part's is Sealwax's own, so one that
-/// names it is a file of no known type.
-pub(super) fn message_part_type(mime_type: &str) -> &str {
+/// The type a file keeps in a draft, whether a message's part or added by the user: the hidden
+/// part's first type was Sealwax's own, so a file that names it has no known type.
+pub fn file_type(mime_type: &str) -> &str {
     let kind = mime_type.split(';').next().unwrap_or_default().trim();
     if kind.eq_ignore_ascii_case(FIRST_STYLED_SIGNATURE_TYPE) {
         "application/octet-stream"

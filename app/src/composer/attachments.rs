@@ -11,7 +11,7 @@ use gtk4::prelude::*;
 use gtk4::{gio, glib};
 use libadwaita as adw;
 use sealwax_domain::attachment;
-use sealwax_domain::compose::DraftPart;
+use sealwax_domain::compose::{DraftPart, identity};
 use sealwax_infrastructure::blobs::BlobStore;
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -30,9 +30,10 @@ fn store_file(blobs: &BlobStore, path: &std::path::Path) -> Added {
     store_bytes(blobs, &name, None, bytes)
 }
 
-/// Stores `bytes` as a part named `name`; the type is `mime_type` or guessed.
-fn store_bytes(blobs: &BlobStore, name: &str, mime_type: Option<&str>, bytes: Vec<u8>) -> Added {
-    let mime_type = match mime_type.filter(|mime| mime.contains('/')) {
+/// The type a file named `name` is kept under: the one that came with it, else the one its name
+/// and first bytes suggest.
+fn file_type(name: &str, given: Option<&str>, bytes: &[u8]) -> String {
+    let mime_type = match given.filter(|mime| mime.contains('/')) {
         Some(mime) => mime.to_ascii_lowercase(),
         None => {
             let sample = &bytes[..bytes.len().min(4096)];
@@ -42,6 +43,12 @@ fn store_bytes(blobs: &BlobStore, name: &str, mime_type: Option<&str>, bytes: Ve
                 .unwrap_or_else(|| "application/octet-stream".to_owned())
         }
     };
+    identity::file_type(&mime_type).to_owned()
+}
+
+/// Stores `bytes` as a part named `name`; the type is `mime_type` or guessed.
+fn store_bytes(blobs: &BlobStore, name: &str, mime_type: Option<&str>, bytes: Vec<u8>) -> Added {
+    let mime_type = file_type(name, mime_type, &bytes);
     let blob = blobs
         .put(&bytes)
         .map_err(|error| error.kind().to_string())?;
@@ -358,5 +365,19 @@ mod tests {
         assert_eq!(badge("archive.tar.gz", "application/gzip"), "GZ");
         assert_eq!(badge("notes", "text/plain"), "FILE");
         assert_eq!(badge("image", "image/png"), "PNG");
+    }
+
+    /// A dropped file brings a type of its own: it stays a file whatever that says.
+    #[test]
+    fn an_added_file_never_has_the_signatures_type() {
+        let kept = |given| file_type("signature.html", Some(given), b"<b>In the file</b>");
+        assert!(kept(identity::STYLED_SIGNATURE_TYPE).contains('/'));
+        for named in [
+            "Application/X-Sealwax-Signature",
+            "application/x-sealwax-signature;v=2",
+        ] {
+            assert_eq!(kept(named), "application/octet-stream");
+        }
+        assert_eq!(kept("Text/Calendar"), "text/calendar");
     }
 }

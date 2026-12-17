@@ -473,6 +473,13 @@ impl Store {
         self.write(|reply| WriteJob::Compose(ComposeJob::SetOpen { id, open, reply }))
     }
 
+    /// Marks a draft's window open and reads it, in one step: nothing is saved under
+    /// [`Store::save_draft_at`]'s conditions between the two, so the window shows the draft as
+    /// it stays until the window saves it. One in the outbox is read and left as it is.
+    pub fn open_draft(&self, id: DraftId) -> Reply<Option<StoredDraft>> {
+        self.write(|reply| WriteJob::Compose(ComposeJob::Open { id, reply }))
+    }
+
     /// Discards a draft (an Undo-able send in the window included): its server copy is queued
     /// for deletion and the reply lists the blobs nothing references any more. A draft being
     /// sent, uncertain or sent is refused.

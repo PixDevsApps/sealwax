@@ -209,6 +209,25 @@ pub fn load(dir: &Path, relative: &str, domain: &str) -> Result<LoadedSignature,
     })
 }
 
+/// Whether `html` is the styled HTML of the designed signature `relative` names in `dir`, its
+/// images under any Content-IDs: each load gives them new ones.
+pub fn is_styled_html(dir: &Path, relative: &str, html: &str) -> bool {
+    load(dir, relative, "example.invalid")
+        .ok()
+        .and_then(|loaded| loaded.styled)
+        .is_some_and(|styled| without_content_ids(&styled) == without_content_ids(html))
+}
+
+fn without_content_ids(html: &str) -> String {
+    let mut pieces = html.split("src=\"cid:");
+    let mut out = pieces.next().unwrap_or_default().to_owned();
+    for piece in pieces {
+        out.push_str("src=\"cid:");
+        out.push_str(piece.find('"').map_or(piece, |end| &piece[end..]));
+    }
+    out
+}
+
 fn canonical(path: &Path) -> io::Result<PathBuf> {
     fs::canonicalize(path)
 }
@@ -910,6 +929,16 @@ mod tests {
         for image in &loaded.images {
             assert!(styled.contains(&format!("cid:{}", image.content_id)));
         }
+        let again = load(&dir, &path, "example.org").unwrap().styled.unwrap();
+        assert_ne!(again, styled, "new Content-IDs");
+        assert!(is_styled_html(&dir, &path, &again));
+        assert!(!is_styled_html(
+            &dir,
+            &path,
+            &again.replace("Analyst", "Spy")
+        ));
+        assert!(!is_styled_html(&dir, &path, &format!("{again}<b>more</b>")));
+        assert!(!is_styled_html(&dir, &path, ""));
         assert!(!styled.contains(".png"), "no file name is sent");
         let read = read_template(&dir, &path).unwrap();
         assert_eq!(read.name, "Ada <Lovelace>");

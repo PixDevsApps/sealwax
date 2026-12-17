@@ -501,9 +501,8 @@ async fn prepare(context: Context, request: ComposeRequest) -> Result<Prepared, 
             (account, draft, tr!("composer-title-forward"), None)
         }
         ComposeRequest::Draft(id) => {
-            let stored = stored_draft(&context, id).await?;
+            let (account, stored) = open_stored(&context, id).await?;
             restored = stored.restored;
-            let account = context.account(Some(stored.draft.account))?;
             (account, stored.draft, tr!("composer-title-draft"), Some(id))
         }
         ComposeRequest::ServerDraft(message) => {
@@ -515,9 +514,8 @@ async fn prepare(context: Context, request: ComposeRequest) -> Result<Prepared, 
                 .map_err(|_| tr!("composer-error-draft-unreadable"))?;
             match mine {
                 Some(id) => {
-                    let stored = stored_draft(&context, id).await?;
+                    let (account, stored) = open_stored(&context, id).await?;
                     restored = stored.restored;
-                    let account = context.account(Some(stored.draft.account))?;
                     (account, stored.draft, tr!("composer-title-draft"), Some(id))
                 }
                 None => {
@@ -529,11 +527,7 @@ async fn prepare(context: Context, request: ComposeRequest) -> Result<Prepared, 
         }
     };
     let id = match id {
-        Some(id) => {
-            let store = context.store()?;
-            let _ = store.set_draft_open(id, true).recv().await;
-            id
-        }
+        Some(id) => id,
         None => context.create(draft.clone()).await?,
     };
     let senders = context.all_senders(&account)?;
@@ -548,10 +542,12 @@ async fn prepare(context: Context, request: ComposeRequest) -> Result<Prepared, 
     })
 }
 
-async fn stored_draft(context: &Context, id: DraftId) -> Result<StoredDraft, String> {
-    let stored = context
+/// Draft `id` for a window to show, marked open in the step that reads it
+/// (`Store::open_draft`), and its account. One being sent isn't opened.
+async fn open_stored(context: &Context, id: DraftId) -> Result<(Account, StoredDraft), String> {
+    let mut stored = context
         .store()?
-        .draft(id)
+        .open_draft(id)
         .recv()
         .await
         .map_err(|_| tr!("composer-error-draft-unreadable"))?
@@ -559,7 +555,48 @@ async fn stored_draft(context: &Context, id: DraftId) -> Result<StoredDraft, Str
     if stored.send.is_some() {
         return Err(tr!("composer-error-draft-sending"));
     }
-    Ok(stored)
+    let account = context.account(Some(stored.draft.account))?;
+    stored.draft = know_signature(context, &account, stored.draft).await;
+    Ok((account, stored))
+}
+
+/// A forward saved until 1.8.1 doesn't tell the hidden part of its designed signature from a
+/// file of the forwarded message. The part is the signature when it holds what the sender's
+/// signature file makes today; anything else stays a file.
+async fn know_signature(context: &Context, account: &Account, mut draft: Draft) -> Draft {
+    let forward = draft
+        .source
+        .is_none_or(|source| source.kind == ReplyKind::Forward);
+    let known = |part: &DraftPart| identity::is_styled_signature(&draft, part);
+    if !forward || draft.parts.iter().any(known) {
+        return draft;
+    }
+    let candidate = |part: &DraftPart| {
+        part.content_id.is_none() && part.name == identity::STYLED_SIGNATURE_NAME
+    };
+    let path = context
+        .senders(account)
+        .into_iter()
+        .find(|sender| sealwax_domain::address::same(&sender.address, &draft.from.email))
+        .and_then(|sender| sender.signature_html);
+    let (Some(at), Some(path), Ok(state), Ok(blobs)) = (
+        draft.parts.iter().position(candidate),
+        path,
+        context.state(),
+        context.blobs(),
+    ) else {
+        return draft;
+    };
+    let dir = signatures::dir(&state.config().dirs.config);
+    let key = draft.parts[at].blob;
+    let same = gio::spawn_blocking(move || {
+        let html = blobs.get(&key).ok().and_then(|data| String::from_utf8(data).ok());
+        html.is_some_and(|html| signatures::is_styled_html(&dir, &path, &html))
+    });
+    if same.await.unwrap_or(false) {
+        draft.parts[at].mime_type = identity::STYLED_SIGNATURE_TYPE.to_owned();
+    }
+    draft
 }
 
 /// A reply, reply all, forward or quick reply to `message`, `typed` above the quote, and the
@@ -1072,7 +1109,7 @@ impl Backend for StoreBackend {
                             .put(styled.as_bytes())
                             .map_err(|_| tr!("composer-signature-store-failed"))?;
                         let part = DraftPart {
-                            name: "signature.html".to_owned(),
+                            name: identity::STYLED_SIGNATURE_NAME.to_owned(),
                             mime_type: identity::STYLED_SIGNATURE_TYPE.to_owned(),
                             size: styled.len() as u64,
                             blob,

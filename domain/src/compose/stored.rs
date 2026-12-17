@@ -177,7 +177,7 @@ pub fn parse(raw: &[u8]) -> Option<StoredDraft> {
                 .content_id
                 .clone()
                 .filter(|id| shown.contains(id));
-            let mime_type = super::identity::message_part_type(&attachment.mime_type);
+            let mime_type = super::identity::file_type(&attachment.mime_type);
             Some(StoredPart {
                 name: safe_file_name(attachment.name.as_deref(), mime_type),
                 mime_type: mime_type.to_owned(),

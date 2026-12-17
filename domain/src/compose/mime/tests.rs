@@ -782,7 +782,7 @@ fn a_designed_signature_leaves_the_quoted_ones_alone() {
 #[test]
 fn a_forwarded_file_never_becomes_the_signature() {
     for mime_type in [
-        identity::STYLED_SIGNATURE_TYPE,
+        "application/x-sealwax-signature;v=2",
         "Application/X-Sealwax-Signature",
     ] {
         let raw = format!(

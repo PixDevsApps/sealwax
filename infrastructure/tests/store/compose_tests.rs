@@ -9,7 +9,7 @@ use crate::prelude::*;
 use rusqlite::Connection;
 use sealwax_domain::account::AccountKey;
 use sealwax_domain::compose::protect::Protection;
-use sealwax_domain::compose::{Draft, DraftPart, DraftSource, ReplyKind};
+use sealwax_domain::compose::{Draft, DraftPart, DraftSource, ReplyKind, identity};
 use sealwax_domain::model::{Address, DraftId, FolderRole, Headers};
 use std::path::PathBuf;
 
@@ -1462,4 +1462,89 @@ fn a_draft_that_changed_since_isnt_saved_over_or_discarded() {
     assert!(discarded.found && !discarded.changed);
     assert!(store.draft(id).recv_blocking().unwrap().is_none());
     assert_eq!(at(id, "stale", 3), DraftSaved::Gone);
+}
+
+/// A composer opens a draft that the quick reply still saves: it gets the text saved last, and
+/// what the quick reply has yet to save goes elsewhere.
+#[test]
+fn a_draft_is_opened_and_read_in_one_step() {
+    let cx = server();
+    let store = &cx.store;
+    let account = cx.account;
+    let text = |html: &str| Draft {
+        html: html.into(),
+        ..draft(account, 1)
+    };
+    let id = save(store, None, text("quick"), false);
+    let quick = |html: &str, revision| {
+        let save = SaveDraft {
+            id: Some(id),
+            draft: text(html),
+            open: false,
+            now: NOW,
+        };
+        store.save_draft_at(save, revision)
+    };
+    // The three are asked for in a row, none waiting for the one before it.
+    let before = quick("quick two", 1);
+    let opened = store.open_draft(id);
+    let after = quick("quick three", 2);
+    assert_eq!(
+        before.recv_blocking().unwrap(),
+        DraftSaved::Saved { id, revision: 2 }
+    );
+    let opened = opened.recv_blocking().unwrap().unwrap();
+    assert_eq!(
+        (opened.draft.html.as_str(), opened.revision, opened.open),
+        ("quick two", 2, true)
+    );
+    assert_eq!(after.recv_blocking().unwrap(), DraftSaved::Changed);
+    assert_eq!(store.open_drafts().recv_blocking().unwrap(), [id]);
+
+    // One in the outbox says so and isn't marked open.
+    save(store, Some(id), text("to send"), false);
+    store.queue_send(id, NOW + 8_000).recv_blocking().unwrap();
+    let opened = store.open_draft(id).recv_blocking().unwrap().unwrap();
+    assert_eq!((opened.send, opened.open), (Some(SendState::Queued), false));
+    assert!(
+        store
+            .open_draft(DraftId(id.0 + 1))
+            .recv_blocking()
+            .unwrap()
+            .is_none()
+    );
+}
+
+/// A forward keeps its files when the message it forwards leaves the store, whatever type they
+/// name; in any other draft of 1.8.1 the part of that type is the signature.
+#[test]
+fn a_forward_keeps_its_files_when_its_message_is_gone() {
+    let cx = server();
+    let store = &cx.store;
+    let account = cx.account;
+    let file = |mime_type: &str| DraftPart {
+        name: identity::STYLED_SIGNATURE_NAME.into(),
+        mime_type: mime_type.into(),
+        size: 3,
+        blob: BlobKey([9; 32]),
+        content_id: None,
+    };
+    let read = |kind, mime_type: &str| {
+        let written = Draft {
+            source: Some(DraftSource {
+                message: MessageId(987_654),
+                kind,
+            }),
+            parts: vec![file(mime_type)],
+            ..draft(account, 1)
+        };
+        let id = save(store, None, written, false);
+        let stored = store.draft(id).recv_blocking().unwrap().unwrap().draft;
+        assert_eq!(stored.source, None, "the message isn't in the store");
+        identity::is_styled_signature(&stored, &stored.parts[0])
+    };
+    const FIRST: &str = "application/x-sealwax-signature";
+    assert!(!read(ReplyKind::Forward, FIRST));
+    assert!(read(ReplyKind::Reply, FIRST));
+    assert!(read(ReplyKind::Forward, identity::STYLED_SIGNATURE_TYPE));
 }

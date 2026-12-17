@@ -53,6 +53,7 @@
 //! | `composer-measure-attach PATH` | Attaches PATH and reports how long the GTK thread went without a turn |
 //! | `composer-typing N` | Types N characters as key presses and reports key → change (Broadway's; informational) |
 //! | `composer-screenshot PATH` | Renders the main window, the card in it, to PATH |
+//! | `composer-old-forward signature\|file` | The last draft closed becomes a forward as 1.8.1 saved one whose message is gone since: the styled signature's part has the type of then, and holds the signature or another file's text |
 //! | `assert-composer count N` | Open composers |
 //! | `assert-composer state open\|minimized\|expanded` | The card's state in the dock |
 //! | `assert-composer bounds X,Y,W,H` | The card's rectangle in the dock, in px |
@@ -159,6 +160,7 @@ pub(super) const COMMANDS: &[(&str, usize, usize)] = &[
     ("composer-quick-draft", 1, 1),
     ("composer-crash", 0, 0),
     ("composer-store-copy", 0, 0),
+    ("composer-old-forward", 1, 1),
     ("composer-save-all", 0, 0),
     ("composer-edit-for", 2, 2),
     ("composer-measure-attach", 1, 1),
@@ -645,6 +647,7 @@ pub(super) async fn step(harness: &Harness, command: &str, args: &[String]) -> S
             COPY.with(|copy| copy.replace(stored.draft.message_id));
             store_message(harness, "copy", "drafts").await
         }
+        "composer-old-forward" => old_forward(harness, arg(0)).await,
         "composer-save-all" => {
             composer::save_all().await;
             settle(harness).await;
@@ -1545,6 +1548,44 @@ fn check_backend(what: &str, args: &[String]) -> StepResult {
         }
         _ => Err(format!("unknown composer check {what}")),
     }
+}
+
+async fn old_forward(harness: &Harness, holds: &str) -> StepResult {
+    let id = draft_named("last")?;
+    let store = harness.state.mailbox().shared_store().ok_or("no store")?;
+    let blobs = harness.state.mailbox().blobs().ok_or("no blobs")?;
+    let stored = store.draft(id).recv().await;
+    let mut draft = stored
+        .map_err(|error| error.to_string())?
+        .ok_or("gone")?
+        .draft;
+    let part = draft
+        .parts
+        .iter_mut()
+        .find(|part| part.name == "signature.html")
+        .ok_or("the draft has no styled signature")?;
+    part.mime_type = "application/x-sealwax-signature".into();
+    match holds {
+        "signature" => {}
+        "file" => {
+            part.blob = blobs
+                .put(b"<b>In the file</b>")
+                .map_err(|error| error.to_string())?;
+        }
+        other => return Err(format!("signature or file, not {other}")),
+    }
+    draft.source = Some(sealwax_domain::compose::DraftSource {
+        message: MessageId(987_654),
+        kind: ReplyKind::Forward,
+    });
+    let save = sealwax_infrastructure::store::SaveDraft {
+        id: Some(id),
+        draft,
+        open: false,
+        now: glib::real_time() / 1000,
+    };
+    let saved = store.save_draft(save).recv().await;
+    saved.map(drop).map_err(|error| error.to_string())
 }
 
 fn short(text: &str) -> String {

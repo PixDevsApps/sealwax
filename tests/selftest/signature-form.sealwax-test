@@ -3,6 +3,8 @@
 # writes the designed signature, its fields and its icons into the signatures folder and sets
 # signature_html for the address in accounts.toml; the form opens again with what was saved, and
 # Remove Signature takes the line out and leaves the files. The account's heading menu offers it.
+# A message shows the designed signature, and its hidden part is no attachment when the draft
+# opens again, nor in a forward saved by 1.8.1; a forwarded file of that type stays a file.
 # Every address and name is fictional.
 # Run: tools/headless.sh 39 target/debug/sealwax-selftest --self-test tests/selftest/signature-form.sealwax-test
 
@@ -41,6 +43,32 @@ assert-file-contains $TMP/config/sealwax/signatures/kari/kari@example.test.html 
 assert-file-contains $TMP/config/sealwax/signatures/kari/kari@example.test.html "sealwax-github.png"
 assert-file-contains $TMP/config/sealwax/signatures/kari/kari@example.test.html "https://fjordpost.example"
 assert-file-contains $TMP/config/sealwax/signatures/kari/kari@example.test.json "github.com/kari"
+
+# In a message, and in its draft opened again: the part that holds it isn't among the files.
+account-menu account-1
+sidebar-menu-click account-menu-signature
+wait-until assert-field signature-title "Lead engineer"
+key Escape
+wait-until assert-dialog none
+composer-open new
+wait-until assert-composer loaded true
+wait-until assert-composer eval "document.querySelector('.sw-signature').getAttribute('contenteditable')" false
+assert-composer attachments 0
+composer-insert Hei
+composer-close
+assert-composer db last attached signature.html
+composer-old-forward signature
+composer-open draft last
+wait-until assert-composer loaded true
+assert-composer attachments 0
+wait-until assert-composer eval "document.querySelector('.sw-signature').getAttribute('contenteditable')" false
+composer-close
+composer-old-forward file
+composer-open draft last
+wait-until assert-composer loaded true
+assert-composer attachments 1
+assert-composer eval "document.body.innerText.includes('In the file')" false
+composer-close
 
 # From the heading's menu it opens again with what was saved; Remove Signature takes the line
 # out of accounts.toml and leaves the files.

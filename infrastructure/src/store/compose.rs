@@ -6,7 +6,7 @@ use super::compose_api::{SendFailure, SendState, StoredDraft};
 use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ValueRef};
 use rusqlite::{Connection, OptionalExtension, params};
 use sealwax_domain::compose::protect::Protection;
-use sealwax_domain::compose::{Draft, DraftPart, DraftSource, ReplyKind};
+use sealwax_domain::compose::{Draft, DraftPart, DraftSource, ReplyKind, identity};
 use sealwax_domain::model::{AccountId, Address, BlobKey, DraftId, MessageId};
 use std::collections::BTreeSet;
 
@@ -169,6 +169,13 @@ pub(crate) fn read(conn: &Connection, id: DraftId) -> rusqlite::Result<Option<St
     let Some(mut stored) = found else {
         return Ok(None);
     };
+    // A forward stays one when the message it forwards is gone from the store, and then no
+    // longer says so: a part of the signature's first type is one of that message's files.
+    let forward: bool = conn
+        .prepare_cached("SELECT source_kind IS ?2 FROM drafts WHERE id = ?1")?
+        .query_row(params![id.0, kind_code(ReplyKind::Forward)], |row| {
+            row.get(0)
+        })?;
     stored.draft.parts = conn
         .prepare_cached(
             "SELECT name, mime_type, size, blob_key, content_id FROM draft_parts \
@@ -176,9 +183,13 @@ pub(crate) fn read(conn: &Connection, id: DraftId) -> rusqlite::Result<Option<St
         )?
         .query_map([id.0], |row| {
             let key: Vec<u8> = row.get(3)?;
+            let mime_type: String = row.get(1)?;
             Ok(DraftPart {
                 name: row.get(0)?,
-                mime_type: row.get(1)?,
+                mime_type: match forward {
+                    true => identity::file_type(&mime_type).to_owned(),
+                    false => mime_type,
+                },
                 size: row.get::<_, i64>(2)? as u64,
                 blob: BlobKey::from_slice(&key).unwrap_or(BlobKey([0; 32])),
                 content_id: row.get(4)?,
