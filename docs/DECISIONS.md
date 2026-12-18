@@ -2158,6 +2158,16 @@ GTK 4.24.2 (installed here 2026-11-26) still gets the patched daemon: its NEWS l
 
 **Consequences:** the maintainer doesn't review Chinese wording; a correction comes as a pull request from someone who reads it.
 
+### ADR-033 amendment — key names in sentences follow the language (2026-12-18)
+
+**Status:** Accepted — the owner, 2026-12-18 ("Yes to French key names"), on [issue #68](https://github.com/PixDevsApps/sealwax/issues/68), where a French translator asked whether sentences may say Échap, Entrée and Maj.
+
+**Decision:** "keys (Ctrl+R)" under **Not translated** means keys as written in a shortcut. A sentence that tells someone which key to press may name it as their keyboard does ("appuyez sur Entrée", "Annuler (Échap)"). Unchanged: shortcuts written out (Ctrl+Shift+P), the key labels Sealwax fills in (`{ $keys }`, `{ $key }`: `keymap.rs` makes them, in English), the `keys.toml` syntax (`<Shift>i`, `question`) and the search words. `nb.ftl` and `zh-CN.ftl` keep their English key names until their readers want otherwise.
+
+**Reason:** GTK's own translations already name the keys in the Keyboard Shortcuts dialog (GTK 4.24's French catalog: "Maj", "Échap."), so English names in a translated sentence were the odd ones out.
+
+**Consequences:** a translated window can show "Maj" in a sentence and the dialog but "Shift" in a shortcut label Sealwax writes; translating those labels needs a decision of its own.
+
 ## ADR-034 — TLS crypto from aws-lc-rs, with post-quantum key exchange (2026-12-04)
 
 **Status:** Accepted — the owner, 2026-12-04 ("perfect, I go with your recommendations"), on the recommendation made with the dependency update of the same day: rustls 0.23.48 deprecates `rustls::crypto::ring::default_provider()` ("*ring* does not support post-quantum algorithms"), so Sealwax stopped at 0.23.47. Replaces `ring` in ADR-007's lettre features and in [SECURITY.md](SECURITY.md#transport).
