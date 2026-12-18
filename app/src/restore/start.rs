@@ -15,7 +15,6 @@ use libadwaita as adw;
 use sealwax_infrastructure::backup::place::{self, PlaceError, Placed, Ready};
 use sealwax_infrastructure::xdg::SealwaxDirs;
 use std::ffi::OsString;
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
@@ -83,6 +82,12 @@ pub(super) fn keep(ready: Ready) {
     set(&RESTART, arguments(std::iter::empty()));
 }
 
+/// Sealwax starts again with a window once it has quit: after Update Now has installed a newer
+/// one (ADR-021 amendment, 2026-12-18), which [`exe`] then finds.
+pub(crate) fn restart_after_quit() {
+    set(&RESTART, arguments(std::iter::empty()));
+}
+
 fn set<T>(place: &Mutex<Option<T>>, value: T) {
     *place.lock().unwrap_or_else(PoisonError::into_inner) = Some(value);
 }
@@ -113,20 +118,13 @@ pub(crate) fn restart_if_asked() {
     eprintln!("Sealwax couldn't start again ({error}). Start it yourself to finish the restore.");
 }
 
-/// This program. An update may have replaced the file meanwhile, and Linux then adds a word to
-/// the old one's name: the new one is meant.
+/// This program: after an update, the new one.
 fn exe() -> Option<PathBuf> {
-    match std::env::current_exe() {
-        Ok(path) => {
-            let bytes = path.as_os_str().as_bytes();
-            let bytes = bytes.strip_suffix(b" (deleted)").unwrap_or(bytes);
-            Some(OsString::from_vec(bytes.to_vec()).into())
-        }
-        Err(error) => {
-            tracing::error!(%error, "Sealwax can't tell where its program is");
-            None
-        }
+    let exe = sealwax_infrastructure::update_install::running_program();
+    if exe.is_none() {
+        tracing::error!("Sealwax can't tell where its program is");
     }
+    exe
 }
 
 /// What a new Sealwax is started with to do what this one was `given` to do, and to open a window

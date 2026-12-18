@@ -104,7 +104,7 @@ pub(crate) fn install(app: &SealwaxApplication, state: &Rc<AppState>) {
     });
 }
 
-fn is_running() -> bool {
+pub(crate) fn is_running() -> bool {
     RUN.with_borrow(Option::is_some)
 }
 

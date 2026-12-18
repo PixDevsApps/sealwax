@@ -1889,6 +1889,30 @@ updates-copy = 复制命令
 updates-copied = 已复制
 # Announced to screen readers after the copy.
 updates-command-copied = 已复制更新命令
+updates-now-body = 当前版本为 { $running }。“立即更新”会下载并安装新版本，电脑会要求输入密码。之后 Sealwax 会自动重新启动。邮件、账户和设置都会保留。
+updates-now = 立即更新
+updates-terminal = 改为在终端中更新
+updates-updating-title = 正在更新到 Sealwax { $latest }
+updates-downloading = 正在下载更新。可以关闭此窗口，更新会继续进行，完成后 Sealwax 会重新启动。
+updates-downloaded = { $received } / { $total }
+updates-installing = 正在安装。电脑要求时请输入密码。
+updates-cancel = 取消更新
+updates-installed-title = Sealwax { $latest } 已安装
+updates-restarting = Sealwax 正在重新启动。
+updates-restart-ask = Sealwax 需要重新启动才能使用新版本。正在编写的草稿会先保存，并在重启后重新打开；正在进行的备份或恢复会停止。
+updates-restart = 立即重启
+updates-later = 稍后
+updates-not-installed-title = Sealwax { $latest } 未安装
+updates-try-again = 重试
+updates-now-unavailable = 此 Sealwax 无法自行安装更新。请改为在终端中更新。
+updates-now-missing = 该发行版本没有可供“立即更新”安装的文件。请改为在终端中更新。
+updates-now-disk = 无法在此电脑上保存下载的文件。请确认磁盘未满后重试。
+updates-now-unverified = 下载文件的签名与 Sealwax 的发布密钥不符，因此未安装任何内容。请稍后重试；如果再次发生，请联系 Sealwax 支持。
+updates-now-dismissed = 未输入密码，因此未安装任何内容。
+updates-now-not-allowed = 电脑不允许此次安装。请改为在终端中更新。
+updates-now-not-newer = 已安装此版本或更新的版本。请退出 Sealwax 并重新打开以使用新版本。
+updates-now-busy = 另一个安装或系统更新正在进行。请等它完成后重试。
+updates-now-failed = pacman 无法安装。请改为在终端中更新，终端会显示原因。
 
 ## Settings files (Preferences…, Customize Shortcuts…): notifications
 

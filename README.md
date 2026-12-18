@@ -12,7 +12,7 @@ Open a terminal (**Super + Return** on Omarchy), paste this line and press **Ent
 curl -L -o /tmp/sealwax.pkg.tar.zst https://github.com/PixDevsApps/sealwax/releases/latest/download/sealwax-x86_64.pkg.tar.zst && sudo pacman -U /tmp/sealwax.pkg.tar.zst
 ```
 
-Run the same line again to update; **Check for Updates…** in Sealwax's main menu says when there is a new version and gives you the line. To uninstall: `sudo pacman -R sealwax`.
+Run the same line again to update; **Check for Updates…** in Sealwax's main menu says when there is a new version, with an **Update Now** button that installs it and restarts Sealwax (from 1.9.2), and the line for a terminal. To uninstall: `sudo pacman -R sealwax`.
 
 **On other Linux systems** (Fedora, Ubuntu, Mint and others), install the Flatpak from Sealwax's own Flatpak repository:
 

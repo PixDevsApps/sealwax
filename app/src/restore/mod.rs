@@ -778,6 +778,11 @@ async fn follow(restore: Restore, view: &Weak<View>) -> Option<Result<Prepared, 
     restore.done.recv().await.ok()
 }
 
+/// Whether a restore is under way.
+pub(crate) fn is_running() -> bool {
+    RUN.with_borrow(Option::is_some)
+}
+
 /// The self-tests' view of the module.
 #[cfg(feature = "test-hooks")]
 pub(crate) mod hooks {

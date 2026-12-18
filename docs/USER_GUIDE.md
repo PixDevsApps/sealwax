@@ -28,7 +28,7 @@ This guide is for people who use Sealwax every day. It describes Sealwax 1.0. Ev
 
 Sealwax is made for Omarchy 4 (Arch Linux, Hyprland), and also runs on other Linux desktops with GTK 4 and a Secret Service such as gnome-keyring. On other Linux systems the Flatpak is the easy way ([INSTALL.md](../INSTALL.md#on-other-linux-systems-flatpak)); it updates with `flatpak update` or your software centre, so its menu has no Check for Updates….
 
-**Updating.** **Check for Updates…** in the main menu (or the palette) asks GitHub which Sealwax release is the latest and says whether you have it. When a newer one is out, it shows the command that installs it, with a **Copy Command** button: paste the command into a terminal, press Enter and type your computer's password when asked, then quit Sealwax (Ctrl+Q) and start it again. Sealwax never checks by itself and never installs anything itself.
+**Updating.** **Check for Updates…** in the main menu (or the palette) asks GitHub which Sealwax release is the latest and says whether you have it. When a newer one is out, click **Update Now**: Sealwax downloads it and checks that it is signed with Sealwax's release key, your computer asks for its password in a window of its own (Sealwax never sees the password), and once the new version is installed Sealwax starts again by itself. You can close the dialog meanwhile; Check for Updates… then shows how far it got, and the dialog comes back by itself if something goes wrong. While you're writing a message, Sealwax asks first (**Restart Now** or **Later**); what you wrote is saved and opens again. Update Now is there when Sealwax was installed with the package from INSTALL.md (version 1.9.2 or later) and the computer has polkit. **Update in a terminal instead** shows the command that does the same, with a **Copy Command** button: paste it into a terminal, press Enter and type your computer's password when asked, then quit Sealwax (Ctrl+Q) and start it again. Sealwax never checks or downloads by itself.
 
 ## First start and adding an account
 
@@ -815,6 +815,7 @@ Sealwax talks only to the servers your mail needs, and keeps each message sealed
 | Your browser | A link you chose to open, and the online user guide | When you open it |
 | Your desktop's notification server | A new message's sender and subject (only a count with `show = "count"`) | New mail, unless notifications are off |
 | GitHub (`api.github.com`) | A request for Sealwax's latest release, with nothing about you in it; GitHub sees your IP address | Only when you choose Check for Updates… |
+| GitHub (`github.com` and the host it sends release files from) | The download of the new version and its signature, with nothing about you in it; GitHub sees your IP address | Only when you click Update Now |
 
 Nothing else: **no telemetry**, no automatic update checks, no read receipts, no avatar lookups.
 
@@ -900,7 +901,8 @@ The folders follow `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG
 - **Old mail is missing.** The first sync keeps the last 90 days of each folder; scroll to the end of the list to load older mail, or use **Load Older Mail…** on the folder's or the account's menu to load back to a day or all of it ([Older mail](#older-mail)).
 - **Search misses a message** you know is there: in all folders, Trash and Junk are left out; a message whose text isn't downloaded is found by its headers and preview only. **Rebuild Search Index** (palette) indexes the stored mail again.
 - **Closing the window didn't quit Sealwax.** That is background mode: Ctrl+Q quits ([above](#notifications-and-background-mode)).
-- **After an update, Sealwax still behaves like the old version.** The old one is still running in the background: quit it with Ctrl+Q (or `pkill -TERM -x sealwax`) and start Sealwax again.
+- **After an update, Sealwax still behaves like the old version.** The old one is still running in the background: quit it with Ctrl+Q (or `pkill -TERM -x sealwax`) and start Sealwax again. (Update Now does this by itself, unless you chose **Later**.)
+- **Update Now says "Your computer didn't allow the install".** No program on your desktop could ask for the password (polkit's agent), or your account isn't allowed to install software. Use the command under **Update in a terminal instead**.
 
 ### Starting over
 

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- Update Now in Check for Updates (ADR-021 amendment, 2026-12-18): Sealwax runs its root helper
+     through pkexec, and the desktop's polkit agent asks for an administrator's password, every
+     time. The helper installs only a newer Sealwax signed with the release key. -->
+<policyconfig>
+  <vendor>Sealwax</vendor>
+  <vendor_url>https://github.com/PixDevsApps/sealwax</vendor_url>
+  <icon_name>io.github.pixdevsapps.Sealwax</icon_name>
+  <action id="io.github.pixdevsapps.Sealwax.install-update">
+    <description>Install a Sealwax update</description>
+    <description xml:lang="nb">Installer en oppdatering av Sealwax</description>
+    <description xml:lang="zh_CN">安装 Sealwax 更新</description>
+    <message>Sealwax wants to install its update. Enter your password to allow it.</message>
+    <message xml:lang="nb">Sealwax vil installere oppdateringen sin. Skriv inn passordet ditt for å tillate det.</message>
+    <message xml:lang="zh_CN">Sealwax 想要安装更新。请输入密码以允许。</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/sealwax/install-update</annotate>
+  </action>
+</policyconfig>

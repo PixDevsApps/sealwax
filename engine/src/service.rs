@@ -501,6 +501,19 @@ async fn run(shared: Arc<Shared>, commands: async_channel::Receiver<Command>) {
                 });
                 continue;
             }
+            Command::UpdateNow {
+                request,
+                version,
+                folder,
+            } => {
+                let shared = shared.clone();
+                crate::updates::start(request, version, folder, move |event| shared.send(event));
+                continue;
+            }
+            Command::CancelUpdate { request } => {
+                crate::updates::cancel(request);
+                continue;
+            }
             Command::OneClickUnsubscribe { request, uri } => {
                 let shared = shared.clone();
                 tokio::spawn(async move {

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Make a Sealwax release from the commit tagged v<version> (ADR-021). Three steps, in order:
 
-  python3 tools/release.py build    the Arch package, a tarball of its files for the AUR, the
-                                    package's THIRD-PARTY-LICENSES.txt and their SHA-256 sums, in
-                                    .local/release/<version>/
+  python3 tools/release.py build    the Arch package, its signature, a tarball of its files for
+                                    the AUR, the package's THIRD-PARTY-LICENSES.txt and their
+                                    SHA-256 sums, in .local/release/<version>/
   python3 tools/release.py github   the GitHub release v<version> with those files, the Flatpak's
                                     .flatpakref (tools/flatpak.py site wrote it) and the notes
                                     from CHANGELOG.md
@@ -13,11 +13,15 @@
 The version is Cargo.toml's. HEAD must be the commit tagged v<version>, the working tree clean,
 and CHANGELOG.md must have a "## <version>" section. build runs tools/package-source.py and
 makepkg (the Microsoft client ID as package-source.py finds it), in /var/tmp/sealwax-build, and
-stops if the package names the builder's home folder; github checks that again, and that the files
-are the ones build made from the tagged commit. github needs the tag pushed; aur needs the owner's AUR account and SSH key (SEALWAX_AUR_SSH_KEY names the key file
+stops if the package names the builder's home folder. It signs the package with the release key
+(the Flatpak repository's, in .local/flatpak/gpg or SEALWAX_FLATPAK_GPG_HOME), whose public half
+is packaging/release-key.asc, and stops unless the signature verifies with that file: Update Now
+installs nothing else (ADR-021 amendment, 2026-12-18). github checks all that again, and that the
+files are the ones build made from the tagged commit. github needs the tag pushed; aur needs the owner's AUR account and SSH key (SEALWAX_AUR_SSH_KEY names the key file
 if ssh doesn't find it). Publishing is the owner's act: an agent runs github and aur only on the
 owner's word.
 """
+import base64
 import gzip
 import hashlib
 import io
@@ -35,6 +39,14 @@ root = pathlib.Path(__file__).resolve().parents[1]
 AUR_REPO = "ssh://aur@aur.archlinux.org/sealwax-bin.git"
 AUR_TEMPLATE = root / "packaging" / "aur" / "sealwax-bin" / "PKGBUILD.in"
 STABLE_NAME = "sealwax-x86_64.pkg.tar.zst"
+# Update Now downloads the package and this detached signature of it, and installs the package
+# only if the signature verifies with RELEASE_KEY (ADR-021 amendment, 2026-12-18).
+SIGNATURE_NAME = STABLE_NAME + ".sig"
+RELEASE_KEY = root / "packaging" / "release-key.asc"
+# The release key is the Flatpak repository's (ADR-027), never committed.
+SIGNING_HOME = pathlib.Path(
+    os.environ.get("SEALWAX_FLATPAK_GPG_HOME") or root / ".local" / "flatpak" / "gpg"
+)
 # INSTALL.md's Flatpak command downloads this file through releases/latest, where GitHub counts
 # the downloads (ADR-027 amendment), so every release carries it. It is the one tools/flatpak.py
 # site wrote for the published repository; it changes only with that repository's address or key.
@@ -79,6 +91,7 @@ def files(ver: str) -> list[pathlib.Path]:
         out / STABLE_NAME,
         out / f"sealwax-{ver}-x86_64.tar.gz",
         out / "THIRD-PARTY-LICENSES.txt",
+        out / SIGNATURE_NAME,
         out / "SHA256SUMS",
     ]
 
@@ -103,6 +116,57 @@ def check_release(ver: str) -> None:
     if tagged != output("git", "rev-parse", "HEAD"):
         raise SystemExit(f"HEAD isn't the commit tagged {tag}")
     notes(ver)
+
+
+def dearmor(text: str) -> bytes:
+    """An ASCII-armored OpenPGP key's bytes: the lines between its headers and its checksum."""
+    lines = text.strip().splitlines()
+    try:
+        body = lines[lines.index("") + 1:]
+    except ValueError:
+        raise SystemExit(f"{RELEASE_KEY.relative_to(root)} isn't an armored key") from None
+    return base64.b64decode("".join(
+        line for line in body if not line.startswith(("-----", "="))
+    ))
+
+
+def check_signature(package: pathlib.Path, signature: pathlib.Path) -> None:
+    """Stops unless `signature` is a good signature of `package` by RELEASE_KEY, as gpgv checks it
+    on the user's computer."""
+    if not RELEASE_KEY.exists():
+        raise SystemExit(f"{RELEASE_KEY.relative_to(root)} is missing")
+    with tempfile.TemporaryDirectory() as tmp:
+        keyring = pathlib.Path(tmp) / "release-key.gpg"
+        keyring.write_bytes(dearmor(RELEASE_KEY.read_text()))
+        home = pathlib.Path(tmp) / "gnupg"
+        home.mkdir(mode=0o700)
+        ran = subprocess.run(
+            ["gpgv", "--homedir", str(home), "--keyring", str(keyring), "--status-fd", "1", "--",
+             str(signature), str(package)],
+            capture_output=True, env={**os.environ, "LC_ALL": "C"},
+        )
+    valid = any(line.startswith(b"[GNUPG:] VALIDSIG ") for line in ran.stdout.splitlines())
+    if ran.returncode != 0 or not valid:
+        raise SystemExit(
+            f"{signature.name} doesn't verify with {RELEASE_KEY.relative_to(root)}: "
+            "is it the release key's public half?"
+        )
+
+
+def sign(package: pathlib.Path, signature: pathlib.Path) -> None:
+    """A detached signature of `package` by the release key, checked as Update Now checks it."""
+    if not SIGNING_HOME.exists():
+        raise SystemExit(f"no release key in {SIGNING_HOME}: see tools/flatpak.py keygen")
+    listed = output("gpg", "--homedir", str(SIGNING_HOME), "--batch", "--with-colons",
+                    "--list-secret-keys")
+    fingerprint = next(
+        (line.split(":")[9] for line in listed.splitlines() if line.startswith("fpr:")), None
+    )
+    if fingerprint is None:
+        raise SystemExit(f"no secret key in {SIGNING_HOME}")
+    run("gpg", "--homedir", str(SIGNING_HOME), "--batch", "--yes", "--local-user", fingerprint,
+        "--detach-sign", "--output", str(signature), str(package))
+    check_signature(package, signature)
 
 
 def check_built(ver: str) -> None:
@@ -179,9 +243,10 @@ def build(ver: str) -> None:
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
-    named, stable, tarball, licenses, sums = files(ver)
+    named, stable, tarball, licenses, signature, sums = files(ver)
     shutil.copy2(package, named)
     shutil.copy2(package, stable)
+    sign(stable, signature)
     shutil.copy2(package_dir / licenses.name, licenses)
 
     # The package's own files (usr/…) as a plain tarball, for sealwax-bin: owned by root, in
@@ -213,11 +278,11 @@ def build(ver: str) -> None:
 
     lines = [
         f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}"
-        for path in (named, stable, tarball, licenses)
+        for path in (named, stable, tarball, licenses, signature)
     ]
     sums.write_text("\n".join(lines) + "\n")
     (out / COMMIT).write_text(commit + "\n")
-    for path in (named, stable, tarball, licenses, sums):
+    for path in (named, stable, tarball, licenses, signature, sums):
         print(path)
 
 
@@ -229,6 +294,9 @@ def github(ver: str) -> None:
         raise SystemExit(f"run build first: {', '.join(path.name for path in missing)} missing")
     # The files may have been changed since build checked them.
     check_built(ver)
+    named, stable, _, _, signature, _ = files(ver)
+    check_signature(stable, signature)
+    check_signature(named, signature)
     for path in files(ver)[:3]:
         check_paths(path)
     if not FLATPAK_REF.exists():

@@ -408,6 +408,11 @@ impl AppState {
     }
 
     /// The link to the engine; `EngineLink::attach` connects it.
+    /// Where this Sealwax keeps its files.
+    pub(crate) fn dirs(&self) -> &SealwaxDirs {
+        &self.config.dirs
+    }
+
     pub fn engine(&self) -> EngineLink {
         self.engine.clone()
     }

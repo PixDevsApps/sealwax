@@ -29,6 +29,9 @@
 //! | `engine-reply original-fetched ok\|offline\|needs-sign-in\|gone\|store\|other` | `OriginalFetched` for the last `fetch-original` taken (its field: `message`); `ok` carries the message `files.rs` stored, whole (ML-063) |
 //! | `engine-reply folder-changed ok\|offline\|taken\|not-allowed\|missing\|lost\|store`, `engine-reply folder-changed refused TEXT` | `FolderChanged` for the last `create-folder`, `rename-folder` or `delete-folder` taken (their fields: `account`, `parent` (`none`), `folder`, `name`); `ok` first makes the change in the app's store as the engine would (`folders.rs`); `refused` carries TEXT as the server's words (M9) |
 //! | `engine-reply update-checked VERSION\|running\|offline\|timeout\|certificate\|busy\|no-release\|unreadable` | `UpdateChecked` for the last `check-for-updates` taken: that release (`running`: this build's version) or the failure |
+//! | `engine-reply update-progress BYTES TOTAL\|unknown`, `engine-reply update-progress installing` | `UpdateProgress` for the last `update-now` taken (its fields: `version`, `folder`, the folder's name) |
+//! | `engine-reply update-installed ok\|unavailable\|disk\|unverified\|dismissed\|not-allowed\|not-newer\|busy\|failed\|offline\|timeout\|certificate\|no-release\|unreadable` | `UpdateInstalled` for the last `update-now` taken |
+//! | `setup-update-now BOOL` | Whether Check for Updates offers Update Now from then on, whatever this build is |
 //! | `engine-reply one-click-unsubscribed ok\|refused\|offline\|timeout\|not-confirmed` | `OneClickUnsubscribed` for the last `one-click-unsubscribe` taken (issue #14) |
 //! | `engine-reply-stale …` | The same events with a request id the app never used |
 //! | `setup-type NAME TEXT`, `setup-choose NAME ITEM`, `setup-click NAME` | Types into a field, picks a choice's item by its text (a security's `tls`, `starttls`; Incoming mail's `imap`, `pop3`; a combo row's too), clicks a visible, sensitive button |
@@ -44,7 +47,7 @@
 //! | `assert-toast TEXT` | The toast on screen says TEXT (`setup-dismiss-toasts` clears earlier ones) |
 //! | `assert-clipboard TEXT` | The text Sealwax last put on the clipboard is TEXT |
 //! | `assert-help-opened last URL\|none`, `assert-help-opened count N` | The last link User Guide, Contact Support… or About handed to the browser (ADR-028), and how many |
-//! | `assert-text-contains NAME TEXT` | A label's, a button's or an alert dialog's text (its heading and body) contains TEXT |
+//! | `assert-text-contains NAME TEXT` | A label's, a button's, a progress bar's, an expander's or an alert dialog's text (its heading and body) contains TEXT |
 //! | `assert-field NAME TEXT` | A text field's text or a choice's item (never the password's) |
 //! | `assert-account-status ADDRESS synced\|syncing\|offline\|needs-sign-in\|certificate\|quota\|partial\|sending-off\|add-again` | The sidebar's state of the account with ADDRESS |
 //! | `assert-account-folders ADDRESS TITLE,…` | The folders the sidebar shows for the account with ADDRESS, role folders first, by the titles it shows (M8) |
@@ -72,7 +75,7 @@ use sealwax_domain::updates::Version;
 use sealwax_engine::api::{
     AccountError, BodyError, Command, Event, FetchedPart, FirstSync, FolderChange, FolderError,
     OlderScope, OlderState, OlderTo, Original, Password, Refused, RequestId, SyncStatus,
-    UnsubscribeError, UpdateError,
+    UnsubscribeError, UpdateError, UpdateNowError, UpdateStep,
 };
 use sealwax_engine::imap::ServerText;
 use sealwax_engine::net::Trust;
@@ -97,6 +100,7 @@ pub(super) const COMMANDS: &[(&str, usize, usize)] = &[
     ("setup-respond", 2, 2),
     ("setup-dismiss-toasts", 0, 0),
     ("setup-still-waiting-after", 1, 1),
+    ("setup-update-now", 1, 1),
     ("assert-setup", 2, 2),
     ("assert-text-contains", 2, 2),
     ("assert-field", 2, 2),
@@ -265,6 +269,10 @@ pub(super) async fn step(harness: &Harness, command: &str, args: &[String]) -> S
         }
         "engine-reply" => reply(harness, args, false).await,
         "engine-reply-stale" => reply(harness, args, true).await,
+        "setup-update-now" => {
+            crate::updates::set_can_install(super::boolean(&args[0])?);
+            Ok(())
+        }
         "setup-still-waiting-after" => {
             setup::set_still_waiting_after(Duration::from_millis(number(&args[0])? as u64));
             Ok(())
@@ -538,6 +546,13 @@ pub(super) fn check(harness: &Harness, assertion: &str, args: &[String]) -> Step
                 label.label().to_string()
             } else if let Some(button) = found.downcast_ref::<gtk::Button>() {
                 button
+                    .label()
+                    .map(|label| label.to_string())
+                    .unwrap_or_default()
+            } else if let Some(bar) = found.downcast_ref::<gtk::ProgressBar>() {
+                bar.text().map(|text| text.to_string()).unwrap_or_default()
+            } else if let Some(expander) = found.downcast_ref::<gtk::Expander>() {
+                expander
                     .label()
                     .map(|label| label.to_string())
                     .unwrap_or_default()
@@ -908,6 +923,24 @@ fn fields(
             (kind, Some(*request), fields)
         }
         Command::CheckForUpdates { request } => ("check-for-updates", Some(*request), Vec::new()),
+        Command::UpdateNow {
+            request,
+            version,
+            folder,
+        } => (
+            "update-now",
+            Some(*request),
+            vec![
+                ("version", version.to_string()),
+                (
+                    "folder",
+                    folder
+                        .file_name()
+                        .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
+                ),
+            ],
+        ),
+        Command::CancelUpdate { request } => ("cancel-update", Some(*request), Vec::new()),
         Command::OneClickUnsubscribe { request, .. } => {
             ("one-click-unsubscribe", Some(*request), Vec::new())
         }
@@ -1211,6 +1244,24 @@ async fn reply(harness: &Harness, args: &[String], stale: bool) -> StepResult {
             request,
             result: update_result(answer)?,
         },
+        ("update-progress", [installing]) if installing == "installing" => Event::UpdateProgress {
+            request,
+            step: UpdateStep::Installing,
+        },
+        ("update-progress", [received, total]) => Event::UpdateProgress {
+            request,
+            step: UpdateStep::Downloading {
+                received: number(received)? as u64,
+                total: match total.as_str() {
+                    "unknown" => None,
+                    total => Some(number(total)? as u64),
+                },
+            },
+        },
+        ("update-installed", [outcome]) => Event::UpdateInstalled {
+            request,
+            result: update_now_result(outcome)?,
+        },
         ("one-click-unsubscribed", [answer]) => Event::OneClickUnsubscribed {
             request,
             result: match answer.as_str() {
@@ -1248,6 +1299,32 @@ fn update_result(answer: &str) -> Result<Result<Version, UpdateError>, String> {
             )
         })?),
     })
+}
+
+/// `update-installed`'s outcome.
+fn update_now_result(outcome: &str) -> Result<Result<(), UpdateNowError>, String> {
+    use sealwax_infrastructure::update_install::InstallError;
+    let install = UpdateNowError::Install;
+    Ok(Err(match outcome {
+        "ok" => return Ok(Ok(())),
+        "unavailable" => UpdateNowError::Unavailable,
+        "disk" => UpdateNowError::Disk,
+        "unverified" => install(InstallError::Unverified),
+        "dismissed" => install(InstallError::Dismissed),
+        "not-allowed" => install(InstallError::NotAllowed),
+        "not-newer" => install(InstallError::NotNewer),
+        "busy" => install(InstallError::Busy),
+        "failed" => install(InstallError::Failed),
+        download => match update_result(download)? {
+            Err(error) => UpdateNowError::Download(error),
+            Ok(_) => {
+                return Err(format!(
+                    "use ok, unavailable, disk, unverified, dismissed, not-allowed, not-newer, \
+                     busy, failed or a download failure, not {download}"
+                ));
+            }
+        },
+    }))
 }
 
 /// Hands `event` to the app as the fake engine (`engine-attach` first), for other modules'

@@ -18,6 +18,7 @@ OTHERS = {
     f"GIT_{role}_{key}": f"personal-{role}@example.invalid".lower()
     for role in ("AUTHOR", "COMMITTER") for key in ("NAME", "EMAIL")
 }
+REAL_GPG = shutil.which("gpg")
 NOREPLY = "PixDevsApps <196759304+PixDevsApps@users.noreply.github.com>"
 BUILDER = f"""#!/bin/bash
 [[ $1 == --version ]] && {{ echo stub; exit; }}
@@ -121,20 +122,45 @@ class Scratch(unittest.TestCase):
         self.git("tag", "--force", "v9.9.9")
 
 
+@unittest.skipUnless(REAL_GPG and shutil.which("gpgv"), "needs gpg and gpgv")
 class Packages(Scratch):
     """release.py github."""
 
-    def built(self):
-        """The files build leaves, from HEAD."""
+    def key(self, user):
+        """A throwaway signing key's folder (the real gpg; PATH's is a stand-in)."""
+        home = pathlib.Path(tempfile.mkdtemp(prefix="g", dir="/tmp"))
+        home.chmod(0o700)
+        self.addCleanup(shutil.rmtree, home, True)
+        self.addCleanup(subprocess.run, [REAL_GPG.replace("gpg", "gpgconf"), "--homedir", home,
+                                         "--kill", "all"], capture_output=True)
+        subprocess.run([REAL_GPG, "--homedir", home, "--batch", "--passphrase", "",
+                        "--quick-gen-key", user, "future-default", "sign", "never"],
+                       check=True, capture_output=True)
+        return home
+
+    def built(self, signer=None):
+        """The files build leaves, from HEAD: the package signed with the release key, whose
+        public half is packaging/release-key.asc, or by `signer`."""
         out = self.repo / ".local" / "release" / "9.9.9"
         out.mkdir(parents=True, exist_ok=True)
         names = ["sealwax-9.9.9-1-x86_64.pkg.tar.zst", "sealwax-x86_64.pkg.tar.zst",
                  "sealwax-9.9.9-x86_64.tar.gz"]
-        for name in names:
+        for name in names[::2]:
             with tarfile.open(out / name, "w:gz") as packed:
                 packed.addfile(tarfile.TarInfo("usr/bin/sealwax"), io.BytesIO())
+        # The stable name is a copy of the package.
+        shutil.copy(out / names[0], out / names[1])
         (out / "THIRD-PARTY-LICENSES.txt").write_text("licences")
         names.append("THIRD-PARTY-LICENSES.txt")
+        release = self.key("Release test")
+        (self.repo / "packaging" / "release-key.asc").write_bytes(subprocess.run(
+            [REAL_GPG, "--homedir", release, "--batch", "--armor", "--export"],
+            check=True, capture_output=True,
+        ).stdout)
+        subprocess.run([REAL_GPG, "--homedir", signer or release, "--batch", "--yes",
+                        "--detach-sign", "--output", out / "sealwax-x86_64.pkg.tar.zst.sig",
+                        out / "sealwax-x86_64.pkg.tar.zst"], check=True, capture_output=True)
+        names.append("sealwax-x86_64.pkg.tar.zst.sig")
         (out / "SHA256SUMS").write_text("".join(
             f"{hashlib.sha256((out / name).read_bytes()).hexdigest()}  {name}\n" for name in names
         ))
@@ -152,7 +178,13 @@ class Packages(Scratch):
         self.built()
         self.done("release", "github")
         self.assertIn("release create v9.9.9", self.uploaded())
+        self.assertIn("sealwax-x86_64.pkg.tar.zst.sig", self.uploaded())
         self.assertNotIn("COMMIT", self.uploaded())
+
+    def test_a_package_the_release_key_didnt_sign_is_refused(self):
+        self.built(signer=self.key("Somebody else"))
+        self.refused("doesn't verify with packaging/release-key.asc", "release", "github")
+        self.assertEqual(self.uploaded(), "")
 
     def test_an_annotated_tag_is_followed_to_its_commit(self):
         self.git("tag", "--force", "--annotate", "v9.9.9", "--message", "9.9.9")

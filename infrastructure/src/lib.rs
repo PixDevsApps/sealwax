@@ -24,4 +24,5 @@ pub mod settings_files;
 pub mod signatures;
 pub mod store;
 pub mod unread;
+pub mod update_install;
 pub mod xdg;

@@ -2,6 +2,11 @@
 
 Each release, newest first, in plain words. [INSTALL.md](INSTALL.md) says how to install, update and uninstall Sealwax.
 
+## Not released yet
+
+- **Update Now:** when Check for Updates… finds a new version, one click downloads it, checks that it is signed with Sealwax's release key, and installs it; your computer asks for its password in its own window, and Sealwax starts again by itself. You can close the dialog while it works. The terminal command is still there, under **Update in a terminal instead**. It works from this version on: the update to this version itself is done with the command, as before.
+- **Releases are signed:** each release's package now comes with a signature (`sealwax-x86_64.pkg.tar.zst.sig`), made with the same key as Sealwax's Flatpak repository.
+
 ## 1.9.1 — 2026-12-17
 
 Sealwax opens again when background mode is off.

@@ -205,6 +205,19 @@ pub enum Command {
     /// amendment): one HTTPS request, only when the user runs the command. Answered with one
     /// `UpdateChecked`.
     CheckForUpdates { request: RequestId },
+    /// Update Now (ADR-021 amendment, 2026-12-18): download `version`'s package and its
+    /// signature from its GitHub release into a folder of its own in `folder`, check the
+    /// signature, and install the package through `pkexec` and the package's root helper, whose
+    /// polkit agent asks for the password. Answered with `UpdateProgress` and one
+    /// `UpdateInstalled`. A `CancelUpdate` or a newer `UpdateNow` while it downloads ends it
+    /// without an answer; once it installs it can't be stopped.
+    UpdateNow {
+        request: RequestId,
+        version: Version,
+        folder: std::path::PathBuf,
+    },
+    /// Stops `request`'s `UpdateNow` if it is still downloading.
+    CancelUpdate { request: RequestId },
     /// Unsubscribe's one-click POST to `uri` (RFC 8058, ADR-023), after the user confirmed it.
     /// Answered with one `OneClickUnsubscribed`.
     OneClickUnsubscribe { request: RequestId, uri: String },
@@ -411,6 +424,16 @@ pub enum Event {
     UpdateChecked {
         request: RequestId,
         result: Result<Version, UpdateError>,
+    },
+    /// How `UpdateNow` gets on.
+    UpdateProgress {
+        request: RequestId,
+        step: UpdateStep,
+    },
+    /// The answer to `UpdateNow`: the package is installed, or why not.
+    UpdateInstalled {
+        request: RequestId,
+        result: Result<(), UpdateNowError>,
     },
     /// The answer to `OneClickUnsubscribe`.
     OneClickUnsubscribed {
@@ -651,6 +674,30 @@ pub enum UpdateError {
     NoRelease,
     #[error("GitHub's answer couldn't be read")]
     Unreadable,
+}
+
+/// Where an `UpdateNow` is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateStep {
+    /// The package downloads: `received` bytes of `total`, when the server said how many.
+    Downloading { received: u64, total: Option<u64> },
+    /// Downloaded and verified: the password dialog shows, then pacman installs it.
+    Installing,
+}
+
+/// Why Update Now didn't install the update.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum UpdateNowError {
+    /// This Sealwax can't install its own update: not the package's, or without polkit.
+    #[error("this Sealwax can't install its update")]
+    Unavailable,
+    #[error("the download failed: {0}")]
+    Download(UpdateError),
+    /// The downloaded files couldn't be written.
+    #[error("the download couldn't be kept")]
+    Disk,
+    #[error(transparent)]
+    Install(sealwax_infrastructure::update_install::InstallError),
 }
 
 /// Why a one-click unsubscribe didn't go through.

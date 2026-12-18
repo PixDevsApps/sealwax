@@ -14,8 +14,9 @@ optdepends=(
   'gnome-keyring: a Secret Service that keeps passwords and sign-in tokens'
   'hunspell: spell checking in the composer, with a dictionary such as hunspell-en_us'
   'hunspell-en_us: an English dictionary for spell checking (other hunspell dictionaries work too)'
+  'polkit: Update Now in Check for Updates, with the password asked for by the desktop'
 )
-makedepends=('rust' 'cargo' 'pkgconf')
+makedepends=('rust' 'cargo' 'pkgconf' 'gnupg')
 # The release profile carries no debug info, so a -debug package would be empty. makepkg's LTO
 # flags would compile aws-lc-sys's C code (ring's until 1.6.6) to GCC LTO bytecode, which Rust's
 # linker (rust-lld) can't read.
@@ -77,6 +78,14 @@ package() {
   done
   install -Dm644 packaging/icons/hicolor/scalable/apps/io.github.pixdevsapps.Sealwax.svg \
     "$pkgdir/usr/share/icons/hicolor/scalable/apps/io.github.pixdevsapps.Sealwax.svg"
+  # Update Now (ADR-021 amendment, 2026-12-18): the root helper pkexec runs, its polkit action,
+  # and the key releases are signed with, as the binary keyring gpgv reads.
+  install -Dm755 packaging/install-update "$pkgdir/usr/lib/sealwax/install-update"
+  install -Dm644 packaging/io.github.pixdevsapps.Sealwax.install-update.policy \
+    "$pkgdir/usr/share/polkit-1/actions/io.github.pixdevsapps.Sealwax.install-update.policy"
+  install -dm700 "$srcdir/gnupg"
+  gpg --homedir "$srcdir/gnupg" --batch --dearmor <packaging/release-key.asc >"$srcdir/release-key.gpg"
+  install -Dm644 "$srcdir/release-key.gpg" "$pkgdir/usr/share/sealwax/release-key.gpg"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/sealwax/LICENSE"
   install -Dm644 "$srcdir/THIRD-PARTY-LICENSES.txt" \
     "$pkgdir/usr/share/licenses/sealwax/THIRD-PARTY-LICENSES.txt"

@@ -11,6 +11,10 @@ pub const REPOSITORY: &str = "PixDevsApps/sealwax";
 /// The name every release gives its package (`tools/release.py`'s `STABLE_NAME`).
 pub const PACKAGE: &str = "sealwax-x86_64.pkg.tar.zst";
 
+/// The package's detached OpenPGP signature, beside it on every release since 1.9.2
+/// (Update Now, ADR-021 amendment of 2026-12-18).
+pub const SIGNATURE: &str = "sealwax-x86_64.pkg.tar.zst.sig";
+
 /// A release's version: three plain numbers.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Version {
@@ -75,9 +79,24 @@ pub fn compare(running: Version, latest: Version) -> Outcome {
 /// package to `/tmp` and installs it with pacman, which replaces the version installed.
 pub fn update_command(version: Version) -> String {
     format!(
-        "curl -L -o /tmp/sealwax.pkg.tar.zst \
-         https://github.com/{REPOSITORY}/releases/download/{}/{PACKAGE} \
-         && sudo pacman -U /tmp/sealwax.pkg.tar.zst",
+        "curl -L -o /tmp/sealwax.pkg.tar.zst {} && sudo pacman -U /tmp/sealwax.pkg.tar.zst",
+        package_url(version)
+    )
+}
+
+/// Where `version`'s package is downloaded from.
+pub fn package_url(version: Version) -> String {
+    release_file(version, PACKAGE)
+}
+
+/// Where `version`'s package's signature is downloaded from.
+pub fn signature_url(version: Version) -> String {
+    release_file(version, SIGNATURE)
+}
+
+fn release_file(version: Version, name: &str) -> String {
+    format!(
+        "https://github.com/{REPOSITORY}/releases/download/{}/{name}",
         version.tag()
     )
 }
@@ -139,6 +158,20 @@ mod tests {
             "curl -L -o /tmp/sealwax.pkg.tar.zst \
              https://github.com/PixDevsApps/sealwax/releases/download/v0.6.0/\
              sealwax-x86_64.pkg.tar.zst && sudo pacman -U /tmp/sealwax.pkg.tar.zst"
+        );
+    }
+
+    #[test]
+    fn update_now_downloads_that_release_and_its_signature() {
+        assert_eq!(
+            package_url(v(1, 10, 0)),
+            "https://github.com/PixDevsApps/sealwax/releases/download/v1.10.0/\
+             sealwax-x86_64.pkg.tar.zst"
+        );
+        assert_eq!(
+            signature_url(v(1, 10, 0)),
+            "https://github.com/PixDevsApps/sealwax/releases/download/v1.10.0/\
+             sealwax-x86_64.pkg.tar.zst.sig"
         );
     }
 

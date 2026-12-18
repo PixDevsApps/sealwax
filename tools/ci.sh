@@ -63,6 +63,7 @@ if grep -qaF -e '--self-test' -e 'SEALWAX_SELFTEST_ALLOW_LIVE' -e 'alex.berg@exa
 fi
 python3 tools/test_licenses.py
 python3 tools/test_release.py
+python3 tools/test_install_update.py
 
 if $ui; then
     mkdir -p .local

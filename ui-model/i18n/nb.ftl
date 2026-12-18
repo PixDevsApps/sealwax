@@ -1893,6 +1893,30 @@ updates-copy = Kopier kommando
 updates-copied = Kopiert
 # Announced to screen readers after the copy.
 updates-command-copied = Oppdateringskommandoen er kopiert
+updates-now-body = Du har { $running }. Oppdater nå laster ned den nye versjonen og installerer den; datamaskinen ber om passordet sitt. Deretter starter Sealwax på nytt av seg selv. E-posten, kontoene og innstillingene dine forblir som de er.
+updates-now = Oppdater nå
+updates-terminal = Oppdater i en terminal i stedet
+updates-updating-title = Oppdaterer til Sealwax { $latest }
+updates-downloading = Laster ned oppdateringen. Du kan lukke dette; oppdateringen fortsetter, og Sealwax starter på nytt når den er ferdig.
+updates-downloaded = { $received } av { $total }
+updates-installing = Installerer. Skriv inn passordet ditt når datamaskinen ber om det.
+updates-cancel = Avbryt oppdateringen
+updates-installed-title = Sealwax { $latest } er installert
+updates-restarting = Sealwax starter på nytt nå.
+updates-restart-ask = Sealwax må starte på nytt for å bruke den. Utkast du skriver lagres først og åpnes igjen; en sikkerhetskopi eller gjenoppretting som pågår stopper.
+updates-restart = Start på nytt nå
+updates-later = Senere
+updates-not-installed-title = Sealwax { $latest } ble ikke installert
+updates-try-again = Prøv igjen
+updates-now-unavailable = Denne Sealwax kan ikke installere oppdateringen selv. Oppdater i en terminal i stedet.
+updates-now-missing = Utgaven har ingen fil som Oppdater nå kan installere. Oppdater i en terminal i stedet.
+updates-now-disk = Nedlastingen kunne ikke lagres på denne datamaskinen. Sjekk at disken ikke er full, og prøv igjen.
+updates-now-unverified = Signaturen på nedlastingen stemte ikke med Sealwax' utgivelsesnøkkel, så ingenting ble installert. Prøv igjen senere; hvis det skjer igjen, kontakt Sealwax' brukerstøtte.
+updates-now-dismissed = Passordet ble ikke oppgitt, så ingenting ble installert.
+updates-now-not-allowed = Datamaskinen tillot ikke installasjonen. Oppdater i en terminal i stedet.
+updates-now-not-newer = Denne versjonen eller en nyere er allerede installert. Avslutt Sealwax og start den på nytt for å bruke den.
+updates-now-busy = En annen installasjon eller en systemoppdatering pågår. Prøv igjen når den er ferdig.
+updates-now-failed = pacman kunne ikke installere den. Oppdater i en terminal i stedet, så ser du hvorfor.
 
 ## Settings files (Preferences…, Customize Shortcuts…): notifications
 

@@ -1,0 +1,128 @@
+# Update Now (ADR-021 amendment, 2026-12-18): where this Sealwax can install its own update, a
+# newer release comes with Update Now, the command under an expander. Pressed, the engine is asked
+# to download that release into the cache's update folder; the dialog shows how far it got, and
+# Cancel Update offers it again. Closed, the update goes on: Check for Updates shows it without
+# asking GitHub again, and a failure opens the dialog by itself. Each failure says why, with Try
+# Again, the command, or both; never the command when the signature didn't verify. Installed,
+# Sealwax starts again at once, or after Restart Now while a draft is being written. The engine
+# is the script's: nothing is downloaded or installed, and Sealwax doesn't really restart.
+# Run: tools/headless.sh 57 target/debug/sealwax-selftest --self-test tests/selftest/update-now.sealwax-test
+
+desktop tiling
+resize 1440 900
+engine-attach
+setup-update-now true
+engine-expect none but load-older,folder-opened,microsoft-client,storage,accounts
+
+# The offer.
+action app.check-for-updates
+wait-until assert-shown check-for-updates true
+engine-expect check-for-updates
+engine-reply update-checked 99.1.2
+assert-text-contains check-for-updates "Sealwax 99.1.2 is available"
+assert-text-contains check-for-updates "Update Now downloads the new version and installs it"
+assert-text-contains update-now "Update Now"
+assert-text-contains update-terminal "Update in a terminal instead"
+assert-accessible dialog
+setup-click update-now
+
+# Downloading, then Cancel Update: the offer again.
+engine-expect update-now version=99.1.2 folder=update
+assert-text-contains check-for-updates "Updating to Sealwax 99.1.2"
+assert-text-contains check-for-updates "Downloading the update. You can close this"
+engine-reply update-progress 4200000 12700000
+# The sizes follow the system's number format.
+assert-text-contains update-progress "MB of 12"
+assert-accessible dialog
+setup-click update-cancel
+engine-expect cancel-update
+assert-text-contains check-for-updates "Sealwax 99.1.2 is available"
+engine-reply update-installed ok
+assert-text-contains check-for-updates "Sealwax 99.1.2 is available"
+assert-restore-restart false
+
+# Closed while it installs: Check for Updates shows it, and asks GitHub nothing.
+setup-click update-now
+engine-expect update-now version=99.1.2
+engine-reply update-progress 12700000 12700000
+setup-respond check-for-updates close
+wait-until assert-shown check-for-updates false
+engine-reply update-progress installing
+action app.check-for-updates
+wait-until assert-shown check-for-updates true
+assert-text-contains check-for-updates "Installing. Enter your password when your computer asks for it."
+assert-shown update-cancel false
+engine-expect none but load-older,folder-opened,microsoft-client,storage,accounts
+
+# The password dialog closed: Try Again, and the command under the expander.
+engine-reply update-installed dismissed
+assert-text-contains check-for-updates "Sealwax 99.1.2 wasn't installed"
+assert-text-contains check-for-updates "The password wasn't given, so nothing was installed."
+assert-text-contains update-now "Try Again"
+assert-text-contains update-terminal "Update in a terminal instead"
+assert-accessible dialog
+
+# A signature that didn't verify: Try Again only.
+setup-click update-now
+engine-expect update-now version=99.1.2
+engine-reply update-installed unverified
+assert-text-contains check-for-updates "didn't match Sealwax's release key, so nothing was installed"
+assert-text-contains update-now "Try Again"
+assert-shown update-terminal false
+assert-shown update-command false
+
+# The computer didn't allow it: the command.
+setup-click update-now
+engine-expect update-now version=99.1.2
+engine-reply update-installed not-allowed
+assert-text-contains check-for-updates "Your computer didn't allow the install."
+assert-shown update-now false
+assert-text-contains update-command "curl -L -o /tmp/sealwax.pkg.tar.zst https://github.com/PixDevsApps/sealwax/releases/download/v99.1.2/sealwax-x86_64.pkg.tar.zst && sudo pacman -U /tmp/sealwax.pkg.tar.zst"
+setup-respond check-for-updates close
+wait-until assert-shown check-for-updates false
+
+# A failure while the dialog is closed opens it.
+action app.check-for-updates
+wait-until assert-shown check-for-updates true
+engine-expect check-for-updates
+engine-reply update-checked 99.1.2
+setup-click update-now
+engine-expect update-now version=99.1.2
+setup-respond check-for-updates close
+wait-until assert-shown check-for-updates false
+engine-reply update-installed busy
+wait-until assert-shown check-for-updates true
+assert-text-contains check-for-updates "Another install or a system update is running."
+setup-respond check-for-updates close
+wait-until assert-shown check-for-updates false
+
+# Installed with a draft being written: Later keeps this Sealwax, Restart Now starts the new one.
+triage-account Work work
+composer-backend store
+composer-open new
+composer-wait
+engine-expect submission-limit
+composer-type "ola@example.org,"
+action app.check-for-updates
+wait-until assert-shown check-for-updates true
+engine-expect check-for-updates
+engine-reply update-checked 99.1.2
+setup-click update-now
+engine-expect update-now version=99.1.2
+engine-reply update-installed ok
+assert-text-contains check-for-updates "Sealwax 99.1.2 is installed"
+assert-text-contains check-for-updates "Drafts you're writing are saved first and open again"
+assert-accessible dialog
+setup-respond check-for-updates close
+wait-until assert-shown check-for-updates false
+sleep 2000
+assert-restore-restart false
+action app.check-for-updates
+wait-until assert-shown check-for-updates true
+engine-expect check-for-updates
+engine-reply update-checked 99.1.2
+setup-click update-now
+engine-expect update-now version=99.1.2
+engine-reply update-installed ok
+setup-click update-restart
+wait-until assert-restore-restart true

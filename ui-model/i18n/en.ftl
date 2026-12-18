@@ -2306,6 +2306,36 @@ updates-copy = Copy Command
 updates-copied = Copied
 # Announced to screen readers after the copy.
 updates-command-copied = The update command is copied
+# Update Now (shown when this Sealwax can install the update itself). { $running } is this Sealwax's version.
+updates-now-body = You have { $running }. Update Now downloads the new version and installs it; your computer asks for its password. Sealwax then starts again by itself. Your mail, accounts and settings stay as they are.
+updates-now = Update Now
+# An expander under Update Now, with the terminal command inside.
+updates-terminal = Update in a terminal instead
+# { $latest } is the version being installed.
+updates-updating-title = Updating to Sealwax { $latest }
+updates-downloading = Downloading the update. You can close this; the update goes on, and Sealwax starts again when it's done.
+# { $received } and { $total } are sizes, such as 4.2 MB.
+updates-downloaded = { $received } of { $total }
+updates-installing = Installing. Enter your password when your computer asks for it.
+updates-cancel = Cancel Update
+# { $latest } is the version installed.
+updates-installed-title = Sealwax { $latest } is installed
+updates-restarting = Sealwax starts again now.
+updates-restart-ask = Sealwax needs to start again to use it. Drafts you're writing are saved first and open again; a backup or restore under way stops.
+updates-restart = Restart Now
+updates-later = Later
+# { $latest } is the version that wasn't installed.
+updates-not-installed-title = Sealwax { $latest } wasn't installed
+updates-try-again = Try Again
+updates-now-unavailable = This Sealwax can't install its update itself. Update in a terminal instead.
+updates-now-missing = The release has no file that Update Now can install. Update in a terminal instead.
+updates-now-disk = The download couldn't be saved on this computer. Check that the disk isn't full, then try again.
+updates-now-unverified = The download's signature didn't match Sealwax's release key, so nothing was installed. Try again later; if it happens again, contact Sealwax's support.
+updates-now-dismissed = The password wasn't given, so nothing was installed.
+updates-now-not-allowed = Your computer didn't allow the install. Update in a terminal instead.
+updates-now-not-newer = This version or a newer one is already installed. Quit Sealwax and start it again to use it.
+updates-now-busy = Another install or a system update is running. Try again when it's done.
+updates-now-failed = pacman couldn't install it. Update in a terminal instead, which shows why.
 
 ## Settings files (Preferences…, Customize Shortcuts…): notifications
 

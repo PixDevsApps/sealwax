@@ -14,7 +14,7 @@ sealwax-domain.workspace = true
 sealwax-infrastructure.workspace = true
 oo7.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["io-util"] }
+tokio = { workspace = true, features = ["io-util", "fs"] }
 tracing.workspace = true
 zeroize.workspace = true
 async-channel.workspace = true

@@ -84,6 +84,20 @@ Each milestone's exit criteria are the acceptance list. Results go here as dated
 
 ## Results
 
+### Update Now ([ADR-021 amendment](DECISIONS.md#adr-021-amendment--update-now-signed-releases-installed-through-polkit-2026-12-18)), not released yet — 2026-12-18
+
+This machine (GTK 4.24.2, GnuPG 2.4.9, polkit 128, pacman 7.1.0), on the feature's branch in a worktree with its own `target`.
+
+| Check | Result | Verdict |
+| --- | --- | --- |
+| `LC_ALL=C.UTF-8 SEALWAX_CI_DISPLAY=171 bash tools/ci.sh --ui` | Exit 0: 1,827 passed, 0 failed, 98 ignored; 124 scripts, 11,705 of 11,705 steps (`update-now` 101, `updates` 62); `test_release.py` 14, `test_install_update.py` 6; hostile `production_failures=[] cases=60 dns=production=0 control=11 glib_criticals=0`. A run before without `LC_ALL=C.UTF-8` stopped at `composer-attachments` (the machine's "290,0 kB" against the script's "290.0"), unrelated | Pass |
+| `infrastructure/tests/update_verify.rs` with the real `gpg` and `gpgv` and throwaway keys | A good detached signature passes; a changed package, another key, a signed message instead of a detached signature, a signature over 16 KiB and a missing one fail | Pass |
+| `tools/test_install_update.py`: the root helper as this user, its paths pointed into a scratch folder, stand-ins for pacman and setpriv, the real gpgv, vercmp and getent | Installs a newer signed `sealwax` from its own copy, read through `setpriv` as the asking user; refuses another key or a changed file (4), the same or an older version, another package, none installed (5), a locked database (6), a failing pacman (7), files it can't read or too large (3), and a run without `PKEXEC_UID` or with other arguments (2); its folder never stays | Pass |
+| The engine's download from a real release: `cargo test -p sealwax-engine updates::tests::github_file -- --ignored` (1.9.1's `SHA256SUMS`, through GitHub's redirect to its file host) | Downloaded, holds the package's name | Pass |
+| `pkcheck` without interaction, from a process outside the login session (as a Sealwax a launcher started over D-Bus): an action with `allow_any=no`, `allow_active=auth_admin_keep` | `auth_admin_keep`, exit 2 ("requires authentication"): polkit counts such a process as the active session's, so it asks rather than refuses | Pass |
+| The package build with the helper, the policy and the key; the clean-container install test's new checks of them | Not run (makepkg and Docker need the owner's word) | Not verified |
+| The real flow: pkexec's password dialog in Omarchy's shell, the helper as root, pacman installing, the restart into the new version | Not run; possible from 1.9.2 to the release after it, or with the helper by hand on a signed test package | Not verified |
+
 ### 1.9.1 — 2026-12-17
 
 This machine (GTK 4.24.2). The changes since 1.9.0: the window a start was asked for with background mode off ([issue #67](https://github.com/PixDevsApps/sealwax/issues/67)), and mail-parser vendored with one correction ([vendor/README.md](../vendor/README.md)).

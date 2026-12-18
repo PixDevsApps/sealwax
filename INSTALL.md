@@ -98,17 +98,19 @@ Other bars and scripts can use `sealwax --unread`, which prints the number (and 
 
 ## Updates
 
-**To see whether there is a new version,** open Sealwax's main menu (the button with three lines, ☰, at the top of the message list) and choose **Check for Updates…**. Sealwax asks GitHub and says "You have the latest version", or shows the command that installs the new one: click **Copy Command**, paste it into a terminal (see [how](#before-you-start)) and press **Enter**.
+**To see whether there is a new version,** open Sealwax's main menu (the button with three lines, ☰, at the top of the message list) and choose **Check for Updates…**. Sealwax asks GitHub and says "You have the latest version", or offers the new one.
 
-**To update, run the [install command](#with-one-command-easiest) again.** It always fetches the newest Sealwax and installs it over the one you have. Sealwax doesn't update by itself.
+**To update from Sealwax (version 1.9.2 and later):** click **Update Now**. Sealwax downloads the new version and checks that it is signed with Sealwax's release key; then your computer asks for its password, in its own window, and the new version is installed. Sealwax starts again by itself. You can close the dialog meanwhile: the update goes on, and Check for Updates… shows how far it got. If you're writing a message, Sealwax saves it and asks before it starts again; the message opens again afterwards. Update Now needs polkit, which Omarchy and most desktops have.
+
+**To update in a terminal,** run the [install command](#with-one-command-easiest) again. It always fetches the newest Sealwax and installs it over the one you have. Check for Updates… also shows the command for the new version (under **Update in a terminal instead**): click **Copy Command**, paste it into a terminal (see [how](#before-you-start)) and press **Enter**. Versions before 1.9.2 have no Update Now, so the update to 1.9.2 is done this way.
 
 **The Flatpak** updates with your other Flatpak apps: `flatpak update` in a terminal, or your software centre's updates page. Check for Updates… isn't in its menu.
 
-**After an update, restart Sealwax:** click its window and press **Ctrl + Q**, then start it again. Closing the window isn't enough, because Sealwax keeps running in the background to check for new mail.
+**After an update in a terminal, restart Sealwax:** click its window and press **Ctrl + Q**, then start it again. Closing the window isn't enough, because Sealwax keeps running in the background to check for new mail.
 
 Your mail, accounts and settings stay as they are. When a new version needs to change how your mail is stored on the computer, it does that by itself the first time it starts. [CHANGELOG.md](CHANGELOG.md) says what's new in each version.
 
-Sealwax never checks for updates by itself: only when you choose Check for Updates… does it ask GitHub, and that request carries nothing about you. New versions come only when you install them.
+Sealwax never checks for updates by itself: only when you choose Check for Updates… does it ask GitHub, and only when you click Update Now does it download the new version; those requests carry nothing about you. New versions come only when you install them.
 
 ## Uninstall Sealwax
 

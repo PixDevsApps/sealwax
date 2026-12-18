@@ -15,6 +15,7 @@ optdepends=(
   'gnome-keyring: a Secret Service that keeps passwords and sign-in tokens'
   'hunspell: spell checking in the composer, with a dictionary such as hunspell-en_us'
   'hunspell-en_us: an English dictionary for spell checking (other hunspell dictionaries work too)'
+  'polkit: Update Now in Check for Updates, with the password asked for by the desktop'
 )
 provides=("sealwax=$pkgver")
 conflicts=('sealwax')

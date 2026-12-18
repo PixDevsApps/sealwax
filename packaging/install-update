@@ -1,0 +1,64 @@
+#!/bin/bash
+# Installs a Sealwax update as root: Update Now in Check for Updates (ADR-021 amendment,
+# 2026-12-18). Sealwax runs it through pkexec, whose polkit action
+# (io.github.pixdevsapps.Sealwax.install-update) names this file; the desktop's polkit agent
+# asks for the password.
+#
+#   /usr/lib/sealwax/install-update PACKAGE SIGNATURE
+#
+# It reads both files as the user who asked (PKEXEC_UID), into a folder of root's, so it never
+# reads a file that user couldn't. It installs only a package with a good signature by the
+# release key the installed package ships, named sealwax, newer than the Sealwax pacman has
+# installed. Exit codes, which Sealwax reads (sealwax_infrastructure::update_install):
+#   0 installed
+#   2 not run as pkexec runs it
+#   3 a file couldn't be read, or is too large
+#   4 the signature didn't verify
+#   5 not a newer Sealwax, or no Sealwax installed with pacman
+#   6 pacman's database is locked: another install is running
+#   7 pacman couldn't install it
+set -u
+umask 077
+export PATH=/usr/bin LC_ALL=C
+
+readonly KEYRING=/usr/share/sealwax/release-key.gpg
+readonly NAME=sealwax
+readonly LOCK=/var/lib/pacman/db.lck
+readonly MAX_PACKAGE=$((256 * 1024 * 1024))
+readonly MAX_SIGNATURE=16384
+readonly WORK_IN=/var/tmp
+
+[[ $EUID -eq 0 && $# -eq 2 && ${PKEXEC_UID:-} =~ ^[0-9]+$ ]] || exit 2
+package=$1
+signature=$2
+group=$(getent passwd "$PKEXEC_UID" | cut -d: -f4)
+[[ $group =~ ^[0-9]+$ ]] || exit 2
+
+work=$(mktemp -d "$WORK_IN/sealwax-update.XXXXXXXXXX") || exit 3
+trap 'rm -rf -- "$work"' EXIT
+
+# SOURCE TARGET LIMIT: SOURCE read as the user who asked, at most LIMIT bytes.
+read_as_user() {
+    setpriv --reuid="$PKEXEC_UID" --regid="$group" --clear-groups -- \
+        head -c "$(($3 + 1))" -- "$1" >"$2" 2>/dev/null || return 1
+    (($(stat -c %s -- "$2") <= $3))
+}
+
+read_as_user "$package" "$work/package" "$MAX_PACKAGE" || exit 3
+read_as_user "$signature" "$work/signature" "$MAX_SIGNATURE" || exit 3
+
+mkdir -m 700 -- "$work/gnupg" || exit 4
+status=$(gpgv --homedir "$work/gnupg" --keyring "$KEYRING" --status-fd 1 -- \
+    "$work/signature" "$work/package" 2>/dev/null) || exit 4
+grep -q '^\[GNUPG:\] VALIDSIG ' <<<"$status" || exit 4
+
+info=$(pacman -Qip "$work/package" 2>/dev/null) || exit 5
+name=$(sed -n 's/^Name *: //p' <<<"$info")
+version=$(sed -n 's/^Version *: //p' <<<"$info")
+[[ $name == "$NAME" && -n $version ]] || exit 5
+installed=$(pacman -Q "$NAME" 2>/dev/null) || exit 5
+installed=${installed#"$NAME "}
+(($(vercmp "$version" "$installed") > 0)) || exit 5
+
+[[ -e $LOCK ]] && exit 6
+pacman -U --noconfirm "$work/package" || exit 7

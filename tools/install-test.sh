@@ -36,6 +36,13 @@ if [[ ${1:-} == --inside ]]; then
         fi
     done
     pacman -Qlq sealwax | grep '^/usr/share/licenses/sealwax/'
+    # Update Now's root helper, its polkit action and the release key (ADR-021 amendment,
+    # 2026-12-18): the key must be one gpgv reads.
+    [[ $(stat -c '%a %U' /usr/lib/sealwax/install-update) == "755 root" ]]
+    test -f /usr/share/polkit-1/actions/io.github.pixdevsapps.Sealwax.install-update.policy
+    mkdir -m 700 /tmp/gnupg-check
+    gpg --homedir /tmp/gnupg-check --batch --show-keys /usr/share/sealwax/release-key.gpg |
+        grep -q F4B547DC29F4B463333B0778C3A84406A8A78141
     if grep -qaF -e '--self-test' -e 'SEALWAX_SELFTEST_ALLOW_LIVE' -e 'alex.berg@example.test' \
         /usr/bin/sealwax; then
         echo "/usr/bin/sealwax holds self-test code" >&2
