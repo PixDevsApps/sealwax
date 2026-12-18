@@ -104,6 +104,12 @@
   </screenshots>
 
   <releases>
+    <release version="1.9.2" date="2026-12-18" type="stable">
+      <url type="details">https://github.com/PixDevsApps/sealwax/releases/tag/v1.9.2</url>
+      <description>
+        <p>Check for Updates now has an Update Now button: Sealwax downloads the new version, checks that it is signed with Sealwax's release key, installs it once you have typed your password in your computer's own window, and starts again by itself. The terminal command is still there. Each release's package now comes with a signature.</p>
+      </description>
+    </release>
     <release version="1.9.1" date="2026-12-17" type="stable">
       <url type="details">https://github.com/PixDevsApps/sealwax/releases/tag/v1.9.1</url>
       <description>
