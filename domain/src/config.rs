@@ -1219,8 +1219,14 @@ mod tests {
             LanguageChoice::Fixed(Language::SimplifiedChinese)
         );
         assert_eq!(
+            language("[appearance]\nlanguage = \"fr\"\n"),
+            LanguageChoice::Fixed(Language::French)
+        );
+        assert_eq!(
             errors("[appearance]\nlanguage = \"xx\"\n"),
-            ["line 2, column 12: language is \"system\", \"en\", \"nb\" or \"zh-CN\", not \"xx\""]
+            [
+                "line 2, column 12: language is \"system\", \"en\", \"nb\", \"zh-CN\" or \"fr\", not \"xx\""
+            ]
         );
         assert_eq!(
             errors("language = \"en\"\n"),

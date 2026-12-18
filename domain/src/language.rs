@@ -11,6 +11,8 @@ pub enum Language {
     NorwegianBokmal,
     /// Simplified Chinese.
     SimplifiedChinese,
+    /// French.
+    French,
     /// English, accented and lengthened, inside brackets (`[Ŝéàľŵàẋ ~~]`): for finding words
     /// that don't come from a catalog and labels too narrow for longer translations. Never
     /// offered in the app; `language = "pseudo"` in `config.toml` turns it on.
@@ -19,17 +21,19 @@ pub enum Language {
 
 impl Language {
     /// The languages the Language dialog offers, in its order.
-    pub const LISTED: [Self; 3] = [
+    pub const LISTED: [Self; 4] = [
         Self::English,
         Self::NorwegianBokmal,
         Self::SimplifiedChinese,
+        Self::French,
     ];
 
     /// Every language, the pseudo-locale too.
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::English,
         Self::NorwegianBokmal,
         Self::SimplifiedChinese,
+        Self::French,
         Self::Pseudo,
     ];
 
@@ -40,6 +44,7 @@ impl Language {
             Self::English => "en",
             Self::NorwegianBokmal => "nb",
             Self::SimplifiedChinese => "zh-CN",
+            Self::French => "fr",
             Self::Pseudo => "pseudo",
         }
     }
@@ -50,6 +55,7 @@ impl Language {
             Self::English => "English",
             Self::NorwegianBokmal => "Norsk bokmål",
             Self::SimplifiedChinese => "简体中文",
+            Self::French => "Français",
             Self::Pseudo => "[Ƥšéûðö]",
         }
     }
@@ -61,6 +67,7 @@ impl Language {
             Self::English | Self::Pseudo => "en",
             Self::NorwegianBokmal => "nb_NO:nb:no_NO:no",
             Self::SimplifiedChinese => "zh_CN:zh",
+            Self::French => "fr_FR:fr",
         }
     }
 
@@ -256,6 +263,19 @@ mod tests {
             env("zh-Hant:zh_CN:en", "", "", "en_US.UTF-8").language(),
             Language::SimplifiedChinese
         );
+    }
+
+    #[test]
+    fn french_locales_name_french() {
+        for locale in ["fr", "fr_FR.UTF-8", "fr_BE.UTF-8", "fr_CA", "fr-CH"] {
+            assert_eq!(
+                Language::from_locale(locale),
+                Some(Language::French),
+                "{locale}"
+            );
+        }
+        assert_eq!(Language::from_tag("fr"), Some(Language::French));
+        assert_eq!(env("", "", "", "fr_FR.UTF-8").language(), Language::French);
     }
 
     #[test]
