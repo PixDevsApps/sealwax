@@ -84,7 +84,21 @@ Each milestone's exit criteria are the acceptance list. Results go here as dated
 
 ## Results
 
-### Update Now ([ADR-021 amendment](DECISIONS.md#adr-021-amendment--update-now-signed-releases-installed-through-polkit-2026-12-18)), not released yet — 2026-12-18
+### 1.9.2 — 2026-12-18
+
+This machine (GTK 4.24.2, GnuPG 2.4.9). The change since 1.9.1: Update Now (the entry below), with releases signed by the Flatpak repository's key.
+
+| Check | Result | Verdict |
+| --- | --- | --- |
+| `LC_ALL=C.UTF-8 SEALWAX_CI_DISPLAY=171 bash tools/ci.sh --ui` on `2a42003` (its own worktree and `target`) | Exit 0: 1,827 passed, 0 failed, 98 ignored; 124 scripts, 11,705 of 11,705 steps; hostile `production_failures=[] cases=60 dns=production=0 control=11 glib_criticals=0` | Pass |
+| The push range (`1fa199e..2a42003`) scanned; `tools/advisories.py` (RustSec `f609dda`) | Two commits; no personal data, no co-author line, no working docs; `Cargo.lock` 510 packages, 0 vulnerabilities (8 informational matches) | Pass |
+| `python3 tools/release.py build` on `v1.9.2` | Exit 0; `check()` 1,495 passed, 0 failed, 98 ignored; package `d469c86e…`, the stable copy the same bytes; `gpgv` with `packaging/release-key.asc` finds a good signature by `F4B547DC…8141`; the package holds `/usr/lib/sealwax/install-update`, the polkit action and `/usr/share/sealwax/release-key.gpg` | Pass |
+| The clean-container install test (`sealwax-selftest` from `2a42003`) | In a fresh `archlinux:base` container the helper is mode 755 owned by root, the policy is there, gpg reads the keyring; `install-smoke` 16 of 16 steps | Pass |
+| `python3 tools/flatpak.py build` and `site` | Metainfo and desktop file valid; `/app/bin/sealwax` 29,139,360 bytes; commit `7ad6c221…` (parent `8fcaa25b…`, 1.9.1) | Pass |
+| The release [v1.9.2](https://github.com/PixDevsApps/sealwax/releases/tag/v1.9.2) and the Flatpak repository (`sealwax-flatpak` `f92a848`), downloaded again | The latest release, seven files with the signature; `releases/latest/download/` gives the package and signature Update Now asks for, their sums the same and `gpgv` `VALIDSIG F4B547DC…8141`; GitHub Pages serve the 1.9.2 `summary` byte for byte, the `.flatpakref` the same as the release's, and the commit pulled from it has a good signature | Pass |
+| Update Now for real: from 1.9.2 to the release after it (pkexec's dialog, the helper as root, the restart); the Flatpak in a live window; real mail accounts | Not run | Not verified |
+
+### Update Now ([ADR-021 amendment](DECISIONS.md#adr-021-amendment--update-now-signed-releases-installed-through-polkit-2026-12-18)), released in 1.9.2 — 2026-12-18
 
 This machine (GTK 4.24.2, GnuPG 2.4.9, polkit 128, pacman 7.1.0), on the feature's branch in a worktree with its own `target`.
 
@@ -95,7 +109,7 @@ This machine (GTK 4.24.2, GnuPG 2.4.9, polkit 128, pacman 7.1.0), on the feature
 | `tools/test_install_update.py`: the root helper as this user, its paths pointed into a scratch folder, stand-ins for pacman and setpriv, the real gpgv, vercmp and getent | Installs a newer signed `sealwax` from its own copy, read through `setpriv` as the asking user; refuses another key or a changed file (4), the same or an older version, another package, none installed (5), a locked database (6), a failing pacman (7), files it can't read or too large (3), and a run without `PKEXEC_UID` or with other arguments (2); its folder never stays | Pass |
 | The engine's download from a real release: `cargo test -p sealwax-engine updates::tests::github_file -- --ignored` (1.9.1's `SHA256SUMS`, through GitHub's redirect to its file host) | Downloaded, holds the package's name | Pass |
 | `pkcheck` without interaction, from a process outside the login session (as a Sealwax a launcher started over D-Bus): an action with `allow_any=no`, `allow_active=auth_admin_keep` | `auth_admin_keep`, exit 2 ("requires authentication"): polkit counts such a process as the active session's, so it asks rather than refuses | Pass |
-| The package build with the helper, the policy and the key; the clean-container install test's new checks of them | Not run (makepkg and Docker need the owner's word) | Not verified |
+| The package build with the helper, the policy and the key; the clean-container install test's new checks of them | Run for the release: see 1.9.2 | Pass |
 | The real flow: pkexec's password dialog in Omarchy's shell, the helper as root, pacman installing, the restart into the new version | Not run; possible from 1.9.2 to the release after it, or with the helper by hand on a signed test package | Not verified |
 
 ### 1.9.1 — 2026-12-17
