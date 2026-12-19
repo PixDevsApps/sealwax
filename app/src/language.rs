@@ -185,6 +185,7 @@ mod tests {
                 LanguageChoice::Fixed(Language::English),
                 LanguageChoice::Fixed(Language::NorwegianBokmal),
                 LanguageChoice::Fixed(Language::SimplifiedChinese),
+                LanguageChoice::Fixed(Language::French),
             ]
         );
         // A choice only the file can make is shown as it is, last.
