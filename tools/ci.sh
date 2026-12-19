@@ -22,6 +22,9 @@ for arg in "$@"; do
     esac
 done
 display=${SEALWAX_CI_DISPLAY:-19}
+# Cargo's target folder, which CARGO_TARGET_DIR or a Cargo setting can move out of ./target.
+target=$(cargo metadata --format-version 1 --no-deps |
+    python3 -I -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])')
 
 smoke=
 stop_testbed=false
@@ -46,7 +49,7 @@ if ! rustup run "$msrv" rustc --version >/dev/null 2>&1; then
     echo "MSRV check: install the toolchain with rustup toolchain install $msrv" >&2
     exit 1
 fi
-CARGO_TARGET_DIR=target/msrv cargo "+$msrv" check --workspace --all-targets
+CARGO_TARGET_DIR="$target/msrv" cargo "+$msrv" check --workspace --all-targets
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 # Licences, bans and sources (deny.toml); advisories are tools/advisories.py's.
 cargo deny --offline check bans licenses sources
@@ -57,8 +60,8 @@ cargo build --workspace
 # SEALWAX_SELFTEST_ALLOW_LIVE) or sample mail (its account's address).
 cargo build -p sealwax
 if grep -qaF -e '--self-test' -e 'SEALWAX_SELFTEST_ALLOW_LIVE' -e 'alex.berg@example.test' \
-    target/debug/sealwax; then
-    echo "target/debug/sealwax holds self-test code" >&2
+    "$target/debug/sealwax"; then
+    echo "$target/debug/sealwax holds self-test code" >&2
     exit 1
 fi
 python3 tools/test_licenses.py
@@ -76,7 +79,7 @@ if $ui; then
     tools/headless.sh "$display" env "$sandbox_off" SEALWAX_EXIT_AFTER_MS=1500 \
         XDG_CONFIG_HOME="$smoke/config" XDG_STATE_HOME="$smoke/state" \
         XDG_CACHE_HOME="$smoke/cache" XDG_DATA_HOME="$smoke/data" \
-        target/debug/sealwax 2>&1 | tee "$log"
+        "$target/debug/sealwax" 2>&1 | tee "$log"
     if ! grep -q 'first-frame' "$log"; then
         echo "smoke test: the app never logged first-frame; see $log" >&2
         exit 1
@@ -94,7 +97,7 @@ if $ui; then
         # testbed; run them by hand.
         [[ $name == preview* || $name == perf-* || $name == live-* || $name == testbed-* ]] && continue
         log=.local/selftest-$name.log
-        if ! tools/headless.sh "$display" env "$sandbox_off" target/debug/sealwax-selftest \
+        if ! tools/headless.sh "$display" env "$sandbox_off" "$target/debug/sealwax-selftest" \
             --self-test "$script" >"$log" 2>&1; then
             grep -v '^ok ' "$log" >&2 || true
             echo "self-test $name failed; see $log" >&2
@@ -113,9 +116,9 @@ if $ui; then
     log=.local/ci-hostile.log
     started=$SECONDS
     if ! SEALWAX_HEADLESS_TIMEOUT=900 tools/headless.sh "$display" env \
-        LD_PRELOAD="$PWD/target/debug/libsealwax_dns_canary.so" \
+        LD_PRELOAD="$target/debug/libsealwax_dns_canary.so" \
         SEALWAX_DNS_CANARY_LOG="$PWD/.local/ci-hostile-dns.log" \
-        target/debug/examples/hostile >"$log" 2>&1; then
+        "$target/debug/examples/hostile" >"$log" 2>&1; then
         grep -E '^(SUMMARY|MATRIX|CID)' "$log" >&2 || true
         echo "hostile suite failed; see $log" >&2
         exit 1

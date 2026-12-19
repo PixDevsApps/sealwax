@@ -11,6 +11,8 @@ set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
 display=${1:?usage: tools/restore-restart.sh <display>}
+selftest=$(cargo metadata --format-version 1 --no-deps |
+    python3 -I -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])')/debug/sealwax-selftest
 base=$PWD/.local/restore-restart
 rm -rf -- "$base"
 root=$base/root
@@ -30,7 +32,7 @@ SEALWAX_SELFTEST_ROOT=$root SEALWAX_HEADLESS_TIMEOUT=120 tools/headless.sh "$dis
     SEALWAX_EXIT_AFTER_MS=4000 \
     XDG_CONFIG_HOME="$root/config" XDG_DATA_HOME="$root/data" \
     XDG_STATE_HOME="$root/state" XDG_CACHE_HOME="$root/cache" \
-    target/debug/sealwax-selftest --self-test tests/selftest/restore-backup.sealwax-test \
+    "$selftest" --self-test tests/selftest/restore-backup.sealwax-test \
     >"$base/restore.log" 2>&1 || fail "the restore or the start after it failed"
 grep -q 'starting again' "$base/restore.log" || fail "Sealwax didn't start again"
 sed '1,/starting again/d' "$base/restore.log" >"$base/second.log"
@@ -42,7 +44,7 @@ grep -q 'first-frame' "$base/second.log" || fail "no window opened after the res
 grep -q '^# \[\[open_with\]\]' "$root/config/sealwax/config.toml" || fail "the command isn't off"
 
 SEALWAX_SELFTEST_ROOT=$root SEALWAX_HEADLESS_TIMEOUT=120 \
-    tools/headless.sh "$display" target/debug/sealwax-selftest \
+    tools/headless.sh "$display" "$selftest" \
     --self-test tests/restore/check.sealwax-test >"$base/check.log" 2>&1 || {
     grep -A3 '^not ok' "$base/check.log" >&2 || true
     fail "the restored profile isn't right"

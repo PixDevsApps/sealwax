@@ -32,6 +32,8 @@ tools/headless.sh 19 target/debug/sealwax-selftest --self-test tests/selftest/wi
 cargo run -p sealwax -- --version
 ```
 
+`tools/ci.sh` and `tools/restore-restart.sh` find the binaries in Cargo's target folder, so a worktree can build into one of its own with `CARGO_TARGET_DIR`; the MSRV check uses `msrv/` inside it.
+
 ## Workspace
 
 | Crate | Path | Role |
