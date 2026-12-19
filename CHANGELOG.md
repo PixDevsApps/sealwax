@@ -2,6 +2,12 @@
 
 Each release, newest first, in plain words. [INSTALL.md](INSTALL.md) says how to install, update and uninstall Sealwax.
 
+## 1.9.3 — 2026-12-19
+
+Sealwax speaks French.
+
+- **French** ([PR #69](https://github.com/PixDevsApps/sealwax/pull/69), thanks @sbriat, who translated all of it): choose **Français** in **Language…**, or leave it on **System** with a French desktop (`fr_FR`, `fr_BE`, `fr_CA`, `fr_CH` or plain `fr`). In `config.toml` it's `language = "fr"`. Sentences that say which key to press use the names on a French keyboard (Échap, Entrée, Maj); shortcuts such as Ctrl+Shift+P are written as before.
+
 ## 1.9.2 — 2026-12-18
 
 Updating takes one click now.

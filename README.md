@@ -36,7 +36,7 @@ To take it off again: `omarchy plugin remove io.github.pixdevsapps.sealwax-unrea
 
 ## Status
 
-**Version 1.9.2.** The features below are built and tested, and its author has read their own mail with it every day since 7 October 2026: Outlook.com, Microsoft 365 and IMAP, Gmail among them. Testing also covers local test mail servers (Dovecot, Stalwart, Mailpit), a fresh install in a clean Arch Linux container, and measurements on a live desktop; other providers are welcome to report how it goes. The [1.0 release notes](docs/RELEASE_NOTES.md) say what was checked and what wasn't.
+**Version 1.9.3.** The features below are built and tested, and its author has read their own mail with it every day since 7 October 2026: Outlook.com, Microsoft 365 and IMAP, Gmail among them. Testing also covers local test mail servers (Dovecot, Stalwart, Mailpit), a fresh install in a clean Arch Linux container, and measurements on a live desktop; other providers are welcome to report how it goes. The [1.0 release notes](docs/RELEASE_NOTES.md) say what was checked and what wasn't.
 
 ## Features
 
@@ -79,6 +79,7 @@ Thanks to everyone who reports bugs and suggests improvements in the [issues](ht
 - [@eliasfaltin](https://github.com/eliasfaltin) for dark-mode mail under a dark theme, smaller builds, and the composer and keyboard improvements in 1.7.2 and 1.7.3 (pull requests #47, #48 and #61 to #64);
 - [@lama7](https://github.com/lama7) for Empty Trash and its Undo, and for finding and fixing sending signed and encrypted mail (pull requests #35, #37, #57 and #58);
 - [@Infinifar](https://github.com/Infinifar) for the Simplified Chinese translation (pull request #56) and for the reports behind the reader's narrow-window fixes and the unread dot (issues #60 and #66);
+- [@sbriat](https://github.com/sbriat) for the French translation (pull request #69);
 - [@jaredmoody](https://github.com/jaredmoody) for the Rackspace fix (pull request #44), and [@alauppe](https://github.com/alauppe), [@chrisonline](https://github.com/chrisonline) and [@mlamoure](https://github.com/mlamoure) for their fixes (pull requests #19, #28 and #33);
 - [@mlamoure](https://github.com/mlamoure) for shaping PGP support and finding two flaws in its signature checks (issue #32);
 - [@ocewers](https://github.com/ocewers) for detailed reports and ideas (issues #2 to #8, #42 and #43);

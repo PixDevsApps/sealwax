@@ -2910,7 +2910,7 @@ dependencies = [
 
 [[package]]
 name = "sealwax-domain"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "ammonia",
  "html2text",
@@ -2928,7 +2928,7 @@ dependencies = [
 
 [[package]]
 name = "sealwax-engine"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "async-channel 2.5.0",
  "async-imap",
@@ -2971,7 +2971,7 @@ dependencies = [
 
 [[package]]
 name = "sealwax-infrastructure"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "age",
  "async-channel 2.5.0",
@@ -2989,7 +2989,7 @@ dependencies = [
 
 [[package]]
 name = "sealwax-ui-model"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "fluent-bundle",
  "sealwax-domain",

@@ -104,6 +104,12 @@
   </screenshots>
 
   <releases>
+    <release version="1.9.3" date="2026-12-19" type="stable">
+      <url type="details">https://github.com/PixDevsApps/sealwax/releases/tag/v1.9.3</url>
+      <description>
+        <p>Sealwax now speaks French, translated by a contributor: choose it in Language… in the main menu, or let Sealwax follow a French desktop.</p>
+      </description>
+    </release>
     <release version="1.9.2" date="2026-12-18" type="stable">
       <url type="details">https://github.com/PixDevsApps/sealwax/releases/tag/v1.9.2</url>
       <description>
