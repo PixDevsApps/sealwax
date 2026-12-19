@@ -84,6 +84,21 @@ Each milestone's exit criteria are the acceptance list. Results go here as dated
 
 ## Results
 
+### 1.9.3 — 2026-12-19
+
+This machine (GTK 4.24.2). The change since 1.9.2: the French catalog ([PR #69](https://github.com/PixDevsApps/sealwax/pull/69)) and the CONTRIBUTING line on key names.
+
+| Check | Result | Verdict |
+| --- | --- | --- |
+| PR #69 reviewed before the merge: `fr.ftl` against `en.ftl` (a script comparing ids and variables), about 80 messages read beside the English, `bash tools/ci.sh` on its head `e12323c` | 1,650 of 1,650 messages, none extra; variables and plurals as English's (the catalog tests); key names in sentences French (Échap, Entrée, Maj), shortcuts, `keys.toml` syntax and search words English; CI exit 0 | Pass |
+| `LC_ALL=C.UTF-8 SEALWAX_CI_DISPLAY=171 bash tools/ci.sh --ui` on `d99ed09` (its own worktree and `target`) | Exit 0: 1,828 passed, 0 failed, 98 ignored; 124 scripts, 11,705 of 11,705 steps; hostile `production_failures=[] cases=60 dns=production=0 control=11 glib_criticals=0` | Pass |
+| The push range (`d3a61e4..d99ed09`) scanned; `tools/advisories.py` (RustSec `5b2b785`) | Two commits, both by PixDevsApps with the no-reply address; no personal data, no co-author line, no working docs; `Cargo.lock` 510 packages, 0 vulnerabilities (8 informational matches) | Pass |
+| `python3 tools/release.py build` on `v1.9.3` | Exit 0; `check()` 1,496 passed, 0 failed, 98 ignored; package `85f18089…`, the stable copy the same bytes; `gpgv` with `packaging/release-key.asc` finds a good signature by `F4B547DC…8141`; the package holds the helper, the polkit action and the key | Pass |
+| The clean-container install test | Not run: Docker wasn't running, and it wasn't asked for | Not verified |
+| `python3 tools/flatpak.py build` and `site` | Metainfo and desktop file valid; `/app/bin/sealwax` 29,275,016 bytes; commit `22eb34b2…` (parent `7ad6c221…`, 1.9.2) | Pass |
+| The release [v1.9.3](https://github.com/PixDevsApps/sealwax/releases/tag/v1.9.3) and the Flatpak repository (`sealwax-flatpak` `f4d573f`), downloaded again | The latest release, seven files; `releases/latest/download/` gives the same package and `.flatpakref`, the signature `VALIDSIG F4B547DC…8141`; GitHub Pages serve the 1.9.3 `summary` byte for byte | Pass |
+| Sealwax in French in a running window; Update Now from 1.9.2 to 1.9.3; the Flatpak in a live window | Not run | Not verified |
+
 ### 1.9.2 — 2026-12-18
 
 This machine (GTK 4.24.2, GnuPG 2.4.9). The change since 1.9.1: Update Now (the entry below), with releases signed by the Flatpak repository's key.
