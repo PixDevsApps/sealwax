@@ -2,9 +2,11 @@
 
 Each release, newest first, in plain words. [INSTALL.md](INSTALL.md) says how to install, update and uninstall Sealwax.
 
-## Unreleased
+## 1.9.4 — 2026-12-22
 
-- **Signature… opens for the account you right-click:** with several accounts it always opened for the first one, and saving there replaced that account's signature.
+Signature… opens for the right account.
+
+- **Signature… opens for the account you right-click:** with several accounts, it always opened for the first one in `accounts.toml`, and saving there replaced that account's signature. If you made a signature from another account's right-click menu, check the first account's signature, and make the other account's again.
 
 ## 1.9.3 — 2026-12-19
 

@@ -104,6 +104,12 @@
   </screenshots>
 
   <releases>
+    <release version="1.9.4" date="2026-12-22" type="stable">
+      <url type="details">https://github.com/PixDevsApps/sealwax/releases/tag/v1.9.4</url>
+      <description>
+        <p>Signature… in an account's right-click menu opens for that account. With several accounts it always opened for the first one, and saving there replaced that account's signature.</p>
+      </description>
+    </release>
     <release version="1.9.3" date="2026-12-19" type="stable">
       <url type="details">https://github.com/PixDevsApps/sealwax/releases/tag/v1.9.3</url>
       <description>
