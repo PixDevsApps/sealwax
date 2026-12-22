@@ -84,6 +84,22 @@ Each milestone's exit criteria are the acceptance list. Results go here as dated
 
 ## Results
 
+### 1.9.4 — 2026-12-22
+
+This machine. The change since 1.9.3: Signature… in an account's right-click menu opens for that account (`4aa7ea2`), and CI finds the binaries in Cargo's target folder (`774a480`).
+
+| Check | Result | Verdict |
+| --- | --- | --- |
+| `signature-form.sealwax-test` with a second account, before and after the fix | Before: the form opened for the first account and Save replaced that account's signature; after: 104 of 104 steps | Pass |
+| The steps of `tools/ci.sh --ui` on `8611f5d` with `LC_ALL=C.UTF-8`, run by hand with the independent ones side by side (not the script itself) | Format, Clippy, MSRV, docs, deny and the Python tests passed; 1,828 passed, 0 failed, 98 ignored; smoke run good; 124 scripts, 11,737 of 11,737 steps; restore and keyring restart passed; hostile `production_failures=[] cases=60 dns=production=0 control=11 glib_criticals=0` | Pass |
+| `list-sections.sealwax-test` in an earlier parallel run, before the version commit | Failed once at the change of day (step 44), passed alone and in the run above; the cause wasn't established | Open |
+| The push range (`774a480..8611f5d`) scanned; `tools/advisories.py` (RustSec `e333f65`) | Two commits, both by PixDevsApps with the no-reply address; no personal data, no co-author line, no working docs; `Cargo.lock` 510 packages, 0 vulnerabilities (8 informational matches) | Pass |
+| `python3 tools/release.py build` on `v1.9.4` | Exit 0; `check()` 1,496 passed, 0 failed, 98 ignored; package `b6ad10f0…`, the stable copy the same bytes; signature good; the package holds the helper, the polkit action and the key | Pass |
+| The clean-container install test | Not run: it wasn't asked for | Not verified |
+| `python3 tools/flatpak.py build` and `site` | Metainfo and desktop file valid; `/app/bin/sealwax` 29,275,584 bytes; commit `242301c1…` (parent `22eb34b2…`, 1.9.3) | Pass |
+| The release [v1.9.4](https://github.com/PixDevsApps/sealwax/releases/tag/v1.9.4) and the Flatpak repository (`sealwax-flatpak` `6f2d6be`), downloaded again | The latest release, seven files; `releases/latest/download/` gives the same package, signature, sums and `.flatpakref`, `VALIDSIG F4B547DC…8141`; GitHub Pages serve the 1.9.4 `summary` byte for byte | Pass |
+| Update Now from 1.9.3 to 1.9.4; the package and the Flatpak in a live window | Not run | Not verified |
+
 ### 1.9.3 — 2026-12-19
 
 This machine (GTK 4.24.2). The change since 1.9.2: the French catalog ([PR #69](https://github.com/PixDevsApps/sealwax/pull/69)) and the CONTRIBUTING line on key names.
