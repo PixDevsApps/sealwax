@@ -2,6 +2,10 @@
 
 Each release, newest first, in plain words. [INSTALL.md](INSTALL.md) says how to install, update and uninstall Sealwax.
 
+## Unreleased
+
+- **Signature… opens for the account you right-click:** with several accounts it always opened for the first one, and saving there replaced that account's signature.
+
 ## 1.9.3 — 2026-12-19
 
 Sealwax speaks French.

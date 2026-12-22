@@ -44,6 +44,40 @@ assert-file-contains $TMP/config/sealwax/signatures/kari/kari@example.test.html 
 assert-file-contains $TMP/config/sealwax/signatures/kari/kari@example.test.html "https://fjordpost.example"
 assert-file-contains $TMP/config/sealwax/signatures/kari/kari@example.test.json "github.com/kari"
 
+# With two accounts, a heading's menu opens the form for that account, not for the first one in
+# accounts.toml, and Save sets the signature there only.
+action win.add-account
+setup-type setup-address ola@example.test
+setup-type setup-name "Ola Nordmann"
+setup-key enter
+engine-expect detect address=ola@example.test
+engine-reply detected fjordpost
+setup-type setup-password fictional-password-34
+setup-key enter
+engine-expect verify address=ola@example.test
+engine-reply verified ok
+engine-expect add-account label=none
+engine-reply added ok file
+wait-until assert-setup open false
+setup-dismiss-toasts
+wait-until assert-label account-name:account-2 ola@example.test
+account-menu account-2
+sidebar-menu-click account-menu-signature
+wait-until assert-dialog "Signature for ola@example.test"
+wait-until assert-field signature-name "Ola Nordmann"
+assert-field signature-email ola@example.test
+setup-type signature-title "Second account"
+setup-click signature-save
+wait-until assert-file-contains $TMP/config/sealwax/accounts.toml "signature_html = \"ola/ola@example.test.html\""
+assert-file-contains $TMP/config/sealwax/accounts.toml "signature_html = \"kari/kari@example.test.html\""
+assert-file-contains $TMP/config/sealwax/signatures/ola/ola@example.test.html "Second account"
+account-menu account-1
+sidebar-menu-click account-menu-signature
+wait-until assert-dialog "Signature for kari@example.test"
+wait-until assert-field signature-title "Lead engineer"
+key Escape
+wait-until assert-dialog none
+
 # In a message, and in its draft opened again: the part that holds it isn't among the files.
 account-menu account-1
 sidebar-menu-click account-menu-signature
@@ -86,5 +120,6 @@ sidebar-menu-click account-menu-signature
 wait-until assert-field signature-title "Lead engineer"
 assert-field signature-github github.com/kari
 setup-click signature-remove
-wait-until assert-file-lacks $TMP/config/sealwax/accounts.toml signature_html
+wait-until assert-file-lacks $TMP/config/sealwax/accounts.toml "signature_html = \"kari/"
+assert-file-contains $TMP/config/sealwax/accounts.toml "signature_html = \"ola/"
 assert-file-contains $TMP/config/sealwax/signatures/kari/kari@example.test.html "Lead engineer"

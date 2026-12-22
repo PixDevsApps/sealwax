@@ -96,7 +96,9 @@ pub(crate) fn applies(state: &AppState) -> bool {
         .is_some_and(|prefs| !prefs.accounts().is_empty())
 }
 
-/// Opens the form for the account `key`, or the first in `accounts.toml` when it isn't there.
+/// Opens the form for the account with the `accounts.toml` key `key`, or for the first account
+/// there without one. A key that isn't there opens nothing: another account's form would
+/// replace that account's signature.
 pub(crate) fn present(state: &Rc<AppState>, key: Option<&str>) {
     let Some(window) = state.window() else {
         return;
@@ -105,11 +107,11 @@ pub(crate) fn present(state: &Rc<AppState>, key: Option<&str>) {
         .preferences()
         .map(|prefs| prefs.accounts())
         .unwrap_or_default();
-    let Some(account) = key
-        .and_then(|key| accounts.iter().find(|account| account.key.as_str() == key))
-        .or_else(|| accounts.first())
-        .cloned()
-    else {
+    let account = match key {
+        Some(key) => accounts.iter().find(|account| account.key.as_str() == key),
+        None => accounts.first(),
+    };
+    let Some(account) = account.cloned() else {
         return;
     };
     let form = Form::new(state, &account);

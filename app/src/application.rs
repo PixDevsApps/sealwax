@@ -1349,8 +1349,10 @@ impl AppState {
         });
         let weak = Rc::downgrade(self);
         window.sidebar().connect_edit_signature(move |key| {
-            if let Some(state) = weak.upgrade() {
-                crate::signature_form::present(&state, Some(key));
+            if let Some(state) = weak.upgrade()
+                && let Some(key) = state.settings_key(key)
+            {
+                crate::signature_form::present(&state, Some(key.as_str()));
             }
         });
         let weak = Rc::downgrade(self);
@@ -2603,15 +2605,7 @@ impl AppState {
                 let Some(state) = weak.upgrade() else {
                     return;
                 };
-                let key = mailbox::account_for_key(account).and_then(|id| {
-                    state
-                        .mailbox
-                        .accounts()
-                        .into_iter()
-                        .find(|known| known.id == id)
-                        .and_then(|known| known.key)
-                });
-                if let Some(key) = key {
+                if let Some(key) = state.settings_key(account) {
                     state.change_layout(|layout| {
                         layout.set_collapsed(&key, collapsed);
                     });
@@ -2622,15 +2616,7 @@ impl AppState {
             let Some(state) = weak.upgrade() else {
                 return;
             };
-            let key = mailbox::account_for_key(account).and_then(|id| {
-                state
-                    .mailbox
-                    .accounts()
-                    .into_iter()
-                    .find(|known| known.id == id)
-                    .and_then(|known| known.key)
-            });
-            if let Some(key) = key {
+            if let Some(key) = state.settings_key(account) {
                 state.change_layout(|layout| {
                     layout.set_more_open(&key, open);
                 });
@@ -2726,6 +2712,16 @@ impl AppState {
                 })
             })
             .collect()
+    }
+
+    /// The `accounts.toml` key of the account the sidebar calls `sidebar_key` (`account-2`).
+    fn settings_key(&self, sidebar_key: &str) -> Option<AccountKey> {
+        let id = mailbox::account_for_key(sidebar_key)?;
+        self.mailbox
+            .accounts()
+            .into_iter()
+            .find(|known| known.id == id)
+            .and_then(|known| known.key)
     }
 
     /// Edit Account, at `account` when it is one the dialog offers, else at the first.
