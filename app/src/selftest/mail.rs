@@ -972,6 +972,14 @@ async fn set_clock(harness: &Harness, when: &str) -> StepResult {
         ),
     };
     list.set_clock(unix);
+    // The store counts the new sections in the background, which `is_idle` doesn't see.
+    let started = Instant::now();
+    while list.model().thresholds() != list.thresholds_now() {
+        if started.elapsed() > WAIT_TIMEOUT {
+            return Err("the list didn't regroup for the new day".to_owned());
+        }
+        glib::timeout_future(Duration::from_millis(10)).await;
+    }
     settled(harness).await
 }
 
