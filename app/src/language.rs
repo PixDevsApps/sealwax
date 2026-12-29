@@ -51,9 +51,7 @@ fn configured() -> LanguageChoice {
     }
     let path = SealwaxDirs::named(config::DIR_NAME).config_file();
     match read_optional(&path) {
-        Ok(Some(text)) => {
-            Config::parse(&text).map_or_else(|_| LanguageChoice::System, |c| c.language)
-        }
+        Ok(Some(text)) => Config::parse(&text).map_or(LanguageChoice::System, |c| c.language),
         Ok(None) | Err(_) => LanguageChoice::System,
     }
 }
