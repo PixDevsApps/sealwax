@@ -57,6 +57,18 @@ def client_id() -> tuple[str, str]:
     return value.lower(), f"built in, from {source}"
 
 
+def release_client_id() -> tuple[str, str]:
+    """client_id() for a release, which stops without one: Sign in with Microsoft would need an
+    ID of every user's own."""
+    value, source = client_id()
+    if not value:
+        raise SystemExit(
+            "no Microsoft client ID to build in: set client_id under [oauth.microsoft] in "
+            "~/.config/sealwax/config.toml, or SEALWAX_MICROSOFT_CLIENT_ID"
+        )
+    return value, source
+
+
 def main() -> int:
     version = tomllib.loads((root / "Cargo.toml").read_text())["workspace"]["package"]["version"]
     commit = git("rev-parse", "HEAD").decode().strip()

@@ -52,6 +52,7 @@ class Scratch(unittest.TestCase):
             **os.environ, "HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config"),
             "GIT_CONFIG_NOSYSTEM": "1", "PATH": f"{bin_dir}:{os.environ['PATH']}",
             "SEALWAX_FLATPAK_URL": "https://flatpak.example.invalid/", "PYTHONDONTWRITEBYTECODE": "1",
+            "SEALWAX_MICROSOFT_CLIENT_ID": "00000000-0000-0000-0000-000000000000",
         }
         for name in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME",
                      "GIT_COMMITTER_EMAIL", "GIT_DIR", "SEALWAX_FLATPAK_GPG_HOME", "BINARY"):
@@ -120,6 +121,30 @@ class Scratch(unittest.TestCase):
     def move_tag(self):
         self.git("commit", "--quiet", "--allow-empty", "--message", "a fix")
         self.git("tag", "--force", "v9.9.9")
+
+
+class ClientId(Scratch):
+    """No release without the Microsoft client ID that Sign in with Microsoft needs."""
+
+    WHY = "no Microsoft client ID"
+
+    def test_a_package_without_one_is_not_built(self):
+        self.refused(self.WHY, "release", "build", SEALWAX_MICROSOFT_CLIENT_ID="")
+        self.assertFalse((self.repo / ".local" / "package").exists())
+
+    def test_one_commented_out_in_the_settings_is_none(self):
+        settings = pathlib.Path(self.env["XDG_CONFIG_HOME"]) / "sealwax" / "config.toml"
+        settings.parent.mkdir(parents=True)
+        line = 'client_id = "00000000-0000-0000-0000-000000000000"\n'
+        settings.write_text(f"[oauth.microsoft]\n# {line}")
+        self.refused(self.WHY, "release", "build", SEALWAX_MICROSOFT_CLIENT_ID="")
+        settings.write_text(f"[oauth.microsoft]\n{line}")
+        _, said = self.python("release", "build", SEALWAX_MICROSOFT_CLIENT_ID="")
+        self.assertNotIn(self.WHY, said)
+
+    def test_a_flatpak_without_one_is_built_only_untagged(self):
+        self.refused(self.WHY, "flatpak", "build", SEALWAX_MICROSOFT_CLIENT_ID="")
+        self.done("flatpak", "build", "--untagged", SEALWAX_MICROSOFT_CLIENT_ID="")
 
 
 @unittest.skipUnless(REAL_GPG and shutil.which("gpgv"), "needs gpg and gpgv")

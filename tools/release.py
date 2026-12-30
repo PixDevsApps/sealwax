@@ -12,8 +12,8 @@
 
 The version is Cargo.toml's. HEAD must be the commit tagged v<version>, the working tree clean,
 and CHANGELOG.md must have a "## <version>" section. build runs tools/package-source.py and
-makepkg (the Microsoft client ID as package-source.py finds it), in /var/tmp/sealwax-build, and
-stops if the package names the builder's home folder. It signs the package with the release key
+makepkg (the Microsoft client ID as package-source.py finds it; without one it stops), in
+/var/tmp/sealwax-build, and stops if the package names the builder's home folder. It signs the package with the release key
 (the Flatpak repository's, in .local/flatpak/gpg or SEALWAX_FLATPAK_GPG_HOME), whose public half
 is packaging/release-key.asc, and stops unless the signature verifies with that file: Update Now
 installs nothing else (ADR-021 amendment, 2026-12-18). github checks all that again, and that the
@@ -24,6 +24,7 @@ owner's word.
 import base64
 import gzip
 import hashlib
+import importlib.util
 import io
 import os
 import pathlib
@@ -227,8 +228,17 @@ def makepkg(ver: str, package_dir: pathlib.Path, *options: str) -> None:
     shutil.rmtree(BUILD_DIR)
 
 
+def check_client_id() -> None:
+    """Stops if package-source.py finds no Microsoft client ID to build in."""
+    spec = importlib.util.spec_from_file_location("package_source", root / "tools" / "package-source.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.release_client_id()
+
+
 def build(ver: str) -> None:
     check_release(ver)
+    check_client_id()
     commit = output("git", "rev-parse", "HEAD")
     run(sys.executable, "tools/package-source.py")
     package_dir = root / ".local" / "package"

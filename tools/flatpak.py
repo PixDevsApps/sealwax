@@ -113,14 +113,18 @@ def check_made(made: pathlib.Path, ver: str, step: str) -> str:
 
 
 def client_id() -> tuple[str, str]:
+    """The Microsoft client ID to build in; a release stops without one."""
     spec = importlib.util.spec_from_file_location("package_source", root / "tools" / "package-source.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.client_id()
+    if "--untagged" in sys.argv[2:]:
+        return module.client_id()
+    return module.release_client_id()
 
 
 def build(ver: str) -> None:
     check_head(ver)
+    value, source = client_id()
     commit = output("git", "rev-parse", "HEAD")
     out = release_dir(ver)
     if out.exists():
@@ -133,7 +137,6 @@ def build(ver: str) -> None:
     run(sys.executable, "-I", "tools/flatpak-cargo-sources.py", "--check", cwd=src)
 
     # The client ID goes into a copy of the manifest beside the sources, never into git.
-    value, source = client_id()
     print(f"Microsoft client ID: {source}")
     manifest = (src / MANIFEST.relative_to(root)).read_text()
     anchor = "    CARGO_NET_OFFLINE: 'true'\n"
