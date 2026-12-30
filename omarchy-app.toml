@@ -1,0 +1,9 @@
+# How Sealwax is shown on Oma Apps, https://davidkodar.github.io/oma-apps/
+# Without this file its crawler finds no picture: it skips README images named "banner".
+name = "Sealwax"
+icon = "packaging/icons/hicolor/256x256/apps/io.github.pixdevsapps.Sealwax.png"
+screenshots = [
+    "docs/images/screenshots/omarchy.png",
+    "docs/images/screenshots/dark.png",
+    "docs/images/screenshots/light.png",
+]
