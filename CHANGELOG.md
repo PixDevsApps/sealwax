@@ -5,6 +5,7 @@ Each release, newest first, in plain words. [INSTALL.md](INSTALL.md) says how to
 ## 1.10.0 — 2026-12-31
 
 - **Reorder accounts** ([#70](https://github.com/PixDevsApps/sealwax/issues/70)) by dragging one sidebar heading onto another, or choose **Move Account Up** or **Move Account Down** from the heading's menu or the command palette. Sealwax remembers the order.
+- Updated the libraries Sealwax uses to clean HTML, convert it to plain text and communicate over D-Bus to include their latest security fixes.
 
 ## 1.9.4 — 2026-12-22
 

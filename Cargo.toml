@@ -29,7 +29,7 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 tempfile = "3.27"
 rusqlite = "0.43.0"
 mail-parser = { version = "~0.11.9", features = ["full_encoding"] }
-html2text = "~0.17.1"
+html2text = "~0.17.5"
 webkit6 = { version = "0.6.1", features = ["v2_52"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.157"
@@ -53,7 +53,7 @@ hickory-resolver = { version = "0.26.3", default-features = false, features = ["
 quick-xml = "0.42.0"
 psl = "2.1"
 idna = "1.1"
-ammonia = "~4.1.9"
+ammonia = "~4.1.11"
 html5ever = "0.39"
 mail-builder = { version = "~1.0.0", default-features = false }
 oo7 = "0.6"
