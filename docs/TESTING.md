@@ -85,6 +85,19 @@ Each milestone's exit criteria are the acceptance list. Results go here as dated
 
 ## Results
 
+### 1.10.0 — 2026-12-31
+
+This machine, release `711f38a`. The sidebar order change is `e91deff`. The dependency updates in `b9347be` and `711f38a` address published advisories. The last commit only changed the separate fuzz lockfile.
+
+| Check | Result | Verdict |
+| --- | --- | --- |
+| Steps of `tools/ci.sh --ui`, `LC_ALL=C.UTF-8`, with the self-tests run separately on eight private Broadway displays | Format, both Clippy runs, MSRV, docs, deny, builds, Python checks, smoke, restore and keyring restart passed. Workspace tests passed 1,829 with 98 ignored. Hostile suite had 60 cases, no production failures or production DNS lookups, 11 control lookups and no GLib criticals. | Pass |
+| 125 self-tests, 11,796 steps including 59 for account order | Four assertions failed in parallel. In `list-sections` the initial view was Inbox instead of All Inboxes (three assertions). Three separate reruns passed 57/57 each. In `reader-long-lines` the quoted text stalled for 2.88 s against a 2 s limit. The rerun passed 60/60 with a 725 ms maximum. | Pass on rerun |
+| `tools/advisories.py` with RustSec `2c08579` | After updates, zero vulnerabilities in both lockfiles. Eight informational matches in each. | Pass |
+| `python3 tools/release.py build` | After an interrupted first build and cleanup of an empty package directory, 1,496 passed, 98 ignored. Arch package SHA-256 starts with `f8470723`. The seven [release files](https://github.com/PixDevsApps/sealwax/releases/tag/v1.10.0) downloaded via latest matched the originals. Checksums and signature verified with the shipped public key. | Pass |
+| `python3 tools/flatpak.py build` and `site` | Metainfo and desktop file valid. Signed Flatpak commit `75cae469`, site commit `9e05c1e`. The Pages summary, index, both signatures and Flatpak reference matched the signed site. | Pass |
+| Native pointer drag and drop, container install and in-app upgrade | Headless checks used the real GTK drag content and drop signal. No live desktop or container run. | Not verified |
+
 ### 1.9.4 — 2026-12-22
 
 This machine. The change since 1.9.3: Signature… in an account's right-click menu opens for that account (`4aa7ea2`), and CI finds the binaries in Cargo's target folder (`774a480`).
