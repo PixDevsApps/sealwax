@@ -302,6 +302,8 @@ pub enum ActionId {
     DontGroup,
     AddAccount,
     EditAccount,
+    MoveAccountUp,
+    MoveAccountDown,
     EditSignature,
     RemoveAccount,
     KeyboardShortcuts,
@@ -328,7 +330,7 @@ pub enum ActionId {
 }
 
 impl ActionId {
-    pub const ALL: [Self; 127] = [
+    pub const ALL: [Self; 129] = [
         Self::NextMessage,
         Self::PreviousMessage,
         Self::NextInConversation,
@@ -433,6 +435,8 @@ impl ActionId {
         Self::DontGroup,
         Self::AddAccount,
         Self::EditAccount,
+        Self::MoveAccountUp,
+        Self::MoveAccountDown,
         Self::EditSignature,
         Self::RemoveAccount,
         Self::KeyboardShortcuts,
@@ -758,6 +762,8 @@ impl ActionId {
                 menu: Some(MenuSection::Settings),
                 ..command("edit-account", General, Scope::Window, &[])
             },
+            Self::MoveAccountUp => command("move-account-up", General, Scope::Window, &[]),
+            Self::MoveAccountDown => command("move-account-down", General, Scope::Window, &[]),
             // An account's HTML signature from a form (1.5.0, issue #6): the account heading's
             // menu, and the palette for the account the list shows. No default key (ADR-017).
             Self::EditSignature => command("edit-signature", General, Scope::Window, &[]),

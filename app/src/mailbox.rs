@@ -33,8 +33,19 @@ pub fn folder_key(folder: FolderId) -> String {
     format!("folder-{folder}")
 }
 
-fn account_key(account: &Account) -> String {
-    format!("account-{}", account.id)
+fn sort_accounts(accounts: &mut [Account], order: &[AccountKey]) {
+    if !order.is_empty() {
+        accounts.sort_by_key(|account| {
+            order
+                .iter()
+                .position(|key| Some(key) == account.key.as_ref())
+                .unwrap_or(order.len())
+        });
+    }
+}
+
+pub(crate) fn account_key(id: AccountId) -> String {
+    format!("account-{id}")
 }
 
 /// The account a sidebar account key names.
@@ -156,7 +167,8 @@ pub(crate) fn sidebar_model(
                 let (role_folders, more) =
                     folder_tree(&own, account.key.as_ref().and_then(|key| folded.get(key)));
                 SidebarAccount {
-                    key: account_key(account),
+                    key: account_key(account.id),
+                    settings_key: account.key.clone(),
                     name: account.name.clone(),
                     color: account
                         .key
@@ -297,6 +309,7 @@ struct Opened {
     events: async_channel::Receiver<Arc<ChangeEvent>>,
     accounts: Versioned<Vec<Account>>,
     folders: Versioned<Vec<Folder>>,
+    account_order: Vec<AccountKey>,
     /// The view `layout.toml` remembers.
     view: Option<View>,
     first: Option<FirstView>,
@@ -323,9 +336,11 @@ fn open_store(store_file: &Path, blobs_dir: &Path, layout_file: &Path) -> Result
         .folders()
         .recv_blocking()
         .map_err(|error| error.to_string())?;
-    let view = sealwax_infrastructure::layout::read(layout_file).view;
+    let layout = sealwax_infrastructure::layout::read(layout_file);
+    let mut ordered = accounts.value.clone();
+    sort_accounts(&mut ordered, &layout.account_order);
     let mut model = sidebar_model(
-        &accounts.value,
+        &ordered,
         &folders.value,
         &HashMap::new(),
         &HashMap::new(),
@@ -333,6 +348,7 @@ fn open_store(store_file: &Path, blobs_dir: &Path, layout_file: &Path) -> Result
         &HashSet::new(),
         &HashMap::new(),
     );
+    let view = layout.view;
     model.preferred = view
         .as_ref()
         .and_then(|view| view_key(view, &accounts.value, &folders.value));
@@ -370,6 +386,7 @@ fn open_store(store_file: &Path, blobs_dir: &Path, layout_file: &Path) -> Result
         events,
         accounts,
         folders,
+        account_order: layout.account_order,
         view,
         first,
         elapsed: started.elapsed(),
@@ -387,6 +404,7 @@ pub struct Mailbox {
     older: RefCell<HashMap<AccountId, u8>>,
     /// Each account's colour, as `accounts.toml` last said.
     colors: RefCell<HashMap<AccountKey, AccountColor>>,
+    account_order: RefCell<Vec<AccountKey>>,
     /// The accounts folded away in the sidebar, as the remembered layout says.
     collapsed: RefCell<HashSet<AccountKey>>,
     /// The accounts whose "More folders" were left open, as the remembered layout says.
@@ -459,6 +477,7 @@ impl Mailbox {
             events,
             accounts,
             folders,
+            account_order,
             view,
             first,
             elapsed,
@@ -480,6 +499,9 @@ impl Mailbox {
         self.folders_version.set(folders.version);
         self.accounts.replace(accounts.value);
         self.folders.replace(folders.value);
+        if self.account_order.borrow().is_empty() {
+            self.account_order.replace(account_order);
+        }
         if self.view.borrow().is_none() {
             self.view.replace(view);
         }
@@ -567,8 +589,14 @@ impl Mailbox {
             .cloned()
     }
 
+    pub fn sidebar_accounts(&self) -> Vec<Account> {
+        let mut accounts = self.accounts();
+        sort_accounts(&mut accounts, &self.account_order.borrow());
+        accounts
+    }
+
     pub fn sidebar_model(&self) -> SidebarModel {
-        let accounts = self.accounts.borrow();
+        let accounts = self.sidebar_accounts();
         let folders = self.folders.borrow();
         let mut model = sidebar_model(
             &accounts,
@@ -650,6 +678,13 @@ impl Mailbox {
     pub fn set_colors(self: &Rc<Self>, colors: HashMap<AccountKey, AccountColor>) {
         if *self.colors.borrow() != colors {
             self.colors.replace(colors);
+            self.queue_sidebar();
+        }
+    }
+
+    pub fn set_account_order(self: &Rc<Self>, order: &[AccountKey]) {
+        if self.account_order.borrow().as_slice() != order {
+            self.account_order.replace(order.to_vec());
             self.queue_sidebar();
         }
     }
@@ -1028,6 +1063,29 @@ mod tests {
     }
 
     #[test]
+    fn sidebar_order_ignores_removed_accounts_and_appends_new_ones_in_store_order() {
+        let key = |name: &str| AccountKey::parse(name).unwrap();
+        let mut accounts = ["home", "new", "work", "club"]
+            .into_iter()
+            .enumerate()
+            .map(|(i, name)| Account {
+                id: AccountId(i as i64),
+                name: name.to_owned(),
+                address: format!("{name}@example.test"),
+                key: Some(key(name)),
+            })
+            .collect::<Vec<_>>();
+        sort_accounts(&mut accounts, &[key("gone"), key("work"), key("home")]);
+        assert_eq!(
+            accounts
+                .iter()
+                .map(|account| account.name.as_str())
+                .collect::<Vec<_>>(),
+            ["work", "home", "new", "club"]
+        );
+    }
+
+    #[test]
     fn account_keys_name_the_store_account() {
         let account = Account {
             id: AccountId(42),
@@ -1035,7 +1093,10 @@ mod tests {
             address: "work@example.test".into(),
             key: None,
         };
-        assert_eq!(account_for_key(&account_key(&account)), Some(AccountId(42)));
+        assert_eq!(
+            account_for_key(&account_key(account.id)),
+            Some(AccountId(42))
+        );
         assert_eq!(account_for_key("folder-42"), None);
         assert_eq!(account_for_key("account-x"), None);
     }

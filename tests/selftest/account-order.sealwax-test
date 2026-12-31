@@ -1,0 +1,68 @@
+# Issue #70. All three accounts are fictional.
+desktop tiling
+resize 1440 900
+triage-mark-read-on-open false
+triage-account Work work
+folder Work:inbox
+assert-action-enabled win.move-account-down false
+triage-account Home home
+triage-account Club club
+wait-until assert-action-enabled win.move-account-down true
+assert-action-enabled win.move-account-up false
+
+# The menu moves the clicked account, leaving the current folder alone.
+account-menu account-2
+assert-sidebar-menu enabled account-menu-move-up
+sidebar-menu-click account-menu-move-up
+wait-until assert-file-contains $TMP/state/sealwax/layout.toml "account_order = [\"home\", \"work\", \"club\"]"
+assert-folder-at Work:inbox
+wait-until assert-action-enabled win.move-account-up true
+wait-until assert-below heading:account-1 heading:account-2
+assert-below heading:account-2 folder:all-inboxes
+action win.move-account-down
+wait-until assert-file-contains $TMP/state/sealwax/layout.toml "account_order = [\"home\", \"club\", \"work\"]"
+wait-until assert-action-enabled win.move-account-down false
+action win.go-to-account-1
+wait-until assert-folder-at Home:inbox
+close-window
+wait-until assert-window false
+action app.show-main-window
+wait-until assert-window true
+wait-until assert-folder-at Home:inbox
+action win.go-to-account-2
+wait-until assert-folder-at Club:inbox
+
+# Use the actual drag content and drop signal. Broadway has no native DnD.
+account-drop account-1 account-2
+wait-until assert-file-contains $TMP/state/sealwax/layout.toml "account_order = [\"work\", \"home\", \"club\"]"
+assert-folder-at Club:inbox
+action win.go-to-account-1
+wait-until assert-folder-at Work:inbox
+account-drop account-1 account-3
+wait-until assert-file-contains $TMP/state/sealwax/layout.toml "account_order = [\"home\", \"club\", \"work\"]"
+assert-folder-at Work:inbox
+
+# The palette acts on the current account even in the compact layout.
+resize 1050 800
+wait-until assert-shown rail-account:account-2 true
+assert-shown rail-account:account-1 false
+wait-until assert-below rail-account:account-3 rail-account:account-2
+action win.command-palette
+assert-focus palette-search
+type "Move Account Up"
+key Return
+wait-until assert-file-contains $TMP/state/sealwax/layout.toml "account_order = [\"home\", \"work\", \"club\"]"
+assert-folder-at Work:inbox
+
+# All Inboxes stays selected while the selected message's account moves.
+folder all-inboxes
+wait-until assert-action-enabled win.move-account-up false
+assert-action-enabled win.move-account-down false
+mail-add Club:inbox now "Club newsletter"
+wait-until assert-sidebar-count Club:inbox 1
+click-row 0
+wait-until assert-action-enabled win.move-account-up true
+action win.move-account-up
+wait-until assert-file-contains $TMP/state/sealwax/layout.toml "account_order = [\"home\", \"club\", \"work\"]"
+assert-folder-at all-inboxes
+wait-until assert-below rail-account:account-1 rail-account:account-3

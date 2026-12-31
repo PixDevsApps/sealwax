@@ -27,7 +27,7 @@ use gtk4 as gtk;
 use gtk4::glib;
 use gtk4::prelude::*;
 use libadwaita as adw;
-use sealwax_domain::account::AccountColor;
+use sealwax_domain::account::{AccountColor, AccountKey};
 use sealwax_ui_model::actions::ActionId;
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -248,6 +248,8 @@ impl SidebarFolder {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SidebarAccount {
+    /// Stable across restarts, unlike the row key. Only configured accounts have one.
+    pub settings_key: Option<AccountKey>,
     pub key: String,
     pub name: String,
     /// Its colour (`accounts.toml`): the heading's name and synced dot, the rail's initial.
@@ -324,6 +326,45 @@ pub struct SidebarModel {
 }
 
 impl SidebarModel {
+    fn neighbour(&self, key: &str, action: ActionId) -> Option<&str> {
+        let index = self
+            .accounts
+            .iter()
+            .position(|account| account.key == key && account.settings_key.is_some())?;
+        let next = match action {
+            ActionId::MoveAccountUp => index.checked_sub(1)?,
+            ActionId::MoveAccountDown => index + 1,
+            _ => return None,
+        };
+        let account = self.accounts.get(next)?;
+        account.settings_key.as_ref()?;
+        Some(&account.key)
+    }
+
+    fn moved_order(&self, from: &str, to: &str) -> Option<Vec<AccountKey>> {
+        if from == to {
+            return None;
+        }
+        let mut keys = Vec::new();
+        let mut source = None;
+        let mut target = None;
+        for account in &self.accounts {
+            if let Some(key) = &account.settings_key {
+                if account.key == from {
+                    source = Some(keys.len());
+                }
+                if account.key == to {
+                    target = Some(keys.len());
+                }
+                keys.push(key.clone());
+            }
+        }
+        // Dropping onto a heading takes its position, shifting intervening accounts.
+        let moved = keys.remove(source?);
+        keys.insert(target?, moved);
+        Some(keys)
+    }
+
     /// Unread messages in every account's Inbox: "All Inboxes".
     pub fn all_inboxes_unread(&self) -> u32 {
         self.accounts.iter().map(SidebarAccount::unread).sum()
@@ -468,6 +509,7 @@ pub struct Sidebar {
     /// Whether New Subfolder, Rename Folder and Delete Folder apply to a folder key (why not),
     /// and what they do.
     folder_commands: RefCell<Option<FolderCommands>>,
+    reorder: RefCell<Option<Reorder>>,
     /// What an account heading's Edit Account does, given the account's key.
     edit_account: RefCell<Option<EditAccount>>,
     /// What an account heading's New Folder does, given the account's key.
@@ -504,6 +546,12 @@ type FolderCommands = (
     Rc<dyn Fn(ActionId, &str) -> Result<(), String>>,
     Rc<dyn Fn(ActionId, &str)>,
 );
+type Reorder = Rc<dyn Fn(Vec<AccountKey>)>;
+
+#[derive(Clone, glib::Boxed)]
+#[boxed_type(name = "SealwaxAccountDrag")]
+struct AccountDrag(String);
+
 type EditAccount = Rc<dyn Fn(&str)>;
 type ApplyRules = (
     Rc<dyn Fn(&str) -> Result<(), String>>,
@@ -641,6 +689,7 @@ impl Sidebar {
             mark_read: RefCell::new(None),
             empty_trash: RefCell::new(None),
             folder_commands: RefCell::new(None),
+            reorder: RefCell::new(None),
             edit_account: RefCell::new(None),
             new_folder: RefCell::new(None),
             edit_rules: RefCell::new(None),
@@ -992,6 +1041,34 @@ impl Sidebar {
             .replace(Some((Rc::new(applies), Rc::new(activate))));
     }
 
+    pub fn connect_reorder(&self, save: impl Fn(Vec<AccountKey>) + 'static) {
+        self.reorder.replace(Some(Rc::new(save)));
+    }
+
+    pub fn can_move_account(&self, key: &str, action: ActionId) -> bool {
+        self.model.borrow().neighbour(key, action).is_some()
+    }
+
+    pub fn move_account(&self, key: &str, action: ActionId) {
+        let to = self
+            .model
+            .borrow()
+            .neighbour(key, action)
+            .map(str::to_owned);
+        if let Some(to) = to {
+            self.reorder_account(key, &to);
+        }
+    }
+
+    fn reorder_account(&self, from: &str, to: &str) -> bool {
+        let order = self.model.borrow().moved_order(from, to);
+        if let (Some(order), Some(save)) = (order, self.reorder.borrow().as_ref()) {
+            save(order);
+            return true;
+        }
+        false
+    }
+
     /// Gives every account heading a context menu with Edit Account (the user's UI tweak,
     /// 2026-10-08), opened by a right click; `activate` gets the account's key.
     pub fn connect_edit_account(&self, activate: impl Fn(&str) + 'static) {
@@ -1334,6 +1411,25 @@ impl Sidebar {
                 }),
             });
         }
+        for (id, name) in [
+            (ActionId::MoveAccountUp, "account-menu-move-up"),
+            (ActionId::MoveAccountDown, "account-menu-move-down"),
+        ] {
+            if self.can_move_account(key, id) {
+                let weak = self.weak.borrow().clone();
+                let key = key.to_owned();
+                items.push(MenuItem {
+                    name,
+                    label: id.title(),
+                    why_not: None,
+                    activate: Rc::new(move || {
+                        if let Some(sidebar) = weak.upgrade() {
+                            sidebar.move_account(&key, id);
+                        }
+                    }),
+                });
+            }
+        }
         if let Some(item) = self.older_item(key, "account-menu-load-older") {
             items.push(item);
         }
@@ -1541,6 +1637,33 @@ impl Sidebar {
             }
         });
         row.add_controller(click);
+
+        if self.can_move_account(key, ActionId::MoveAccountUp)
+            || self.can_move_account(key, ActionId::MoveAccountDown)
+        {
+            let source = gtk::DragSource::new();
+            source.set_actions(gtk::gdk::DragAction::MOVE);
+            source.set_content(Some(&gtk::gdk::ContentProvider::for_value(
+                &AccountDrag(key.to_owned()).to_value(),
+            )));
+            source.connect_drag_begin(|source, _| {
+                if let Some(row) = source.widget() {
+                    let icon = gtk::WidgetPaintable::new(Some(&row)).current_image();
+                    source.set_icon(Some(&icon), 8, 8);
+                }
+            });
+            row.add_controller(source);
+            let drop = gtk::DropTarget::new(AccountDrag::static_type(), gtk::gdk::DragAction::MOVE);
+            let weak = self.weak.borrow().clone();
+            let target = key.to_owned();
+            drop.connect_drop(move |_, value, _, _| {
+                let (Some(sidebar), Ok(from)) = (weak.upgrade(), value.get::<AccountDrag>()) else {
+                    return false;
+                };
+                sidebar.reorder_account(&from.0, &target)
+            });
+            row.add_controller(drop);
+        }
     }
 
     /// Opens or closes an account's "More" folders.
@@ -2384,6 +2507,7 @@ mod tests {
             preferred: None,
             accounts: vec![
                 SidebarAccount {
+                    settings_key: None,
                     key: "a".to_owned(),
                     name: "Personal".to_owned(),
                     color: None,
@@ -2400,6 +2524,7 @@ mod tests {
                     more: vec![folder("a/receipts", "Receipts", None, 3)],
                 },
                 SidebarAccount {
+                    settings_key: None,
                     key: "b".to_owned(),
                     name: "Work".to_owned(),
                     color: None,

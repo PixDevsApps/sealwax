@@ -50,6 +50,7 @@ fn account(
         FolderRole::Trash,
     ];
     SidebarAccount {
+        settings_key: None,
         key: key.to_owned(),
         name: name.to_owned(),
         color: None,

@@ -30,6 +30,8 @@ pub struct Layout {
     pub sidebar_hidden: bool,
     /// Toggle Reading Pane hid the reader: the list and a message take turns.
     pub reader_hidden: bool,
+    /// Sidebar order. Unlisted accounts follow in store order.
+    pub account_order: Vec<AccountKey>,
     /// The accounts whose folders the sidebar folds away, by key.
     pub collapsed: Vec<AccountKey>,
     /// The accounts whose "More folders" are open, by key.
@@ -148,6 +150,7 @@ impl Layout {
             list_width: width("list_width", &LIST_WIDTHS),
             sidebar_hidden: table.get("sidebar_hidden").and_then(Value::as_bool) == Some(true),
             reader_hidden: table.get("reader_hidden").and_then(Value::as_bool) == Some(true),
+            account_order: keys("account_order"),
             collapsed: keys("collapsed"),
             more_open: keys("more_open"),
             folded,
@@ -189,13 +192,17 @@ impl Layout {
             .map(|key| format!("\"{}\"", key.as_str()))
             .collect();
         text.push_str(&format!("collapsed = [{}]\n", keys.join(", ")));
-        if !self.more_open.is_empty() {
-            let keys: Vec<String> = self
-                .more_open
-                .iter()
-                .map(|key| format!("\"{}\"", key.as_str()))
-                .collect();
-            text.push_str(&format!("more_open = [{}]\n", keys.join(", ")));
+        for (name, accounts) in [
+            ("more_open", &self.more_open),
+            ("account_order", &self.account_order),
+        ] {
+            if !accounts.is_empty() {
+                let keys: Vec<String> = accounts
+                    .iter()
+                    .map(|key| format!("\"{}\"", key.as_str()))
+                    .collect();
+                text.push_str(&format!("{name} = [{}]\n", keys.join(", ")));
+            }
         }
         if let Some(view) = &self.view {
             text.push_str(&format!("view = {}\n", view_text(view)));
@@ -396,6 +403,10 @@ mod tests {
             list_width: Some(420),
             sidebar_hidden: true,
             reader_hidden: true,
+            account_order: vec![
+                AccountKey::parse("work").unwrap(),
+                AccountKey::parse("home").unwrap(),
+            ],
             collapsed: vec![
                 AccountKey::parse("work").unwrap(),
                 AccountKey::parse("k3j5x8m2q9wa").unwrap(),
@@ -465,6 +476,7 @@ mod tests {
                     AccountKey::parse("work").unwrap(),
                     AccountKey::parse("home").unwrap()
                 ],
+                account_order: Vec::new(),
                 more_open: Vec::new(),
                 folded: BTreeMap::new(),
                 view: None,

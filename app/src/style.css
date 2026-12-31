@@ -357,6 +357,10 @@ row.sw-sidebar-heading:hover {
   background: var(--sw-hover-bg-color);
 }
 
+row.sw-sidebar-heading:drop(active) {
+  box-shadow: inset 0 0 0 calc(2 * var(--sw-control-border-width)) var(--accent-bg-color);
+}
+
 row.sw-sidebar-heading:active {
   background: var(--sw-pressed-bg-color);
 }

@@ -24,6 +24,7 @@
 //! | `toast-undo` | Clicks the toast's Undo |
 //! | `toast-click LABEL` | Clicks the toast button LABEL (`Keep Pinned`) |
 //! | `sidebar-menu all-inboxes\|[ACCOUNT:]ROLE` | Right-clicks a sidebar folder |
+//! | `account-drop FROM TO` | Passes the source heading’s drag content to the destination heading’s drop signal |
 //! | `account-menu KEY` | Right-clicks the heading of the sidebar's account KEY (`account-1`) |
 //! | `sidebar-menu-click [NAME]` | Clicks the open menu's item named NAME (`folder-menu-rename`, `account-menu-new-folder`, …), else its first: a folder's Mark Folder as Read, an account's Edit Account |
 //! | `action-log` | Records the window's and the application's commands as they run, from now on |
@@ -84,6 +85,7 @@ pub(super) const COMMANDS: &[(&str, usize, usize)] = &[
     ("toast-undo", 0, 0),
     ("toast-click", 1, 1),
     ("sidebar-menu", 1, 1),
+    ("account-drop", 2, 2),
     ("account-menu", 1, 1),
     ("sidebar-menu-click", 0, 1),
     ("action-log", 0, 0),
@@ -327,6 +329,29 @@ pub(super) async fn step(harness: &Harness, command: &str, args: &[String]) -> S
                 return Err("the menu closed at once".to_owned());
             }
             Ok(())
+        }
+        "account-drop" => {
+            harness.wait_until_settled().await;
+            let from = harness.widget(&format!("heading:{}", arg(0)))?;
+            let to = harness.widget(&format!("heading:{}", arg(1)))?;
+            let content = from
+                .observe_controllers()
+                .iter::<glib::Object>()
+                .filter_map(Result::ok)
+                .find_map(|object| object.downcast::<gtk::DragSource>().ok())
+                .and_then(|source| source.content())
+                .ok_or("no account drag source")?;
+            let target = to
+                .observe_controllers()
+                .iter::<glib::Object>()
+                .filter_map(Result::ok)
+                .find_map(|object| object.downcast::<gtk::DropTarget>().ok())
+                .ok_or("no account drop target")?;
+            let ty = *target.types().first().ok_or("no account drop type")?;
+            let value = content.value(ty).map_err(|error| error.to_string())?;
+            let accepted =
+                target.emit_by_name::<bool>("drop", &[&glib::BoxedValue(value), &0.0, &0.0]);
+            equal("account drop", accepted, true)
         }
         "account-menu" => {
             let name = format!("heading:{}", arg(0));

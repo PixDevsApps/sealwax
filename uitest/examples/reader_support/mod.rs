@@ -87,6 +87,7 @@ pub fn window(app: &adw::Application, reader: &Reader, size: (i32, i32)) -> Wind
     window.set_sidebar(SidebarModel {
         preferred: None,
         accounts: vec![SidebarAccount {
+            settings_key: None,
             key: "personal".into(),
             name: "Personal".into(),
             color: None,

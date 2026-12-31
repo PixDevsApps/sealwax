@@ -42,6 +42,7 @@ mod tests {
             list_width: None,
             sidebar_hidden: false,
             reader_hidden: false,
+            account_order: vec![AccountKey::parse("work").unwrap()],
             collapsed: vec![AccountKey::parse("work").unwrap()],
             more_open: vec![AccountKey::parse("work").unwrap()],
             folded: Default::default(),

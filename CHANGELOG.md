@@ -2,6 +2,10 @@
 
 Each release, newest first, in plain words. [INSTALL.md](INSTALL.md) says how to install, update and uninstall Sealwax.
 
+## Unreleased
+
+- **Reorder accounts** ([#70](https://github.com/PixDevsApps/sealwax/issues/70)) by dragging one sidebar heading onto another, or choose **Move Account Up** or **Move Account Down** from the heading's menu or the command palette. Sealwax remembers the order.
+
 ## 1.9.4 — 2026-12-22
 
 Signature… opens for the right account.

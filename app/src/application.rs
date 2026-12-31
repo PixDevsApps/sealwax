@@ -443,7 +443,7 @@ impl AppState {
             .preferences()
             .map(|prefs| prefs.accounts())
             .unwrap_or_default();
-        let known = self.mailbox.accounts();
+        let known = self.mailbox.sidebar_accounts();
         let accounts: Vec<status::Account<'_>> = known
             .iter()
             .filter_map(|account| {
@@ -1342,6 +1342,26 @@ impl AppState {
             }
         });
         let weak = Rc::downgrade(self);
+        window.sidebar().connect_reorder(move |order| {
+            if let Some(state) = weak.upgrade() {
+                state.change_layout(|layout| layout.account_order = order);
+            }
+        });
+        for id in [ActionId::MoveAccountUp, ActionId::MoveAccountDown] {
+            let weak = Rc::downgrade(self);
+            win_actions.connect(id, move || {
+                if let Some(state) = weak.upgrade()
+                    && let Some(window) = state.window()
+                    && let Some(list) = state.list()
+                    && let Some(key) =
+                        move_account_key(&list, &loaded_targets(&list), &state.mailbox.folders())
+                {
+                    window.sidebar().move_account(&key, id);
+                }
+            });
+            win_actions.set_available(id, false);
+        }
+        let weak = Rc::downgrade(self);
         window.sidebar().connect_edit_account(move |key| {
             if let Some(state) = weak.upgrade() {
                 state.edit_account(mailbox::account_for_key(key));
@@ -2199,6 +2219,15 @@ impl AppState {
             .unwrap_or_default();
         let targets = loaded_targets(&list);
         let folders = self.mailbox.folders();
+        let current = move_account_key(&list, &targets, &folders);
+        for id in [ActionId::MoveAccountUp, ActionId::MoveAccountDown] {
+            actions.set_available(
+                id,
+                current
+                    .as_ref()
+                    .is_some_and(|key| window.sidebar().can_move_account(key, id)),
+            );
+        }
         let reader = self.reader();
         for id in triage::COMMANDS {
             let availability = triage::availability(id, &targets, &folders);
@@ -2482,6 +2511,7 @@ impl AppState {
 
     /// The remembered layout on the window and in the sidebar's model.
     fn apply_layout(&self, layout: Layout) {
+        self.mailbox.set_account_order(&layout.account_order);
         self.mailbox
             .set_collapsed(layout.collapsed.iter().cloned().collect());
         self.mailbox
@@ -2519,6 +2549,7 @@ impl AppState {
     fn change_layout(&self, change: impl FnOnce(&mut Layout)) {
         let mut layout = self.layout.borrow().clone().unwrap_or_default();
         change(&mut layout);
+        self.mailbox.set_account_order(&layout.account_order);
         self.mailbox
             .set_collapsed(layout.collapsed.iter().cloned().collect());
         self.mailbox
@@ -2694,7 +2725,7 @@ impl AppState {
             .map(|prefs| prefs.accounts())
             .unwrap_or_default();
         self.mailbox
-            .accounts()
+            .sidebar_accounts()
             .iter()
             .filter_map(|account| {
                 let key = account.key.as_ref()?;
@@ -3168,6 +3199,19 @@ fn quick_tooltips(keymap: &Keymap) -> Vec<(ActionId, String)> {
         .chain([ActionId::MarkRead, ActionId::MarkUnread])
         .map(|id| (id, reader::tooltip(keymap, id, &id.title(), None)))
         .collect()
+}
+
+/// A folder identifies its account. In All Inboxes only a single message gives a clear target.
+fn move_account_key(
+    list: &MessageList,
+    targets: &[Target],
+    folders: &[sealwax_domain::model::Folder],
+) -> Option<String> {
+    let selected = match targets {
+        [target] => Some(target.folder),
+        _ => None,
+    };
+    compose_actions::compose_account(list.scope(), selected, folders).map(mailbox::account_key)
 }
 
 /// The selected messages whose rows are loaded.

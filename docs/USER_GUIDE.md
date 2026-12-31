@@ -135,6 +135,7 @@ What a POP3 account does:
 - **Add Account** (main menu, palette) adds another account. **All Inboxes** at the top of the sidebar shows the Inboxes of every account together.
 - **Remove Account** (main menu, palette) asks which account and whether, then deletes the account's mail stored on this computer, its password or token in the keyring and its entry in `accounts.toml`. For an IMAP account the mail on the server stays.
 - **Editing `accounts.toml` by hand:** an account whose entry you delete by hand is only detached: it stops syncing and leaves the sidebar, but its local mail and its password stay until the entry comes back or you remove the account in Sealwax.
+- **Reorder accounts** by dragging an account heading onto another heading in the sidebar. The dragged account takes that position, and the others shift to make room. You can also right-click a heading and choose **Move Account Up** or **Move Account Down**. In the command palette these commands move the current folder's account. In All Inboxes, select one message to choose its account. Sealwax remembers the order in `layout.toml`. The compact sidebar and **Go to Account 1** through **Go to Account 9** follow it. All Inboxes stays at the top.
 - **Edit Account** (main menu, palette, or a right click on the account's heading in the sidebar) changes what Sealwax calls the account and its colour: **Account name** (empty shows the address) and **Colour**, and, for an IMAP account, how far back its mail reaches: **Sync mail from** 90 days (the default), 1 year or All mail ([Older mail](#older-mail)); then **Save**. The name people see on your mail stays. Sealwax writes them as `label`, `color` and `first_sync` on the account's entry in `accounts.toml` ([below](#accountstoml)), which you can also edit by hand; the sidebar follows as soon as the file is saved.
 - **A password that stops working** (you changed it, or revoked an app password): a banner says the account "needs you to sign in again", with **Type the password again**. The assistant opens at the password; Sealwax checks the new one on both servers before it keeps it ("Password accepted for …").
 
@@ -560,6 +561,8 @@ The full keymap, with each command's name in `keys.toml` (a test keeps this tabl
 | View | Don't Group | — |  | `dont-group` |
 | General | Add Account | — |  | `add-account` |
 | General | Edit Account | — |  | `edit-account` |
+| General | Move Account Up | — |  | `move-account-up` |
+| General | Move Account Down | — |  | `move-account-down` |
 | General | Signature… | — |  | `edit-signature` |
 | General | Remove Account | — |  | `remove-account` |
 | General | Keyboard Shortcuts | ?, h, Ctrl+? | ?, h: panes; Ctrl+?: anywhere | `shortcuts` |

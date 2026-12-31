@@ -182,6 +182,7 @@ mod tests {
         more: Vec<SidebarFolder>,
     ) -> SidebarAccount {
         SidebarAccount {
+            settings_key: None,
             key: name.to_owned(),
             name: name.to_owned(),
             color: None,

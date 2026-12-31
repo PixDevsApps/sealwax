@@ -99,7 +99,7 @@ pub(crate) fn install(state: &Rc<AppState>, actions: &crate::actions::ActionSet)
             };
             let accounts: Vec<AccountId> = state
                 .mailbox()
-                .accounts()
+                .sidebar_accounts()
                 .iter()
                 .map(|account| account.id)
                 .collect();
@@ -157,7 +157,7 @@ fn go_to_folder(state: &Rc<AppState>) {
     let weak = Rc::downgrade(state);
     crate::move_to::present_go_to(
         window.window(),
-        &mailbox.accounts(),
+        &mailbox.sidebar_accounts(),
         &mailbox.folders(),
         move |place| {
             let Some(state) = weak.upgrade() else {
