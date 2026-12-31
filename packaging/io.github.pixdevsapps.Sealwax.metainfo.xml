@@ -104,6 +104,12 @@
   </screenshots>
 
   <releases>
+    <release version="1.10.0" date="2026-12-31" type="stable">
+      <url type="details">https://github.com/PixDevsApps/sealwax/releases/tag/v1.10.0</url>
+      <description>
+        <p>Drag an account heading onto another in the sidebar to reorder your accounts. You can also choose Move Account Up or Move Account Down from the heading's menu or the command palette. Sealwax remembers the order and uses it for the numbered account shortcuts.</p>
+      </description>
+    </release>
     <release version="1.9.4" date="2026-12-22" type="stable">
       <url type="details">https://github.com/PixDevsApps/sealwax/releases/tag/v1.9.4</url>
       <description>
